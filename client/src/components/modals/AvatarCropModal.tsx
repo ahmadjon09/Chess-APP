@@ -1,4 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
+import ReactCrop, { centerCrop, makeAspectCrop, type PixelCrop, type Crop } from 'react-image-crop';
+import 'react-image-crop/dist/ReactCrop.css';
 import { useNavigate } from 'react-router-dom';
 import { RiImageAddLine, RiUploadCloud2Line } from 'react-icons/ri';
 import { useAuth } from '../../context/AuthContext';
@@ -27,6 +29,9 @@ export const AvatarCropModal: React.FC = () => {
   const objectUrlRef = useRef('');
   const [src, setSrc] = useState('');
   const [file, setFile] = useState<File | null>(null);
+  const imageRef = useRef<HTMLImageElement>(null);
+  const [crop, setCrop] = useState<Crop>();
+  const [completedCrop, setCompletedCrop] = useState<PixelCrop>();
   const [uploading, setUploading] = useState(false);
 
   useEffect(() => {
@@ -52,6 +57,8 @@ export const AvatarCropModal: React.FC = () => {
     if (objectUrlRef.current) URL.revokeObjectURL(objectUrlRef.current);
     const previewUrl = URL.createObjectURL(selected);
     objectUrlRef.current = previewUrl;
+    setCrop(undefined);
+    setCompletedCrop(undefined);
     setFile(selected);
     setSrc(previewUrl);
   };
@@ -68,9 +75,22 @@ export const AvatarCropModal: React.FC = () => {
 
     setUploading(true);
     try {
-      // Forward the original File unchanged: no canvas, resize, crop, or format conversion.
+      const image = imageRef.current;
+      if (!image || !completedCrop?.width || !completedCrop.height) throw new Error(t.profile.uploadAvatar);
+      const scaleX = image.naturalWidth / image.width;
+      const scaleY = image.naturalHeight / image.height;
+      const size = Math.min(512, Math.round(completedCrop.width * scaleX));
+      const canvas = document.createElement('canvas');
+      canvas.width = size;
+      canvas.height = size;
+      const context = canvas.getContext('2d');
+      if (!context) throw new Error(t.common.error);
+      context.drawImage(image, completedCrop.x * scaleX, completedCrop.y * scaleY,
+        completedCrop.width * scaleX, completedCrop.height * scaleY, 0, 0, size, size);
+      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/webp', 0.85));
+      if (!blob) throw new Error(t.common.error);
       const form = new FormData();
-      form.append('avatar', file, file.name || 'avatar');
+      form.append('avatar', blob, blob.type === 'image/webp' ? 'avatar.webp' : 'avatar.png');
       const res = await apiFetch<{ user: UserProfile; avatarUrl: string }>('/api/users/me/avatar', {
         method: 'POST',
         body: form,
@@ -109,7 +129,14 @@ export const AvatarCropModal: React.FC = () => {
         {src && (
           <div className="flex flex-col items-center gap-4">
             <div className="flex h-56 w-full items-center justify-center overflow-hidden rounded-lg border border-[var(--border-hairline)] bg-black/50 p-2">
-              <img src={src} alt="Avatar preview" className="max-h-full max-w-full object-contain" />
+              <ReactCrop crop={crop} aspect={1} onChange={(_, percentCrop) => setCrop(percentCrop)} onComplete={(pixelCrop) => setCompletedCrop(pixelCrop)}>
+                <img ref={imageRef} src={src} alt="Avatar preview" className="max-h-52 max-w-full object-contain" onLoad={(e) => {
+                  const { width, height } = e.currentTarget;
+                  const initial = centerCrop(makeAspectCrop({ unit: '%', width: 90 }, 1, width, height), width, height);
+                  setCrop(initial);
+                  setCompletedCrop({ unit: 'px', x: initial.x * width / 100, y: initial.y * height / 100, width: initial.width * width / 100, height: initial.height * height / 100 });
+                }} />
+              </ReactCrop>
             </div>
             <div className="w-full rounded-lg apk-elevated px-3 py-2 text-[11px] txt-muted">
               {file?.name} · {(file ? file.size / 1024 : 0).toFixed(0)} KB

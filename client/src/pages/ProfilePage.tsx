@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { FaCoins } from 'react-icons/fa6';
 import {
   RiCameraLine,
@@ -48,6 +48,7 @@ export const ProfilePage: React.FC = () => {
   const { t, lang, isOnline } = useSettings();
   const { pushToast } = useToast();
   const navigate = useNavigate();
+  const location = useLocation();
 
   const [username, setUsername] = useState(user?.username || '');
   const [email, setEmail] = useState(user?.email || '');
@@ -179,14 +180,14 @@ export const ProfilePage: React.FC = () => {
         <div className="grid grid-cols-2 gap-2.5">
           <button
             type="button"
-            onClick={() => navigate('/auth/login')}
+            onClick={() => navigate('/auth/login', { state: { backgroundLocation: location } })}
             className="btn-chess-primary rounded-lg py-3 text-sm font-extrabold"
           >
             {t.auth.loginTitle}
           </button>
           <button
             type="button"
-            onClick={() => navigate('/auth/register')}
+            onClick={() => navigate('/auth/register', { state: { backgroundLocation: location } })}
             className="btn-chess-secondary rounded-lg py-3 text-sm font-bold"
           >
             {t.auth.registerTitle}
@@ -246,12 +247,12 @@ export const ProfilePage: React.FC = () => {
             frame={user.equippedFrame}
             effect={user.equippedEffect}
             size="lg"
-            onClick={() => navigate('/profile/avatar')}
+            onClick={() => navigate('/profile/avatar', { state: { backgroundLocation: location } })}
           />
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              onClick={() => navigate('/profile/avatar')}
+              onClick={() => navigate('/profile/avatar', { state: { backgroundLocation: location } })}
               className="btn-chess-secondary inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold"
             >
               <RiCameraLine className="h-4 w-4 text-[#81B64C]" />

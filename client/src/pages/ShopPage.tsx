@@ -1,23 +1,23 @@
 import React, { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { FaCoins } from 'react-icons/fa6';
 import { RiCheckLine, RiStore2Fill } from 'react-icons/ri';
 import { useAuth } from '../context/AuthContext';
 import { useSettings } from '../context/SettingsContext';
 import { useToast } from '../context/ToastContext';
-import { getShopItemDesc, getShopItemName } from '../i18n';
 import type { ShopItem, UserProfile } from '../types';
 import useSWR from 'swr';
-import { apiFetch } from '../utils/api';
+import { apiFetch, resolveAssetUrl } from '../utils/api';
 import { cacheImageAssets, getOfflineCache, setOfflineCache } from '../utils/offlineDb';
 import { LoadingSkeleton } from '../components/common/LoadingState';
 import { AvatarWithFrame, UsernameStyled } from '../components/common/UserIdentity';
 
 export const ShopPage: React.FC = () => {
   const { user, setUserState } = useAuth();
-  const { t, lang, isOnline } = useSettings();
+  const { t, isOnline } = useSettings();
   const { pushToast } = useToast();
   const navigate = useNavigate();
+  const location = useLocation();
 
   const [filter, setFilter] = useState<'all' | 'frame' | 'effect' | 'avatar'>('all');
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -42,7 +42,7 @@ export const ShopPage: React.FC = () => {
 
   const buyOrEquip = async (item: ShopItem) => {
     if (!user) {
-      navigate('/auth/login');
+      navigate('/auth/login', { state: { backgroundLocation: location } });
       return;
     }
     if (!isOnline) {
@@ -152,12 +152,9 @@ export const ShopPage: React.FC = () => {
             >
               <div
                 className="cursor-pointer space-y-3"
-                onClick={() => navigate(`/shop/${item.id}`)}
+                onClick={() => navigate(`/shop/${item.id}`, { state: { backgroundLocation: location } })}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="rounded apk-elevated px-2 py-0.5 text-[10px] font-bold uppercase txt-secondary">
-                    {item.type === 'frame' ? t.shop.frames : item.type === 'avatar' ? t.shop.avatars : t.shop.effects}
-                  </span>
                   <span className="inline-flex items-center gap-1 font-mono text-xs font-extrabold text-amber-500">
                     <FaCoins className="h-3.5 w-3.5" />
                     {item.priceCoins}
@@ -166,13 +163,7 @@ export const ShopPage: React.FC = () => {
 
                 <div className="rounded-lg apk-elevated p-4 flex flex-col items-center justify-center gap-2.5 min-h-[116px]">
                   {item.type === 'frame' ? (
-                    <AvatarWithFrame
-                      avatarUrl={user?.avatarUrl}
-                      avatarItem={user?.equippedAvatar}
-                      displayName={user?.displayName || 'Farzin'}
-                      frame={item}
-                      size="lg"
-                    />
+                    <img src={resolveAssetUrl(item.imageUrl)} alt={t.shop.frames} className="h-20 w-20 object-contain" loading="lazy" />
                   ) : item.type === 'avatar' ? (
                     <AvatarWithFrame
                       avatarUrl={item.imageUrl}
@@ -191,10 +182,6 @@ export const ShopPage: React.FC = () => {
                   )}
                 </div>
 
-                <div>
-                  <h3 className="font-bold text-sm txt-primary">{getShopItemName(item, lang)}</h3>
-                  <p className="text-xs txt-muted mt-0.5">{getShopItemDesc(item, lang)}</p>
-                </div>
               </div>
 
               <button

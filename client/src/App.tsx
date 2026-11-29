@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { Suspense, lazy, useEffect } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { ToastProvider } from './context/ToastContext';
 import { SettingsProvider, useSettings } from './context/SettingsContext';
@@ -8,7 +8,9 @@ import { AppShell } from './components/layout/AppShell';
 import { HomePage } from './pages/HomePage';
 import { GameScreen } from './pages/GameScreen';
 import { WatchPage } from './pages/WatchPage';
-import { LeaderboardPage } from './pages/LeaderboardPage';
+const ReplayPage = lazy(() => import('./pages/ReplayPage').then((m) => ({ default: m.ReplayPage })));
+const OnlineReplayPage = lazy(() => import('./pages/ReplayPage').then((m) => ({ default: m.OnlineReplayPage })));
+const LeaderboardPage = lazy(() => import('./pages/LeaderboardPage').then((m) => ({ default: m.LeaderboardPage })));
 import { PlayersPage } from './pages/PlayersPage';
 import { ShopPage } from './pages/ShopPage';
 import { ProfilePage } from './pages/ProfilePage';
@@ -55,7 +57,7 @@ const AppRoutes: React.FC = () => {
 
   return (
     <AppShell>
-      <Routes>
+      <Routes location={isModalRoute && location.state?.backgroundLocation ? location.state.backgroundLocation : location}>
         <Route path="/" element={<HomePage />} />
         <Route path="/uz" element={<SeoLangSync forceLang="uz" />} />
         <Route path="/ru" element={<SeoLangSync forceLang="ru" />} />
@@ -63,15 +65,19 @@ const AppRoutes: React.FC = () => {
         <Route path="/settings" element={<HomePage />} />
         <Route path="/auth/*" element={<ProfilePage />} />
         <Route path="/game/:roomId" element={<GameScreen />} />
+        <Route path="/game/:roomId/review" element={<Suspense fallback={null}><OnlineReplayPage /></Suspense>} />
         <Route path="/watch" element={<WatchPage />} />
-        <Route path="/leaderboard" element={<LeaderboardPage />} />
+        <Route path="/leaderboard" element={<Suspense fallback={null}><LeaderboardPage /></Suspense>} />
         <Route path="/players" element={<PlayersPage />} />
         <Route path="/players/:username" element={<PlayersPage />} />
+        <Route path="/players/:username/games/:gameId/review" element={<Suspense fallback={null}><ReplayPage /></Suspense>} />
         <Route path="/shop" element={<ShopPage />} />
         <Route path="/shop/:itemId" element={<ShopPage />} />
         <Route path="/profile" element={<ProfilePage />} />
         <Route path="/profile/avatar" element={<ProfilePage />} />
         <Route path="/admin" element={<AdminPage />} />
+        <Route path="/admin/:section" element={<AdminPage />} />
+        <Route path="/admin/:section/:itemId/edit" element={<AdminPage />} />
         <Route path="/about" element={<AboutPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

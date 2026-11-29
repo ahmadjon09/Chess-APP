@@ -24,6 +24,7 @@ export const SettingsModal: React.FC = () => {
     hapticsEnabled,
     showCoords,
     allowPremove,
+    reduceMotion,
     canInstallPwa,
     isInstalledPwa,
     promptInstallPwa,
@@ -172,10 +173,13 @@ export const SettingsModal: React.FC = () => {
             { key: 'hapticsEnabled' as const, label: t.settings.haptics, val: hapticsEnabled },
             { key: 'showCoords' as const, label: t.settings.coordinates, val: showCoords },
             { key: 'allowPremove' as const, label: t.settings.premove, val: allowPremove },
+            { key: 'reduceMotion' as const, label: lang === 'uz' ? 'Animatsiyalarni o‘chirish' : lang === 'ru' ? 'Отключить анимации' : 'Disable animations', val: reduceMotion },
           ].map((row) => (
             <button
               key={row.key}
               type="button"
+              role="switch"
+              aria-checked={row.val}
               onClick={() => updateSettings({ [row.key]: !row.val })}
               className="w-full flex items-center justify-between py-2 px-1 text-sm font-semibold txt-primary"
             >

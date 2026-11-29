@@ -243,7 +243,7 @@ export const en: TranslationSchema = {
     logout: 'Sign Out',
     signInPrompt: 'Sign in to track your rating charts and sync offline games across devices.',
     cropTitle: 'Upload Avatar',
-    cropHint: 'The original file is uploaded unchanged to preserve animation. Square images are recommended.',
+    cropHint: 'Select the part of the image to use. Animated images are saved as a still image.',
     uploadBtn: 'Save Avatar',
     uploadTooLarge: 'Avatar file must be smaller than 4 MB.',
     unsupportedAvatar: 'Choose a PNG, APNG, GIF, JPEG, or WebP image.',

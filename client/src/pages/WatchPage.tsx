@@ -1,5 +1,5 @@
 import React from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { RiBroadcastLine, RiEyeLine, RiRefreshLine } from 'react-icons/ri';
 import { useSettings } from '../context/SettingsContext';
 import type { LiveGameSummary } from '../types';
@@ -9,6 +9,7 @@ import { LoadingSkeleton } from '../components/common/LoadingState';
 export const WatchPage: React.FC = () => {
   const { t } = useSettings();
   const navigate = useNavigate();
+  const location = useLocation();
 
   const { data, error, isLoading, isValidating, mutate } = useSWR<{ games: LiveGameSummary[] }>(
     '/api/games/live',
@@ -46,7 +47,7 @@ export const WatchPage: React.FC = () => {
           <p className="text-sm txt-muted">{t.home.noLiveGames}</p>
           <button
             type="button"
-            onClick={() => navigate('/play/new')}
+            onClick={() => navigate('/play/new', { state: { backgroundLocation: location } })}
             className="btn-chess-primary rounded-lg px-5 py-2.5 text-xs font-extrabold"
           >
             {t.home.playOnline}

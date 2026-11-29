@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { RiCloseLine } from 'react-icons/ri';
 
 interface RouteModalProps {
@@ -20,13 +20,14 @@ export const RouteModal: React.FC<RouteModalProps> = ({
   children,
 }) => {
   const navigate = useNavigate();
+  const location = useLocation();
 
   const handleClose = () => {
     if (onClose) {
       onClose();
       return;
     }
-    if (window.history.length > 1) {
+    if (location.state?.backgroundLocation && window.history.state?.idx > 0) {
       navigate(-1);
     } else {
       navigate(fallbackPath, { replace: true });

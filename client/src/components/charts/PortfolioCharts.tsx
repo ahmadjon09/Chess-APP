@@ -148,6 +148,8 @@ export const RatingTrajectoryChart: React.FC<RatingChartProps> = ({ points }) =>
         <path d={areaPath} fill="url(#farzinRatingArea)" />
         <path
           d={linePath}
+          className="rating-line"
+          pathLength={1}
           fill="none"
           stroke="#81B64C"
           strokeWidth="2.6"

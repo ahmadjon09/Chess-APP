@@ -231,3 +231,25 @@
   background: rgba(130, 128, 120, 0.35);
   border-radius: 999px;
 }
+
+/* Explicit performance mode also disables third-party CSS animations. */
+.reduce-motion *, .reduce-motion *::before, .reduce-motion *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+
+@keyframes leaderboardEnter { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+.podium-entry, .leaderboard-entry { animation: leaderboardEnter 220ms ease-out both; }
+@media (prefers-reduced-motion: reduce) {
+  .podium-entry, .leaderboard-entry { animation: none; }
+}
+
+@keyframes ratingDraw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+.rating-line { stroke-dasharray: 1; animation: ratingDraw 700ms ease-out both; }
+@media (prefers-reduced-motion: reduce) { .rating-line { animation: none; } }
+
+@keyframes analysisPop { from { opacity: 0; transform: scale(.9); } to { opacity: 1; transform: scale(1); } }
+.analysis-badge { animation: analysisPop 250ms ease-out; }
+@media (prefers-reduced-motion: reduce) { .analysis-badge { animation: none; } }

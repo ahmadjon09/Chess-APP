@@ -2,6 +2,7 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 're
 import { Chess, type Square } from 'chess.js';
 import type { BoardThemeId, PieceThemeId } from '../../types';
 import { ChessPieceSvg } from './ChessPieces';
+import { useSettings } from '../../context/SettingsContext';
 import { PromotionModal } from './PromotionModal';
 
 const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
@@ -86,6 +87,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
   promoteTitle,
   onMove,
 }) => {
+  const { reduceMotion } = useSettings();
   const boardRef = useRef<HTMLDivElement | null>(null);
   const skipNextAnimRef = useRef(false);
   const prevMoveKeyRef = useRef<string>('');
@@ -121,6 +123,10 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
     if (moveKey === prevMoveKeyRef.current) return;
     prevMoveKeyRef.current = moveKey;
 
+    if (reduceMotion) {
+      setSlideAnims({});
+      return;
+    }
     if (skipNextAnimRef.current) {
       skipNextAnimRef.current = false;
       setSlideAnims({});
@@ -188,7 +194,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
       cancelAnimationFrame(raf2);
       clearTimeout(timer);
     };
-  }, [fen, lastMove, orientation, chess]);
+  }, [fen, lastMove, orientation, chess, reduceMotion]);
 
   // Trigger queued premove automatically when turn arrives
   useEffect(() => {

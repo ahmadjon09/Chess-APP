@@ -177,6 +177,7 @@ export interface MoveRecord {
 
 export interface ChatMessage {
   id: string;
+  clientId?: string;
   senderSide: 'w' | 'b' | 'spectator';
   senderName: string;
   text: string;

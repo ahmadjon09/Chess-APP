@@ -103,6 +103,82 @@ Connect this repository to Cloudflare Workers (with Builds enabled) using root d
 
 `client/wrangler.toml` configures Cloudflare Workers Static Assets (`[assets]` pointing to `./dist` with `not_found_handling = "single-page-application"`). Because `not_found_handling = "single-page-application"` handles BrowserRouter SPA deep links (including `/game/:id`, `/shop`, and `/shop/:itemId`) directly, `client/public/_redirects` is intentionally omitted to avoid Workers `[code: 100324]` redirect loop errors. If deploying via Cloudflare Pages instead (`npx wrangler pages deploy dist --project-name <your-pages-project>`), keeping a root-level `404.html` out of `dist/` provides the same automatic SPA fallback to `/index.html`.
 
-The frontend calls the fixed API origin `https://johny7d-chessapp.hf.space`; no Cloudflare build-time environment variable is needed for it. `https://chess.vebox.uz` and `https://chees.vebox.uz` are distinct hostnames: both are accepted by the server CORS check, but the repo's SEO canonical URLs and sitemap still name `chess.vebox.uz`. Confirm which hostname is actually attached to Cloudflare before changing DNS, canonical URLs, or sitemap values. For any other custom frontend origin, add its exact origin to `CORS_ORIGINS` in the Space. Production secrets such as JWT keys and database credentials must still be configured securely in the Space. Never store JWT secrets, database credentials, or private API keys in a client bundle or `wrangler.toml`. Cross-origin browser requests omit cookies and use the existing access/refresh tokens, since the Hugging Face edge may reject credentialed CORS preflights. Refresh tokens are stored in browser localStorage, which is vulnerable to XSS; protect the frontend accordingly.
+By default the production frontend calls `https://johny7d-chessapp.hf.space`; set `VITE_API_BASE` at build time to use another API origin. `https://chess.vebox.uz` and `https://chees.vebox.uz` are distinct hostnames: both are accepted by the server CORS check, but the repo's SEO canonical URLs and sitemap still name `chess.vebox.uz`. Confirm which hostname is actually attached to Cloudflare before changing DNS, canonical URLs, or sitemap values. For any other custom frontend origin, add its exact origin to `CORS_ORIGINS` in the Space. Production secrets such as JWT keys and database credentials must still be configured securely in the Space. Never store JWT secrets, database credentials, or private API keys in a client bundle or `wrangler.toml`. Cross-origin browser requests omit cookies and use the existing access/refresh tokens, since the Hugging Face edge may reject credentialed CORS preflights. Refresh tokens are stored in browser localStorage, which is vulnerable to XSS; protect the frontend accordingly.
 
 The Gradio Space listens on `GRADIO_SERVER_PORT` (default 7860), not `PORT`; ZeroGPU may reserve `PORT` for its own runtime.
+
+### Performance diagnostics and deployment limits
+
+Set `PERF_LOG=1` temporarily on the Node server to log HTTP response and Socket.IO
+handler duration without request payloads or credentials. These are server-side
+wall times (including awaited I/O), not end-to-end network latency; compare them
+with browser network timings under representative load before attributing a
+bottleneck. Disable logging after measurement. Socket game updates already use
+`game:<id>` rooms, and reconnect rejoins to receive a fresh authoritative state.
+The client tries WebSocket first and retains polling for networks/proxies that
+block upgrades. PostgreSQL uses a connection pool; Redis is optional, but game
+state and matchmaking are still authoritative in process memory, so the Redis
+mirror alone does **not** enable multi-instance failover.
+
+Cloudflare Pages `_headers` caches hashed assets while keeping the service
+worker fresh. For an external API origin, enable the Cloudflare proxy and
+WebSockets in the zone dashboard and bypass caching for `/api/*` and
+`/socket.io/*`, especially authenticated responses. Cloudflare settings cannot
+be verified or changed from this repository. Do not cache private API data at
+the edge. The avatar editor outputs a cropped, resized static image; animated
+GIF/APNG uploads are flattened to the displayed frame.
+
+The account registration and username-update SQL uses explicitly typed parameters:
+without them PostgreSQL rejects the shared username parameter with `42P08`.
+Run the regression suite with `cd server && npm ci && node --test tests/*.test.cjs tests/*.test.mjs`.
+The tests use PGlite (development only) for PostgreSQL SQL semantics and an
+isolated local server for Socket.IO move/reconnect coverage. HTTP compression is
+negotiated when directly connected to Node; the Hugging Face Python proxy asks
+its upstream for identity encoding, so compression there depends on the edge.
+
+### Optional CDN-backed avatar variants
+
+For new cropped profile avatars, configure all of `S3_ENDPOINT`, `S3_BUCKET`,
+`S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, and `S3_PUBLIC_BASE_URL` on the
+server (see `server/.env.example`). An R2 S3 endpoint plus a publicly readable,
+Cloudflare-proxied custom domain can be used. The server generates 96, 256 and
+512 pixel WebP variants with immutable cache headers and stores the original
+variant URL on the profile; the client uses `srcset`. Existing URLs continue to
+work. Bucket policy, DNS, custom-domain routing, WebSocket settings, CORS and
+CDN cache rules must be configured and verified in your Cloudflare account.
+Without these settings, uploads retain the existing ImgBB/database fallback;
+Space-local disk is not durable and should not be used as an object store.
+
+In Vite development `/api` and `/socket.io` are proxied to the local Node
+server; the browser does not connect to localhost itself. Set `VITE_API_BASE`
+at build time to override the production API origin if needed.
+
+### Completed-game review
+
+Archived online games are reviewed at `/game/:id/review`; portfolio replays
+also support synced offline games. The server queues a bounded two-ply material
+analysis in one worker thread after an online game is saved, and caches its
+versioned result in `game_analysis` (or the local JSON dev store). It waits
+while a live game is active, and a new live game interrupts and requeues the
+worker. `?` is a *possible* mistake, and `!!` denotes a checkmate from a
+substantial material deficit; neither is a Stockfish or chess.com evaluation.
+Only the first 160 plies are analyzed; a per-position time budget may also
+leave moves unannotated. Offline portfolio games do not receive server analysis.
+
+### Redis restart checkpoints (single writer only)
+
+`REDIS_RECOVERY=1` and `REDIS_URL` opt in to private, two-hour active-game
+checkpoints. After a sequential restart a participant can restore a checkpoint
+by game ID; the saved PGN is validated against the FEN and both players get a
+fresh reconnect grace period. Clocks are restored to the most recent snapshot,
+so an uncheckpointed interval can be lost. Redis writes are best-effort and a
+sudden failure may lose the most recent accepted event. An already completed
+SQL game cannot be reactivated. Checkpoints include guest identity, so Redis
+must be private and access-controlled.
+
+This is **not multi-server failover**: never enable it with concurrent game
+writers. Matchmaking and presence are not durably recovered, and distributed
+locking/fencing, a Socket.IO adapter, transactional game finalization and
+multi-node fault tests are required before running more than one writer.
+Regression testing with an isolated Redis server: `cd server &&
+REDIS_TEST_URL=redis://127.0.0.1:6379 node --test tests/redis-recovery.test.cjs`.

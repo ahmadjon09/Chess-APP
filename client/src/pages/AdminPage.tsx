@@ -13,6 +13,7 @@ import {
   RiUserSettingsLine,
 } from 'react-icons/ri';
 import useSWR from 'swr';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { AvatarWithFrame, UserIdentity, UsernameStyled } from '../components/common/UserIdentity';
 import { LoadingSkeleton } from '../components/common/LoadingState';
 import { useAuth } from '../context/AuthContext';
@@ -78,7 +79,11 @@ export const AdminPage: React.FC = () => {
   const { pushToast } = useToast();
   const isAdmin = user?.role === 'admin';
 
-  const [tab, setTab] = useState<AdminTab>('analytics');
+  const { section, itemId } = useParams<{ section?: string; itemId?: string }>();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const tab: AdminTab = section === 'users' ? 'users' : section === 'shop' ? 'shopMgr' : section === 'moderation' ? 'moderation' : 'analytics';
+  const setTab = (next: AdminTab) => navigate(`/admin/${next === 'shopMgr' ? 'shop' : next}`);
   const [userSearch, setUserSearch] = useState('');
   const [debouncedUserSearch, setDebouncedUserSearch] = useState('');
   const [userFilter, setUserFilter] = useState<UserFilter>('all');
@@ -133,6 +138,25 @@ export const AdminPage: React.FC = () => {
   const users = usersData?.users || [];
   const items = shopData?.items || [];
   const reports = reportsData?.reports || [];
+
+  useEffect(() => {
+    if (!itemId || section !== 'shop') {
+      setEditingShopItem(null);
+      setEditDraft(null);
+      return;
+    }
+    if (editingShopItem === itemId) return;
+    const item = shopData?.items.find((entry) => entry.id === itemId);
+    if (!item) return;
+    setShopFilter('all');
+    setEditingShopItem(item.id);
+    setEditDraft({ nameEn: item.nameEn, nameUz: item.nameUz, nameRu: item.nameRu, priceCoins: String(item.priceCoins), frameShape: item.frameShape || 'rectangular' });
+  }, [itemId, section, shopData, editingShopItem]);
+
+  const closeItemEditor = () => {
+    if (location.state?.fromShop && window.history.state?.idx > 0) navigate(-1);
+    else navigate('/admin/shop', { replace: true });
+  };
 
   const filteredUsers = useMemo(
     () =>
@@ -320,14 +344,7 @@ export const AdminPage: React.FC = () => {
   };
 
   const startEditingItem = (item: ShopItem) => {
-    setEditingShopItem(item.id);
-    setEditDraft({
-      nameEn: item.nameEn,
-      nameUz: item.nameUz,
-      nameRu: item.nameRu,
-      priceCoins: String(item.priceCoins),
-      frameShape: item.frameShape || 'rectangular',
-    });
+    navigate(`/admin/shop/${encodeURIComponent(item.id)}/edit`, { state: { fromShop: true } });
   };
 
   const saveItemDraft = async (item: ShopItem) => {
@@ -349,8 +366,7 @@ export const AdminPage: React.FC = () => {
       t.common.save
     );
     if (saved) {
-      setEditingShopItem(null);
-      setEditDraft(null);
+      closeItemEditor();
     }
   };
 
@@ -360,8 +376,7 @@ export const AdminPage: React.FC = () => {
     try {
       await apiFetch(`/api/admin/shop/items/${item.id}`, { method: 'DELETE' });
       pushToast(t.common.delete, 'success');
-      setEditingShopItem(null);
-      setEditDraft(null);
+      if (itemId === item.id) closeItemEditor();
       await Promise.all([mutateShop(), mutateUsers()]);
     } catch (err: any) {
       pushToast(err?.message || t.common.error, 'error');
@@ -835,8 +850,7 @@ export const AdminPage: React.FC = () => {
                             disabled={rowBusy}
                             onClick={() => {
                               if (editing) {
-                                setEditingShopItem(null);
-                                setEditDraft(null);
+                                closeItemEditor();
                               } else startEditingItem(item);
                             }}
                             className="inline-flex items-center gap-1 rounded-md apk-elevated px-2.5 py-1.5 font-bold txt-primary disabled:opacity-50"

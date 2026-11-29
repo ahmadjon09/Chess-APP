@@ -241,7 +241,7 @@ export const uz = {
     logout: 'Chiqish',
     signInPrompt: "Profil, reyting tarixi va oflayn o'yinlarni sinxronlash uchun kiring.",
     cropTitle: 'Avatar yuklash',
-    cropHint: 'Asl fayl o‘zgartirilmasdan yuklanadi; animatsiya saqlanadi. Kvadrat rasm tavsiya etiladi.',
+    cropHint: 'Rasmning kerakli qismini tanlang. Animatsiyali rasm statik ko‘rinishda saqlanadi.',
     uploadBtn: 'Saqlash va Yuklash',
     uploadTooLarge: 'Avatar fayli 4 MB dan kichik bo‘lishi kerak.',
     unsupportedAvatar: 'PNG, APNG, GIF, JPEG yoki WebP fayl tanlang.',

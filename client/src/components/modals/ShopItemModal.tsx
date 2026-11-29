@@ -4,10 +4,9 @@ import { FaCoins } from 'react-icons/fa6';
 import { useAuth } from '../../context/AuthContext';
 import { useSettings } from '../../context/SettingsContext';
 import { useToast } from '../../context/ToastContext';
-import { getShopItemDesc, getShopItemName } from '../../i18n';
 import type { ShopItem, UserProfile } from '../../types';
 import useSWR from 'swr';
-import { apiFetch } from '../../utils/api';
+import { apiFetch, resolveAssetUrl } from '../../utils/api';
 import { getOfflineCache, setOfflineCache } from '../../utils/offlineDb';
 import { LoadingState } from '../common/LoadingState';
 import { UserIdentity } from '../common/UserIdentity';
@@ -16,7 +15,7 @@ import { RouteModal } from '../layout/RouteModal';
 export const ShopItemModal: React.FC = () => {
   const { itemId } = useParams<{ itemId: string }>();
   const { user, setUserState } = useAuth();
-  const { t, lang, isOnline } = useSettings();
+  const { t, isOnline } = useSettings();
   const { pushToast } = useToast();
   const navigate = useNavigate();
 
@@ -109,8 +108,7 @@ export const ShopItemModal: React.FC = () => {
 
   return (
     <RouteModal
-      title={getShopItemName(item, lang)}
-      subtitle={getShopItemDesc(item, lang)}
+      title={t.shop.title}
       fallbackPath="/shop"
     >
       <div className="space-y-5">
@@ -118,22 +116,22 @@ export const ShopItemModal: React.FC = () => {
           <span className="text-[11px] uppercase tracking-wider font-extrabold txt-muted">
             {t.shop.previewTitle}
           </span>
-          <UserIdentity
+          {item.type === 'frame' ? (
+            <img src={resolveAssetUrl(item.imageUrl)} alt={t.shop.frames} className="h-20 w-20 object-contain" loading="lazy" />
+          ) : <UserIdentity
             displayName={user?.displayName || 'Farzin Grandmaster'}
             username={user?.username || 'farzin_pro'}
             avatarUrl={item.type === 'avatar' ? item.imageUrl : user?.avatarUrl}
             avatarItem={item.type === 'avatar' ? null : user?.equippedAvatar}
             rating={user?.rating || 1850}
-            frame={item.type === 'frame' ? item : user?.equippedFrame}
+            frame={user?.equippedFrame}
             effect={item.type === 'effect' ? item : user?.equippedEffect}
             size="lg"
-          />
+          />}
         </div>
 
         <div className="flex items-center justify-between rounded-lg apk-elevated px-4 py-3">
-          <span className="text-xs font-bold txt-muted">
-            {item.type === 'frame' ? t.shop.frames : item.type === 'avatar' ? t.shop.avatars : t.shop.effects}
-          </span>
+
           <span className="inline-flex items-center gap-1.5 font-mono text-base font-extrabold text-amber-500">
             <FaCoins className="h-4 w-4" />
             {item.priceCoins}
