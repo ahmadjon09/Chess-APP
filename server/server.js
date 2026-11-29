@@ -22,7 +22,6 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { Worker } = require('node:worker_threads');
 
 const express = require('express');
 const compression = require('compression');
@@ -44,7 +43,7 @@ const { autoMergeSqlSchema } = require('./sqlAutoMerge');
 const { INSERT_USER_SQL, usernameAssignments } = require('./accountSql');
 const { countGifFrames } = require('./gifUtils');
 const { createAvatarStorage } = require('./avatarStorage');
-const { ENGINE_VERSION } = require('./gameAnalysis');
+const { ENGINE_VERSION, analyzePgn } = require('./gameAnalysis');
 const avatarStorage = createAvatarStorage();
 
 // ============================================================================
@@ -3216,6 +3215,7 @@ app.get('/api/games/history/:id/analysis', async (req, res) => {
     if (!game || game.status !== 'completed' || !game.pgn) return res.status(404).json({ error: 'GAME_NOT_FOUND' });
     const cached = await db.getGameAnalysis(id);
     if (cached?.engine === ENGINE_VERSION) return res.json({ status: 'ready', analysis: cached });
+    if ((analysisFailures.get(id) || 0) > Date.now()) return res.status(503).json({ error: 'ANALYSIS_UNAVAILABLE' });
     if (!queueGameAnalysis(id, game.pgn)) return res.status(503).json({ error: 'ANALYSIS_BUSY' });
     return res.status(202).json({ status: 'pending' });
   } catch (err) {
@@ -3561,12 +3561,13 @@ const challengeRooms = new Map(); // code -> ChallengeRoom
 const matchmakingQueues = new Map(); // timeControl -> Array<QueueEntry>
 const GAME_RECONNECT_GRACE_MS = 5 * 60 * 1000;
 
-// Only one analysis worker is active per process and never while live games are
-// active. Queue size, PGN length, per-ply budget and worker lifetime are capped.
+// A single bounded Stockfish child per server process, suspended while live
+// games are active. Aborting kills the child, rather than orphaning CPU work.
 const analysisQueue = new Map();
-let analysisWorker = null;
+const analysisFailures = new Map();
 let analysisJob = null;
 let analysisTimer = null;
+let analysisStopping = false;
 function queueGameAnalysis(id, pgn) {
   if (analysisQueue.has(id) || analysisJob?.id === id) return true;
   if (analysisQueue.size >= 30 || typeof pgn !== 'string' || pgn.length > 100000) return false;
@@ -3575,37 +3576,39 @@ function queueGameAnalysis(id, pgn) {
   return true;
 }
 function scheduleGameAnalysis() {
-  if (analysisTimer || analysisWorker || !analysisQueue.size) return;
-  analysisTimer = setTimeout(() => {
+  if (analysisStopping || analysisTimer || analysisJob || !analysisQueue.size) return;
+  analysisTimer = setTimeout(async () => {
     analysisTimer = null;
-    if ([...liveGames.values()].some((g) => g.status === 'active')) {
-      scheduleGameAnalysis();
-      return;
-    }
+    if ([...liveGames.values()].some((g) => g.status === 'active')) { scheduleGameAnalysis(); return; }
     const [id, pgn] = analysisQueue.entries().next().value;
     analysisQueue.delete(id);
-    analysisJob = { id, pgn };
-    const worker = new Worker(path.join(__dirname, 'gameAnalysis.js'), { workerData: { pgn } });
-    analysisWorker = worker;
-    const timeout = setTimeout(() => worker.terminate(), 30000);
-    let result = null;
-    worker.on('message', (data) => { result = data.result || null; });
-    worker.on('error', (err) => console.warn('[GAME ANALYSIS]', err.message));
-    worker.on('exit', () => {
+    const controller = new AbortController();
+    const job = { id, pgn, controller, paused: false };
+    analysisJob = job;
+    const timeout = setTimeout(() => controller.abort(), 60000);
+    try {
+      const result = await analyzePgn(pgn, { signal: controller.signal });
+      if (!controller.signal.aborted) await db.saveGameAnalysis(id, result);
+    } catch (err) {
+      if (!job.paused) {
+        console.warn('[GAME ANALYSIS]', err.message);
+        // Bounded failure cache prevents polling clients from restarting failed jobs.
+        if (analysisFailures.size >= 100) analysisFailures.delete(analysisFailures.keys().next().value);
+        analysisFailures.set(id, Date.now() + 60000);
+      }
+    } finally {
       clearTimeout(timeout);
-      analysisWorker = null;
+      if (job.paused) analysisQueue.set(id, pgn);
       analysisJob = null;
-      if (result) Promise.resolve(db.saveGameAnalysis(id, result)).catch((err) => console.warn('[GAME ANALYSIS SAVE]', err.message));
       scheduleGameAnalysis();
-    });
+    }
   }, 5000);
   analysisTimer.unref();
 }
 function pauseAnalysisForLiveGame() {
-  if (!analysisWorker || !analysisJob) return;
-  const { id, pgn } = analysisJob;
-  analysisQueue.set(id, pgn);
-  analysisWorker.terminate();
+  if (!analysisJob) return;
+  analysisJob.paused = true;
+  analysisJob.controller.abort();
 }
 
 
@@ -4672,8 +4675,9 @@ function shutdown(sig) {
   console.log(`[FARZIN SERVER] Received ${sig}, shutting down cleanly...`);
   clearInterval(matchmakingTimer);
   clearInterval(clockSweeperTimer);
+  analysisStopping = true;
   if (analysisTimer) clearTimeout(analysisTimer);
-  if (analysisWorker) analysisWorker.terminate();
+  if (analysisJob) { analysisJob.paused = true; analysisJob.controller.abort(); }
   io.close();
   server.close(() => {
     process.exit(0);

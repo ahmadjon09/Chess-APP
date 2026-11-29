@@ -200,3 +200,9 @@ sockets are not immediately disconnected. Accounts created only with Google
 have no local password to change and should continue to use Google sign-in.
 Admin frame and animated GIF uploads retain the 5 MB limit and format checks,
 but no longer require a particular image width or height.
+
+### Server game review (Stockfish)
+
+Completed archived online games are reviewed by Stockfish.js 18 lite single-threaded via UCI, in a separate process (the npm package is installed with the server). One job runs per server instance and is stopped/requeued when a live game starts; the queue is bounded, so a continuously busy server may delay review. The first 160 plies are analyzed with a 65 ms search budget per candidate (the best move and, if different, the actual move). These shallow, resource-limited evaluations and our centipawn-based classifications are estimates, **not** Chess.com ratings or proprietary Game Review labels. Cached older heuristic analyses are refreshed on demand. No game moves are sent to a third-party analysis service.
+
+Stockfish.js is GPL-3.0: https://github.com/nmrugg/stockfish.js/tree/93c994592dcf3b4b21052ab925e9b534df9c0918 (source and license for the pinned npm package); it is based on Stockfish, https://github.com/official-stockfish/Stockfish. The exact npm package/version and its integrity are pinned in `server/package-lock.json`. If distributing the binary or a modified engine, comply with GPLv3, including providing the applicable license and corresponding source. The package includes multiple engine variants and is large; only its lite single-threaded variant is used at runtime.

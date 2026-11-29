@@ -89,7 +89,7 @@ test('authoritative game acknowledges legal and rejected moves and resynchronize
       const body = await response.json();
       if (body.status === 'ready') { analysis = body.analysis; break; }
     }
-    assert.equal(analysis?.engine, 'material-2ply-v1');
+    assert.equal(analysis?.engine, 'stockfish-18-lite-v1');
     assert.equal(analysis?.totalPlies, 1);
     assert.equal((await (await fetch(analysisUrl)).json()).status, 'ready');
   } finally {
