@@ -1,0 +1,53 @@
+{
+  "name": "FARZIN — Elita Shaxmat Platformasi",
+  "short_name": "FARZIN",
+  "description": "Onlayn shaxmat, oflayn AI grossmeyster va Wi-Fi/Hotspot P2P shaxmat platformasi — O'zbek va Rus tillarida.",
+  "start_url": "/?source=pwa",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#262421",
+  "theme_color": "#302E2B",
+  "lang": "uz",
+  "categories": ["games", "sports", "entertainment"],
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Onlayn O'yin / Играть онлайн",
+      "short_name": "Play",
+      "url": "/play/new",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Oflayn AI / Офлайн Бот",
+      "short_name": "Bot",
+      "url": "/play/bot",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Lokal Wi-Fi P2P",
+      "short_name": "Local P2P",
+      "url": "/play/local",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    }
+  ]
+}

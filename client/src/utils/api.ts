@@ -1,0 +1,131 @@
+export const API_BASE = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
+
+// Short-lived Access Token stays strictly in JS memory (XSS-hardened).
+let memoryAccessToken: string | null = null;
+// Hybrid refresh token stored across localStorage so reopened PWAs & Safari ITP keep login offline and across restarts.
+const HYBRID_RT_KEY = 'farzin_rt_hybrid_v1';
+
+export function getAccessToken(): string | null {
+  return memoryAccessToken;
+}
+
+export function setAccessToken(token: string | null) {
+  memoryAccessToken = token;
+}
+
+export function setHybridRefreshToken(token: string | null) {
+  try {
+    if (token) localStorage.setItem(HYBRID_RT_KEY, token);
+    else localStorage.removeItem(HYBRID_RT_KEY);
+  } catch {
+    // ignore private browsing restrictions
+  }
+}
+
+export function getHybridRefreshToken(): string | null {
+  try {
+    return localStorage.getItem(HYBRID_RT_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function resolveAssetUrl(url?: string | null): string | undefined {
+  if (!url) return undefined;
+  if (url.startsWith('http://') || url.startsWith('https://') || url.startsWith('data:')) return url;
+  if (url.startsWith('/api/')) return `${API_BASE}${url}`;
+  return url;
+}
+
+let refreshPromise: Promise<string | null> | null = null;
+
+export async function refreshAccessToken(): Promise<string | null> {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return null;
+  if (refreshPromise) return refreshPromise;
+  refreshPromise = (async () => {
+    try {
+      const hybridRt = getHybridRefreshToken();
+      const res = await fetch(`${API_BASE}/api/auth/refresh`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(hybridRt ? { refreshToken: hybridRt } : {}),
+      });
+      if (res.status === 401 || res.status === 403) {
+        setAccessToken(null);
+        setHybridRefreshToken(null);
+        return null;
+      }
+      if (!res.ok) {
+        // Server temporary 5xx should not destroy offline session cache
+        return null;
+      }
+      const data = await res.json();
+      setAccessToken(data.accessToken || null);
+      if (data.refreshToken) setHybridRefreshToken(data.refreshToken);
+      return data.accessToken || null;
+    } catch {
+      // Network error / offline -> preserve hybrid refresh token cleanly
+      return null;
+    } finally {
+      refreshPromise = null;
+    }
+  })();
+  return refreshPromise;
+}
+
+export async function apiFetch<T = unknown>(
+  path: string,
+  options: RequestInit & { skipAuth?: boolean } = {}
+): Promise<T> {
+  const { skipAuth, headers, ...rest } = options;
+  const buildHeaders = (token: string | null): HeadersInit => {
+    const h: Record<string, string> = {
+      ...(headers as Record<string, string>),
+    };
+    if (!(rest.body instanceof FormData) && !h['Content-Type']) {
+      h['Content-Type'] = 'application/json';
+    }
+    if (!skipAuth && token) {
+      h['Authorization'] = `Bearer ${token}`;
+    }
+    return h;
+  };
+
+  let res = await fetch(`${API_BASE}${path}`, {
+    ...rest,
+    credentials: 'include',
+    headers: buildHeaders(memoryAccessToken),
+  });
+
+  if (res.status === 401 && !skipAuth) {
+    const nextToken = await refreshAccessToken();
+    if (nextToken) {
+      res = await fetch(`${API_BASE}${path}`, {
+        ...rest,
+        credentials: 'include',
+        headers: buildHeaders(nextToken),
+      });
+    }
+  }
+
+  const text = await res.text();
+  let json: any = {};
+  try {
+    json = text ? JSON.parse(text) : {};
+  } catch {
+    json = { message: text };
+  }
+
+  if (!res.ok) {
+    const err = new Error(json?.error || json?.message || `HTTP_${res.status}`) as Error & {
+      status?: number;
+      payload?: unknown;
+    };
+    err.status = res.status;
+    err.payload = json;
+    throw err;
+  }
+
+  return json as T;
+}

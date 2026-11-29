@@ -1,0 +1,478 @@
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Chess, type Square } from 'chess.js';
+import type { BoardThemeId, PieceThemeId } from '../../types';
+import { ChessPieceSvg } from './ChessPieces';
+import { PromotionModal } from './PromotionModal';
+
+const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+const RANKS = ['8', '7', '6', '5', '4', '3', '2', '1'];
+
+export const BOARD_PALETTES: Record<
+  BoardThemeId,
+  { light: string; dark: string; lastLight: string; lastDark: string; coordLight: string; coordDark: string }
+> = {
+  emerald: {
+    light: '#EEEED2',
+    dark: '#769656',
+    lastLight: '#F6F669',
+    lastDark: '#BACA2B',
+    coordLight: '#769656',
+    coordDark: '#EEEED2',
+  },
+  walnut: {
+    light: '#F0D9B5',
+    dark: '#B58863',
+    lastLight: '#F7EC74',
+    lastDark: '#DAC34B',
+    coordLight: '#946B46',
+    coordDark: '#F0D9B5',
+  },
+  obsidian: {
+    light: '#D1D5DB',
+    dark: '#4B5563',
+    lastLight: '#93C5FD',
+    lastDark: '#3B82F6',
+    coordLight: '#4B5563',
+    coordDark: '#D1D5DB',
+  },
+  registan: {
+    light: '#F4E8D4',
+    dark: '#2D6A73',
+    lastLight: '#FDE68A',
+    lastDark: '#14848F',
+    coordLight: '#2D6A73',
+    coordDark: '#F4E8D4',
+  },
+};
+
+export interface ChessBoardProps {
+  fen: string;
+  orientation: 'w' | 'b';
+  interactiveSide?: 'w' | 'b' | 'both' | null;
+  pieceTheme: PieceThemeId;
+  boardTheme: BoardThemeId;
+  showCoords: boolean;
+  allowPremove: boolean;
+  lastMove?: { from: string; to: string } | null;
+  promoteTitle: string;
+  onMove: (move: { from: string; to: string; promotion?: 'q' | 'r' | 'b' | 'n' }) => void;
+}
+
+interface SlideAnim {
+  dxPct: number;
+  dyPct: number;
+  gliding: boolean;
+}
+
+function getSquareCoords(sq: string, orientation: 'w' | 'b'): { col: number; row: number } | null {
+  if (!sq || sq.length < 2) return null;
+  const fIdx = FILES.indexOf(sq[0]);
+  const rIdx = RANKS.indexOf(sq[1]);
+  if (fIdx === -1 || rIdx === -1) return null;
+  return orientation === 'w'
+    ? { col: fIdx, row: rIdx }
+    : { col: 7 - fIdx, row: 7 - rIdx };
+}
+
+export const ChessBoard: React.FC<ChessBoardProps> = ({
+  fen,
+  orientation,
+  interactiveSide = null,
+  pieceTheme,
+  boardTheme,
+  showCoords,
+  allowPremove,
+  lastMove,
+  promoteTitle,
+  onMove,
+}) => {
+  const boardRef = useRef<HTMLDivElement | null>(null);
+  const skipNextAnimRef = useRef(false);
+  const prevMoveKeyRef = useRef<string>('');
+
+  const [selectedSq, setSelectedSq] = useState<Square | null>(null);
+  const [markedSquares, setMarkedSquares] = useState<Set<string>>(new Set());
+  const [premove, setPremove] = useState<{ from: string; to: string; promotion?: 'q' | 'r' | 'b' | 'n' } | null>(null);
+  const [pendingPromotion, setPendingPromotion] = useState<{ from: Square; to: Square; color: 'w' | 'b' } | null>(null);
+  const [slideAnims, setSlideAnims] = useState<Record<string, SlideAnim>>({});
+  const [dragState, setDragState] = useState<{
+    from: Square;
+    type: 'p' | 'n' | 'b' | 'r' | 'q' | 'k';
+    color: 'w' | 'b';
+    x: number;
+    y: number;
+  } | null>(null);
+
+  const chess = useMemo(() => {
+    try {
+      return new Chess(fen);
+    } catch {
+      return new Chess();
+    }
+  }, [fen]);
+
+  const turn = chess.turn();
+  const inCheck = chess.isCheck();
+  const palette = BOARD_PALETTES[boardTheme] || BOARD_PALETTES.emerald;
+
+  // Trigger smooth 60fps slide transition on piece arrivals (including castling rook)
+  useLayoutEffect(() => {
+    const moveKey = lastMove ? `${fen}|${lastMove.from}-${lastMove.to}` : fen;
+    if (moveKey === prevMoveKeyRef.current) return;
+    prevMoveKeyRef.current = moveKey;
+
+    if (skipNextAnimRef.current) {
+      skipNextAnimRef.current = false;
+      setSlideAnims({});
+      return;
+    }
+
+    if (!lastMove) {
+      setSlideAnims({});
+      return;
+    }
+
+    const fromC = getSquareCoords(lastMove.from, orientation);
+    const toC = getSquareCoords(lastMove.to, orientation);
+    if (!fromC || !toC) return;
+
+    const initial: Record<string, SlideAnim> = {
+      [lastMove.to]: {
+        dxPct: (fromC.col - toC.col) * 100,
+        dyPct: (fromC.row - toC.row) * 100,
+        gliding: false,
+      },
+    };
+
+    // Castling rook simultaneous slide
+    const arrivedPiece = chess.get(lastMove.to as Square);
+    if (arrivedPiece?.type === 'k') {
+      const castlingRooks: Record<string, { rFrom: string; rTo: string }> = {
+        'e1-g1': { rFrom: 'h1', rTo: 'f1' },
+        'e1-c1': { rFrom: 'a1', rTo: 'd1' },
+        'e8-g8': { rFrom: 'h8', rTo: 'f8' },
+        'e8-c8': { rFrom: 'a8', rTo: 'd8' },
+      };
+      const rookInfo = castlingRooks[`${lastMove.from}-${lastMove.to}`];
+      if (rookInfo) {
+        const rf = getSquareCoords(rookInfo.rFrom, orientation);
+        const rt = getSquareCoords(rookInfo.rTo, orientation);
+        if (rf && rt) {
+          initial[rookInfo.rTo] = {
+            dxPct: (rf.col - rt.col) * 100,
+            dyPct: (rf.row - rt.row) * 100,
+            gliding: false,
+          };
+        }
+      }
+    }
+
+    setSlideAnims(initial);
+
+    let raf2 = 0;
+    const raf1 = requestAnimationFrame(() => {
+      raf2 = requestAnimationFrame(() => {
+        setSlideAnims((prev) => {
+          const next: Record<string, SlideAnim> = {};
+          for (const k of Object.keys(prev)) {
+            next[k] = { dxPct: 0, dyPct: 0, gliding: true };
+          }
+          return next;
+        });
+      });
+    });
+
+    const timer = window.setTimeout(() => setSlideAnims({}), 180);
+    return () => {
+      cancelAnimationFrame(raf1);
+      cancelAnimationFrame(raf2);
+      clearTimeout(timer);
+    };
+  }, [fen, lastMove, orientation, chess]);
+
+  // Trigger queued premove automatically when turn arrives
+  useEffect(() => {
+    if (!premove || !interactiveSide) return;
+    if (interactiveSide === 'both' || interactiveSide === turn) {
+      const candidate = premove;
+      setPremove(null);
+      const legal = chess.moves({ verbose: true });
+      const ok = legal.some((m) => m.from === candidate.from && m.to === candidate.to);
+      if (ok) {
+        onMove(candidate);
+      }
+    }
+  }, [fen, turn, premove, interactiveSide, chess, onMove]);
+
+  const kingInCheckSq = useMemo(() => {
+    if (!inCheck) return null;
+    const found = chess.findPiece({ type: 'k', color: turn });
+    return found[0] || null;
+  }, [chess, inCheck, turn]);
+
+  const legalTargets = useMemo(() => {
+    if (!selectedSq) return new Map<string, boolean>();
+    const canActNow = interactiveSide === 'both' || interactiveSide === turn;
+    if (!canActNow) return new Map<string, boolean>();
+    const mvs = chess.moves({ square: selectedSq, verbose: true });
+    const map = new Map<string, boolean>();
+    for (const m of mvs) {
+      map.set(m.to, Boolean(m.captured));
+    }
+    return map;
+  }, [chess, selectedSq, interactiveSide, turn]);
+
+  const displayRanks = orientation === 'w' ? RANKS : [...RANKS].reverse();
+  const displayFiles = orientation === 'w' ? FILES : [...FILES].reverse();
+
+  const canControlPiece = (pieceColor: 'w' | 'b') => {
+    if (!interactiveSide) return false;
+    if (interactiveSide === 'both') return pieceColor === turn;
+    if (pieceColor !== interactiveSide) return false;
+    return pieceColor === turn || allowPremove;
+  };
+
+  const attemptMove = (from: Square, to: Square, viaDrag = false) => {
+    if (from === to) {
+      setSelectedSq(null);
+      return;
+    }
+    const piece = chess.get(from);
+    if (!piece) return;
+
+    const isMyTurn = interactiveSide === 'both' || interactiveSide === turn;
+    if (!isMyTurn) {
+      if (allowPremove && interactiveSide === piece.color) {
+        const isPromo =
+          piece.type === 'p' &&
+          ((piece.color === 'w' && to[1] === '8') || (piece.color === 'b' && to[1] === '1'));
+        setPremove({ from, to, promotion: isPromo ? 'q' : undefined });
+        setSelectedSq(null);
+      }
+      return;
+    }
+
+    const legal = chess.moves({ square: from, verbose: true }).filter((m) => m.to === to);
+    if (legal.length === 0) {
+      const targetPiece = chess.get(to);
+      if (targetPiece && canControlPiece(targetPiece.color)) {
+        setSelectedSq(to);
+      } else {
+        setSelectedSq(null);
+      }
+      return;
+    }
+
+    const needsPromo = legal.some((m) => Boolean(m.promotion));
+    if (needsPromo) {
+      setPendingPromotion({ from, to, color: piece.color });
+      setSelectedSq(null);
+      return;
+    }
+
+    if (viaDrag) skipNextAnimRef.current = true;
+    setSelectedSq(null);
+    setPremove(null);
+    onMove({ from, to });
+  };
+
+  const coordsToSquare = (clientX: number, clientY: number): Square | null => {
+    const el = boardRef.current;
+    if (!el) return null;
+    const rect = el.getBoundingClientRect();
+    const rx = (clientX - rect.left) / rect.width;
+    const ry = (clientY - rect.top) / rect.height;
+    if (rx < 0 || rx >= 1 || ry < 0 || ry >= 1) return null;
+    const col = Math.floor(rx * 8);
+    const row = Math.floor(ry * 8);
+    const file = displayFiles[col];
+    const rank = displayRanks[row];
+    return `${file}${rank}` as Square;
+  };
+
+  const handlePointerDown = (e: React.PointerEvent, sq: Square) => {
+    // Right-click square annotation (Chess.com style)
+    if (e.button === 2) {
+      e.preventDefault();
+      setMarkedSquares((prev) => {
+        const next = new Set(prev);
+        if (next.has(sq)) next.delete(sq);
+        else next.add(sq);
+        return next;
+      });
+      return;
+    }
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+
+    if (markedSquares.size > 0) setMarkedSquares(new Set());
+    const piece = chess.get(sq);
+
+    if (selectedSq && selectedSq !== sq) {
+      const isTurn = interactiveSide === 'both' || interactiveSide === turn;
+      if (
+        legalTargets.has(sq) ||
+        (!isTurn && allowPremove && interactiveSide && (!piece || piece.color !== interactiveSide))
+      ) {
+        attemptMove(selectedSq, sq, false);
+        return;
+      }
+    }
+
+    if (piece && canControlPiece(piece.color)) {
+      setSelectedSq(sq);
+      setPremove(null);
+      (e.currentTarget as HTMLElement).releasePointerCapture?.(e.pointerId);
+      setDragState({
+        from: sq,
+        type: piece.type,
+        color: piece.color,
+        x: e.clientX,
+        y: e.clientY,
+      });
+    } else {
+      setSelectedSq(null);
+      setPremove(null);
+    }
+  };
+
+  const handlePointerMove = (e: React.PointerEvent) => {
+    if (!dragState) return;
+    setDragState((prev) => (prev ? { ...prev, x: e.clientX, y: e.clientY } : null));
+  };
+
+  const handlePointerUp = (e: React.PointerEvent) => {
+    if (!dragState) return;
+    const targetSq = coordsToSquare(e.clientX, e.clientY);
+    const fromSq = dragState.from;
+    setDragState(null);
+    if (targetSq && targetSq !== fromSq) {
+      attemptMove(fromSq, targetSq, true);
+    }
+  };
+
+  const boardSizePx = boardRef.current?.clientWidth ? boardRef.current.clientWidth / 8 : 56;
+
+  return (
+    <div
+      ref={boardRef}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerUp}
+      onPointerCancel={() => setDragState(null)}
+      onContextMenu={(e) => e.preventDefault()}
+      className="relative aspect-square w-full select-none overflow-hidden rounded-md shadow-apk border border-black/30"
+      style={{ touchAction: 'none' }}
+    >
+      <div className="grid h-full w-full grid-cols-8 grid-rows-8">
+        {displayRanks.map((rank, rIdx) =>
+          displayFiles.map((file, fIdx) => {
+            const sq = `${file}${rank}` as Square;
+            const isLight = (rIdx + fIdx) % 2 === 0;
+            const isLast = lastMove && (lastMove.from === sq || lastMove.to === sq);
+            const isSelected = selectedSq === sq;
+            const isPremoveSq = premove && (premove.from === sq || premove.to === sq);
+            const isMarked = markedSquares.has(sq);
+            const isKingCheck = kingInCheckSq === sq;
+            const piece = chess.get(sq);
+            const isDraggingThis = dragState?.from === sq;
+            const isLegalTarget = legalTargets.has(sq);
+            const isCaptureTarget = legalTargets.get(sq) === true;
+            const anim = slideAnims[sq];
+
+            let bg = isLight ? palette.light : palette.dark;
+            if (isLast) bg = isLight ? palette.lastLight : palette.lastDark;
+            if (isSelected) bg = isLight ? '#F6F669' : '#BACA2B';
+            if (isPremoveSq) bg = '#E06C53';
+
+            const coordColor = isLight ? palette.coordLight : palette.coordDark;
+
+            return (
+              <div
+                key={sq}
+                onPointerDown={(e) => handlePointerDown(e, sq)}
+                className="relative flex items-center justify-center cursor-pointer"
+                style={{ backgroundColor: bg }}
+                data-square={sq}
+              >
+                {isMarked && (
+                  <div
+                    className="pointer-events-none absolute inset-0"
+                    style={{ backgroundColor: 'rgba(235, 97, 80, 0.72)' }}
+                  />
+                )}
+
+                {isKingCheck && <div className="pointer-events-none absolute inset-0 square-in-check" />}
+
+                {showCoords && fIdx === 0 && (
+                  <span
+                    className="pointer-events-none absolute left-0.5 top-0.5 text-[10px] font-bold leading-none opacity-90"
+                    style={{ color: coordColor }}
+                  >
+                    {rank}
+                  </span>
+                )}
+
+                {showCoords && rIdx === 7 && (
+                  <span
+                    className="pointer-events-none absolute bottom-0.5 right-1 text-[10px] font-bold leading-none opacity-90"
+                    style={{ color: coordColor }}
+                  >
+                    {file}
+                  </span>
+                )}
+
+                {piece && !isDraggingThis && (
+                  <div
+                    className={`h-[88%] w-[88%] pointer-events-none relative z-10 ${
+                      anim?.gliding ? 'piece-glide' : ''
+                    }`}
+                    style={
+                      anim
+                        ? { transform: `translate3d(${anim.dxPct}%, ${anim.dyPct}%, 0)` }
+                        : undefined
+                    }
+                  >
+                    <ChessPieceSvg type={piece.type} color={piece.color} theme={pieceTheme} />
+                  </div>
+                )}
+
+                {isLegalTarget && !isCaptureTarget && (
+                  <span className="pointer-events-none absolute z-20 h-[30%] w-[30%] rounded-full bg-black/20" />
+                )}
+                {isLegalTarget && isCaptureTarget && (
+                  <span className="pointer-events-none absolute z-20 inset-[5%] rounded-full border-[5px] border-black/20" />
+                )}
+              </div>
+            );
+          })
+        )}
+      </div>
+
+      {dragState && (
+        <div
+          className="pointer-events-none fixed z-50"
+          style={{
+            left: dragState.x - boardSizePx * 0.56,
+            top: dragState.y - boardSizePx * 0.68,
+            width: boardSizePx * 1.12,
+            height: boardSizePx * 1.12,
+          }}
+        >
+          <ChessPieceSvg type={dragState.type} color={dragState.color} theme={pieceTheme} />
+        </div>
+      )}
+
+      {pendingPromotion && (
+        <PromotionModal
+          color={pendingPromotion.color}
+          pieceTheme={pieceTheme}
+          title={promoteTitle}
+          onSelect={(promo) => {
+            onMove({ from: pendingPromotion.from, to: pendingPromotion.to, promotion: promo });
+            setPendingPromotion(null);
+          }}
+          onCancel={() => setPendingPromotion(null)}
+        />
+      )}
+    </div>
+  );
+};

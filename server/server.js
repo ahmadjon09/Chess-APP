@@ -1,0 +1,3998 @@
+/**
+ * FARZIN CHESS PLATFORM — MONOLITHIC NODE.JS SERVER
+ * --------------------------------------------------------------------------
+ * Single-file Express + Socket.IO server intentionally structured with clear
+ * section boundaries for future MVC / service-layer extraction:
+ *   SECTION 1: Configuration & Environment Validation
+ *   SECTION 2: Database Adapter (Neon Postgres + Local Dev JSON Store) & Redis Store
+ *   SECTION 3: Security Middleware, Rate Limiting & Binary Image Validators
+ *   SECTION 4: Auth Service & Routes (Email/Password, Google OAuth, JWT + Refresh Rotation)
+ *   SECTION 5: Glicko-2 Rating Engine & Heuristic Anti-Cheat Telemetry
+ *   SECTION 6: Economy, Shop, Avatar Upload (ImgBB Proxy) & User Profile Routes
+ *   SECTION 7: Leaderboards (Weekly / Monthly / All-Time) & Admin Moderation Panel
+ *   SECTION 8: Authoritative Real-Time Chess Engine & Socket.IO Gateway
+ *   SECTION 9: HTTP Server Bootstrap, Sweeper Timers & Graceful Shutdown
+ */
+
+'use strict';
+
+require('dotenv').config();
+
+const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+
+const express = require('express');
+const { Server: SocketIOServer } = require('socket.io');
+const cors = require('cors');
+const helmet = require('helmet');
+const cookieParser = require('cookie-parser');
+const rateLimit = require('express-rate-limit');
+const bcrypt = require('bcryptjs');
+const jwt = require('jsonwebtoken');
+const { OAuth2Client } = require('google-auth-library');
+const { Pool } = require('pg');
+const Redis = require('ioredis');
+const multer = require('multer');
+const { z } = require('zod');
+const { Chess } = require('chess.js');
+const { autoMergeSqlSchema } = require('./sqlAutoMerge');
+
+// ============================================================================
+// SECTION 1: CONFIGURATION & ENVIRONMENT VALIDATION
+// ============================================================================
+// Future split -> src/config/env.js
+
+const IS_PROD = process.env.NODE_ENV === 'production';
+const PORT = Number(process.env.PORT || 3001);
+
+const JWT_ACCESS_SECRET =
+  process.env.JWT_ACCESS_SECRET ||
+  (IS_PROD ? '' : 'farzin_dev_access_secret_do_not_use_in_production_64ch_minimum');
+const JWT_REFRESH_SECRET =
+  process.env.JWT_REFRESH_SECRET ||
+  (IS_PROD ? '' : 'farzin_dev_refresh_secret_do_not_use_in_production_64ch_minimum');
+
+if (IS_PROD && (!JWT_ACCESS_SECRET || !JWT_REFRESH_SECRET)) {
+  console.error('[FATAL] JWT_ACCESS_SECRET and JWT_REFRESH_SECRET must be set in production.');
+  process.exit(1);
+}
+
+const ACCESS_TTL_SEC = 15 * 60; // 15 minutes
+const REFRESH_TTL_SEC = 30 * 24 * 60 * 60; // 30 days
+const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID || '';
+const IMGBB_API_KEY = process.env.IMGBB_API_KEY || '';
+const COOKIE_DOMAIN = process.env.COOKIE_DOMAIN || undefined;
+const DATABASE_URL = process.env.DATABASE_URL || '';
+const REDIS_URL = process.env.REDIS_URL || '';
+
+const ALLOWED_ORIGINS = (
+  process.env.CORS_ORIGINS ||
+  'http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173,https://farzin-chess.pages.dev'
+)
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
+
+function isOriginAllowed(origin) {
+  if (!origin) return true; // non-browser tools / curl / same-origin
+  if (ALLOWED_ORIGINS.includes(origin)) return true;
+  if (/^https?:\/\/localhost(:\d+)?$/.test(origin)) return true;
+  if (/^https?:\/\/127\.0\.0\.1(:\d+)?$/.test(origin)) return true;
+  if (/^https:\/\/[a-z0-9-]+\.pages\.dev$/.test(origin)) return true;
+  if (/^https:\/\/[a-z0-9-]+\.hf\.space$/.test(origin)) return true;
+  if (/^https:\/\/\d+-[a-z0-9-]+\.e2b\.app$/.test(origin)) return true;
+  return false;
+}
+
+const googleClient = GOOGLE_CLIENT_ID ? new OAuth2Client(GOOGLE_CLIENT_ID) : null;
+
+const TIME_CONTROLS = {
+  '1+0': { baseMs: 60_000, incMs: 0, label: '1+0 Bullet', category: 'bullet' },
+  '3+2': { baseMs: 180_000, incMs: 2_000, label: '3+2 Blitz', category: 'blitz' },
+  '5+0': { baseMs: 300_000, incMs: 0, label: '5+0 Blitz', category: 'blitz' },
+  '10+0': { baseMs: 600_000, incMs: 0, label: '10+0 Rapid', category: 'rapid' },
+  '15+10': { baseMs: 900_000, incMs: 10_000, label: '15+10 Classical', category: 'classical' },
+};
+
+// ============================================================================
+// SECTION 2: DATABASE ADAPTER (NEON POSTGRES + DEV JSON) & REDIS STORE
+// ============================================================================
+// Future split -> src/db/postgres.js, src/db/redis.js, src/repositories/*
+
+class MemoryRedis {
+  constructor() {
+    this.kv = new Map();
+    this.sets = new Map();
+    this.zsets = new Map();
+  }
+  _purgeIfExpired(key) {
+    const entry = this.kv.get(key);
+    if (entry && entry.expiresAt && entry.expiresAt <= Date.now()) {
+      this.kv.delete(key);
+      return true;
+    }
+    return false;
+  }
+  async get(key) {
+    this._purgeIfExpired(key);
+    return this.kv.has(key) ? this.kv.get(key).value : null;
+  }
+  async set(key, value, mode, ttlSec) {
+    const expiresAt = mode === 'EX' && ttlSec ? Date.now() + ttlSec * 1000 : null;
+    this.kv.set(key, { value: String(value), expiresAt });
+    return 'OK';
+  }
+  async del(key) {
+    this.kv.delete(key);
+    this.sets.delete(key);
+    this.zsets.delete(key);
+    return 1;
+  }
+  async incr(key) {
+    this._purgeIfExpired(key);
+    const cur = Number((await this.get(key)) || 0) + 1;
+    const prev = this.kv.get(key);
+    this.kv.set(key, { value: String(cur), expiresAt: prev ? prev.expiresAt : null });
+    return cur;
+  }
+  async expire(key, ttlSec) {
+    const prev = this.kv.get(key);
+    if (prev) prev.expiresAt = Date.now() + ttlSec * 1000;
+    return 1;
+  }
+  async sadd(key, member) {
+    if (!this.sets.has(key)) this.sets.set(key, new Set());
+    this.sets.get(key).add(String(member));
+    return 1;
+  }
+  async srem(key, member) {
+    const s = this.sets.get(key);
+    if (s) s.delete(String(member));
+    return 1;
+  }
+  async smembers(key) {
+    const s = this.sets.get(key);
+    return s ? Array.from(s) : [];
+  }
+  async zadd(key, score, member) {
+    if (!this.zsets.has(key)) this.zsets.set(key, new Map());
+    this.zsets.get(key).set(String(member), Number(score));
+    return 1;
+  }
+  async zrem(key, member) {
+    const z = this.zsets.get(key);
+    if (z) z.delete(String(member));
+    return 1;
+  }
+  async zrange(key, start, stop) {
+    const z = this.zsets.get(key);
+    if (!z) return [];
+    const sorted = Array.from(z.entries())
+      .sort((a, b) => a[1] - b[1])
+      .map((e) => e[0]);
+    const end = stop < 0 ? sorted.length + stop + 1 : stop + 1;
+    return sorted.slice(start, end);
+  }
+}
+
+let redisClient = new MemoryRedis();
+let redisMode = 'memory';
+
+async function initRedis() {
+  if (!REDIS_URL) {
+    console.log('[REDIS] REDIS_URL not set -> using built-in in-memory Redis store.');
+    return;
+  }
+  try {
+    const client = new Redis(REDIS_URL, {
+      maxRetriesPerRequest: 2,
+      enableReadyCheck: true,
+      tls: REDIS_URL.startsWith('rediss://') ? { rejectUnauthorized: false } : undefined,
+      lazyConnect: true,
+    });
+    client.on('error', (err) => {
+      console.warn('[REDIS] Error:', err.message);
+    });
+    await client.connect();
+    await client.ping();
+    redisClient = client;
+    redisMode = 'redis';
+    console.log('[REDIS] Connected to Redis instance.');
+  } catch (err) {
+    console.warn('[REDIS] Connection failed, falling back to memory store:', err.message);
+    redisClient = new MemoryRedis();
+    redisMode = 'memory';
+  }
+}
+
+// Seed definitions shared by both Neon Postgres and Local Dev Store
+const DEFAULT_SHOP_ITEMS = [
+  {
+    id: '11111111-1111-4111-8111-111111111001',
+    slug: 'frame-registan-gold',
+    type: 'frame',
+    nameUz: 'Registon Oltin Romi',
+    nameRu: 'Золотая рамка Регистан',
+    nameEn: 'Registan Gold Frame',
+    descriptionUz: 'Samarqand Registon naqshli to‘rt burchakli oltin rom (150×150).',
+    descriptionRu: 'Прямоугольная золотая рамка с узором Регистана (150×150).',
+    descriptionEn: 'Four-cornered royal gold frame inspired by Samarkand Registan (150×150).',
+    priceCoins: 120,
+    imageUrl: '/frames/registan-gold.png',
+    frameShape: 'ornate',
+    cssClass: 'frame-ornate-gold',
+    cssConfig: { borderColor: '#E5B85B', accentColor: '#10B981' },
+    isActive: true,
+    sortOrder: 1,
+  },
+  {
+    id: '11111111-1111-4111-8111-111111111002',
+    slug: 'frame-samarkand-turquoise',
+    type: 'frame',
+    nameUz: 'Samarqand Feruza Romi',
+    nameRu: 'Бирюзовая рамка Самарканд',
+    nameEn: 'Samarkand Turquoise Frame',
+    descriptionUz: 'Firuzarang to‘rt burchakli sharqona rom (150×150).',
+    descriptionRu: 'Четырёхугольная восточная бирюзовая рамка (150×150).',
+    descriptionEn: 'Turquoise mosaic rectangular frame with gold corner accents (150×150).',
+    priceCoins: 90,
+    imageUrl: '/frames/samarkand-turquoise.png',
+    frameShape: 'rectangular',
+    cssClass: 'frame-turquoise',
+    cssConfig: { borderColor: '#14B8A6', accentColor: '#FBBF24' },
+    isActive: true,
+    sortOrder: 2,
+  },
+  {
+    id: '11111111-1111-4111-8111-111111111003',
+    slug: 'frame-cyber-neon',
+    type: 'frame',
+    nameUz: 'Kiber Neon Rom',
+    nameRu: 'Кибер Неон Рамка',
+    nameEn: 'Cyber Neon Frame',
+    descriptionUz: 'Keskin qirrali kiber-neon to‘rtburchak rom (150×150).',
+    descriptionRu: 'Четырёхугольная неоновая рамка со скошенными углами (150×150).',
+    descriptionEn: 'Chamfered cyan & crimson rectangular frame (150×150).',
+    priceCoins: 150,
+    imageUrl: '/frames/cyber-neon.png',
+    frameShape: 'chamfered',
+    cssClass: 'frame-cyber',
+    cssConfig: { borderColor: '#22D3EE', accentColor: '#F43F5E' },
+    isActive: true,
+    sortOrder: 3,
+  },
+  {
+    id: '11111111-1111-4111-8111-111111111004',
+    slug: 'frame-pixel-emerald',
+    type: 'frame',
+    nameUz: 'Zumrad Piksel Romi',
+    nameRu: 'Изумрудный Пиксель',
+    nameEn: 'Pixel Emerald Frame',
+    descriptionUz: '8-bit retro zumrad kvadrat rom (150×150).',
+    descriptionRu: 'Ретро 8-бит изумрудная прямоугольная рамка (150×150).',
+    descriptionEn: 'Retro pixel-corner emerald rectangular frame (150×150).',
+    priceCoins: 75,
+    imageUrl: '/frames/pixel-emerald.png',
+    frameShape: 'pixel',
+    cssClass: 'frame-pixel',
+    cssConfig: { borderColor: '#10B981', accentColor: '#A7F3D0' },
+    isActive: true,
+    sortOrder: 4,
+  },
+  {
+    id: '22222222-2222-4222-8222-222222222001',
+    slug: 'effect-registan-gold',
+    type: 'effect',
+    nameUz: 'Oltin Yaltirash',
+    nameRu: 'Золотое сияние',
+    nameEn: 'Registan Gold Shimmer',
+    descriptionUz: 'Ismingiz ustidan oqib o‘tuvchi oltin nur effekti.',
+    descriptionRu: 'Анимированный золотой перелив для вашего ника.',
+    descriptionEn: 'Animated molten-gold shimmer sweep across your username.',
+    priceCoins: 140,
+    imageUrl: null,
+    frameShape: null,
+    cssClass: 'fx-gold-shimmer',
+    cssConfig: {
+      gradient: 'linear-gradient(90deg, #D4A64A, #FFF0B3, #E5B85B, #B8862D, #FFF0B3)',
+      glow: '0 0 12px rgba(229, 184, 91, 0.45)',
+      animation: 'shimmer',
+    },
+    isActive: true,
+    sortOrder: 5,
+  },
+  {
+    id: '22222222-2222-4222-8222-222222222002',
+    slug: 'effect-samarkand-emerald',
+    type: 'effect',
+    nameUz: 'Zumrad To‘lqini',
+    nameRu: 'Изумрудная волна',
+    nameEn: 'Samarkand Emerald Pulse',
+    descriptionUz: 'Yumshoq zumrad va feruza gradient nurlanishi.',
+    descriptionRu: 'Плавный изумрудно-бирюзовый градиент с мягким свечением.',
+    descriptionEn: 'Emerald-to-teal glowing gradient effect.',
+    priceCoins: 100,
+    imageUrl: null,
+    frameShape: null,
+    cssClass: 'fx-emerald-pulse',
+    cssConfig: {
+      gradient: 'linear-gradient(90deg, #10B981, #2DD4BF, #34D399)',
+      glow: '0 0 10px rgba(16, 185, 129, 0.5)',
+      animation: 'pulse',
+    },
+    isActive: true,
+    sortOrder: 6,
+  },
+  {
+    id: '22222222-2222-4222-8222-222222222003',
+    slug: 'effect-cyber-neon',
+    type: 'effect',
+    nameUz: 'Toshkent Neon',
+    nameRu: 'Ташкент Неон',
+    nameEn: 'Tashkent Cyber Neon',
+    descriptionUz: 'Moviy va pushti elektr neon nuri.',
+    descriptionRu: 'Яркий циан-маджента неоновый эффект.',
+    descriptionEn: 'Electric cyan-to-rose cyber glow.',
+    priceCoins: 160,
+    imageUrl: null,
+    frameShape: null,
+    cssClass: 'fx-cyber-neon',
+    cssConfig: {
+      gradient: 'linear-gradient(90deg, #22D3EE, #A855F7, #F43F5E)',
+      glow: '0 0 14px rgba(34, 211, 238, 0.55)',
+      animation: 'shimmer',
+    },
+    isActive: true,
+    sortOrder: 7,
+  },
+  {
+    id: '22222222-2222-4222-8222-222222222004',
+    slug: 'effect-prismatic-champion',
+    type: 'effect',
+    nameUz: 'Chempion Prizmasi',
+    nameRu: 'Призма Чемпиона',
+    nameEn: 'Prismatic Champion',
+    descriptionUz: 'Grossmeysterlar uchun kamalak rangli dinamik effekt.',
+    descriptionRu: 'Радужный переливающийся эффект для чемпионов.',
+    descriptionEn: 'Iridescent rainbow gradient animation for top contenders.',
+    priceCoins: 280,
+    imageUrl: null,
+    frameShape: null,
+    cssClass: 'fx-prismatic',
+    cssConfig: {
+      gradient: 'linear-gradient(90deg, #F59E0B, #10B981, #38BDF8, #C084FC, #F43F5E, #F59E0B)',
+      glow: '0 0 14px rgba(192, 132, 252, 0.45)',
+      animation: 'rainbow',
+    },
+    isActive: true,
+    sortOrder: 8,
+  },
+];
+
+// Helper mappers
+function mapPgUser(r) {
+  if (!r) return null;
+  return {
+    id: r.id,
+    username: r.username,
+    email: r.email,
+    passwordHash: r.password_hash,
+    googleSub: r.google_sub,
+    displayName: r.display_name,
+    avatarUrl: r.avatar_url,
+    role: r.role,
+    isBanned: r.is_banned,
+    banReason: r.ban_reason,
+    coins: Number(r.coins),
+    rating: Number(r.rating),
+    ratingDeviation: Number(r.rating_deviation),
+    volatility: Number(r.volatility),
+    gamesPlayed: Number(r.games_played),
+    gamesWon: Number(r.games_won),
+    gamesDrawn: Number(r.games_drawn),
+    gamesLost: Number(r.games_lost),
+    offlineGamesPlayed: Number(r.offline_games_played || 0),
+    offlineWins: Number(r.offline_wins || 0),
+    offlineDraws: Number(r.offline_draws || 0),
+    offlineLosses: Number(r.offline_losses || 0),
+    equippedFrameId: r.equipped_frame_id,
+    equippedEffectId: r.equipped_effect_id,
+    preferredLang: r.preferred_lang || 'uz',
+    lastDailyBonusAt: r.last_daily_bonus_at ? new Date(r.last_daily_bonus_at).toISOString() : null,
+    lastSeenAt: r.last_seen_at ? new Date(r.last_seen_at).toISOString() : new Date().toISOString(),
+    createdAt: r.created_at ? new Date(r.created_at).toISOString() : new Date().toISOString(),
+  };
+}
+
+function mapPgShopItem(r) {
+  if (!r) return null;
+  return {
+    id: r.id,
+    slug: r.slug,
+    type: r.type,
+    nameUz: r.name_uz,
+    nameRu: r.name_ru,
+    nameEn: r.name_en,
+    descriptionUz: r.description_uz,
+    descriptionRu: r.description_ru,
+    descriptionEn: r.description_en,
+    priceCoins: Number(r.price_coins),
+    imageUrl: r.image_url,
+    frameShape: r.frame_shape,
+    cssClass: r.css_class,
+    cssConfig: typeof r.css_config === 'string' ? JSON.parse(r.css_config) : r.css_config || {},
+    isActive: Boolean(r.is_active),
+    sortOrder: Number(r.sort_order || 0),
+    createdAt: r.created_at ? new Date(r.created_at).toISOString() : new Date().toISOString(),
+    updatedAt: r.updated_at ? new Date(r.updated_at).toISOString() : new Date().toISOString(),
+  };
+}
+
+function mapPgGame(r) {
+  if (!r) return null;
+  return {
+    id: r.id,
+    whiteId: r.white_id,
+    blackId: r.black_id,
+    whiteName: r.white_name,
+    blackName: r.black_name,
+    mode: r.mode,
+    timeControl: r.time_control,
+    rated: Boolean(r.rated),
+    status: r.status,
+    result: r.result,
+    termination: r.termination,
+    fen: r.fen,
+    pgn: r.pgn,
+    moves: typeof r.moves_json === 'string' ? JSON.parse(r.moves_json) : r.moves_json || [],
+    whiteRatingBefore: r.white_rating_before != null ? Number(r.white_rating_before) : null,
+    blackRatingBefore: r.black_rating_before != null ? Number(r.black_rating_before) : null,
+    whiteRatingAfter: r.white_rating_after != null ? Number(r.white_rating_after) : null,
+    blackRatingAfter: r.black_rating_after != null ? Number(r.black_rating_after) : null,
+    cheatScore: Number(r.cheat_score || 0),
+    cheatFlagged: Boolean(r.cheat_flagged),
+    createdAt: r.created_at ? new Date(r.created_at).toISOString() : new Date().toISOString(),
+    endedAt: r.ended_at ? new Date(r.ended_at).toISOString() : new Date().toISOString(),
+  };
+}
+
+class LocalJsonStore {
+  constructor(filePath) {
+    this.filePath = filePath;
+    this.data = {
+      users: [],
+      refreshTokens: [],
+      shopItems: [],
+      inventory: [], // { userId, itemId, pricePaid, purchasedAt }
+      coinTransactions: [],
+      games: [],
+      offlineSyncedGames: [],
+      reports: [],
+      uploadedAssets: [], // { id, ownerId, mimeType, width, height, dataBase64, createdAt }
+    };
+    this._load();
+  }
+  _load() {
+    try {
+      if (fs.existsSync(this.filePath)) {
+        const parsed = JSON.parse(fs.readFileSync(this.filePath, 'utf8'));
+        this.data = { ...this.data, ...parsed };
+      }
+    } catch (e) {
+      console.warn('[DB] Failed to load dev store, reinitializing:', e.message);
+    }
+  }
+  _save() {
+    try {
+      fs.writeFileSync(this.filePath, JSON.stringify(this.data, null, 2), 'utf8');
+    } catch (e) {
+      console.warn('[DB] Failed to persist dev store:', e.message);
+    }
+  }
+  async seedIfEmpty() {
+    for (const item of DEFAULT_SHOP_ITEMS) {
+      if (!this.data.shopItems.some((s) => s.id === item.id || s.slug === item.slug)) {
+        this.data.shopItems.push({
+          ...item,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        });
+      }
+    }
+    if (this.data.users.length === 0) {
+      const adminHash = await bcrypt.hash('AdminChess2026!', 10);
+      const demoHash = await bcrypt.hash('Farzin2026!', 10);
+      const now = Date.now();
+      const seedUsers = [
+        {
+          id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1',
+          username: 'admin_farzin',
+          email: 'admin@farzin.uz',
+          passwordHash: adminHash,
+          googleSub: null,
+          displayName: 'Farzin Admin',
+          avatarUrl: null,
+          role: 'admin',
+          isBanned: false,
+          banReason: null,
+          coins: 5000,
+          rating: 1920,
+          ratingDeviation: 65,
+          volatility: 0.06,
+          gamesPlayed: 48,
+          gamesWon: 36,
+          gamesDrawn: 6,
+          gamesLost: 6,
+          equippedFrameId: '11111111-1111-4111-8111-111111111001',
+          equippedEffectId: '22222222-2222-4222-8222-222222222001',
+          preferredLang: 'uz',
+          lastDailyBonusAt: null,
+          lastSeenAt: new Date(now - 1000 * 60 * 10).toISOString(),
+          createdAt: new Date(now - 1000 * 60 * 60 * 24 * 30).toISOString(),
+        },
+        {
+          id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2',
+          username: 'nodir_uz',
+          email: 'nodir@farzin.uz',
+          passwordHash: demoHash,
+          googleSub: null,
+          displayName: 'Nodirbek GM',
+          avatarUrl: null,
+          role: 'user',
+          isBanned: false,
+          banReason: null,
+          coins: 840,
+          rating: 2145,
+          ratingDeviation: 48,
+          volatility: 0.058,
+          gamesPlayed: 112,
+          gamesWon: 84,
+          gamesDrawn: 14,
+          gamesLost: 14,
+          equippedFrameId: '11111111-1111-4111-8111-111111111001',
+          equippedEffectId: '22222222-2222-4222-8222-222222222004',
+          preferredLang: 'uz',
+          lastDailyBonusAt: null,
+          lastSeenAt: new Date(now - 1000 * 60 * 25).toISOString(),
+          createdAt: new Date(now - 1000 * 60 * 60 * 24 * 24).toISOString(),
+        },
+        {
+          id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3',
+          username: 'samarkand_queen',
+          email: 'madina@farzin.uz',
+          passwordHash: demoHash,
+          googleSub: null,
+          displayName: 'Madina Registan',
+          avatarUrl: null,
+          role: 'user',
+          isBanned: false,
+          banReason: null,
+          coins: 610,
+          rating: 1988,
+          ratingDeviation: 52,
+          volatility: 0.06,
+          gamesPlayed: 89,
+          gamesWon: 61,
+          gamesDrawn: 11,
+          gamesLost: 17,
+          equippedFrameId: '11111111-1111-4111-8111-111111111002',
+          equippedEffectId: '22222222-2222-4222-8222-222222222002',
+          preferredLang: 'uz',
+          lastDailyBonusAt: null,
+          lastSeenAt: new Date(now - 1000 * 60 * 90).toISOString(),
+          createdAt: new Date(now - 1000 * 60 * 60 * 24 * 20).toISOString(),
+        },
+        {
+          id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa4',
+          username: 'tashkent_blitz',
+          email: 'timur@farzin.uz',
+          passwordHash: demoHash,
+          googleSub: null,
+          displayName: 'Timur Blitz',
+          avatarUrl: null,
+          role: 'user',
+          isBanned: false,
+          banReason: null,
+          coins: 420,
+          rating: 1842,
+          ratingDeviation: 62,
+          volatility: 0.061,
+          gamesPlayed: 67,
+          gamesWon: 43,
+          gamesDrawn: 7,
+          gamesLost: 17,
+          equippedFrameId: '11111111-1111-4111-8111-111111111003',
+          equippedEffectId: '22222222-2222-4222-8222-222222222003',
+          preferredLang: 'ru',
+          lastDailyBonusAt: null,
+          lastSeenAt: new Date(now - 1000 * 60 * 60 * 3).toISOString(),
+          createdAt: new Date(now - 1000 * 60 * 60 * 24 * 15).toISOString(),
+        },
+        {
+          id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa5',
+          username: 'bukhara_knight',
+          email: 'jasur@farzin.uz',
+          passwordHash: demoHash,
+          googleSub: null,
+          displayName: 'Jasur Buxoro',
+          avatarUrl: null,
+          role: 'user',
+          isBanned: false,
+          banReason: null,
+          coins: 295,
+          rating: 1695,
+          ratingDeviation: 74,
+          volatility: 0.06,
+          gamesPlayed: 41,
+          gamesWon: 24,
+          gamesDrawn: 5,
+          gamesLost: 12,
+          equippedFrameId: '11111111-1111-4111-8111-111111111004',
+          equippedEffectId: null,
+          preferredLang: 'uz',
+          lastDailyBonusAt: null,
+          lastSeenAt: new Date(now - 1000 * 60 * 60 * 14).toISOString(),
+          createdAt: new Date(now - 1000 * 60 * 60 * 24 * 12).toISOString(),
+        },
+      ];
+      this.data.users.push(...seedUsers);
+      for (const u of seedUsers) {
+        if (u.equippedFrameId) {
+          this.data.inventory.push({
+            userId: u.id,
+            itemId: u.equippedFrameId,
+            pricePaid: 0,
+            purchasedAt: u.createdAt,
+          });
+        }
+        if (u.equippedEffectId) {
+          this.data.inventory.push({
+            userId: u.id,
+            itemId: u.equippedEffectId,
+            pricePaid: 0,
+            purchasedAt: u.createdAt,
+          });
+        }
+      }
+      // Seed recent completed games so Weekly & Monthly leaderboards and game history start rich
+      const sampleGames = [
+        {
+          id: 'gggggggg-gggg-4ggg-8ggg-ggggggggggg1',
+          whiteId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2',
+          blackId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3',
+          whiteName: 'Nodirbek GM',
+          blackName: 'Madina Registan',
+          mode: 'online',
+          timeControl: '3+2',
+          rated: true,
+          status: 'completed',
+          result: '1-0',
+          termination: 'checkmate',
+          fen: 'r1bq1rk1/ppp2ppp/2n2n2/2bpp3/2B1P3/2NP1N2/PPP2PPP/R1BQ1RK1 w - - 0 7',
+          pgn: '1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. d3 Nf6 5. Nc3 d6 6. O-O O-O 1-0',
+          moves: [],
+          whiteRatingBefore: 2132,
+          blackRatingBefore: 1998,
+          whiteRatingAfter: 2145,
+          blackRatingAfter: 1988,
+          cheatScore: 8,
+          cheatFlagged: false,
+          createdAt: new Date(now - 1000 * 60 * 60 * 18).toISOString(),
+          endedAt: new Date(now - 1000 * 60 * 60 * 17.8).toISOString(),
+        },
+        {
+          id: 'gggggggg-gggg-4ggg-8ggg-ggggggggggg2',
+          whiteId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3',
+          blackId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa4',
+          whiteName: 'Madina Registan',
+          blackName: 'Timur Blitz',
+          mode: 'online',
+          timeControl: '5+0',
+          rated: true,
+          status: 'completed',
+          result: '1-0',
+          termination: 'resignation',
+          fen: 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1',
+          pgn: '1. e4 c5 2. Nf3 d6 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3 a6 1-0',
+          moves: [],
+          whiteRatingBefore: 1974,
+          blackRatingBefore: 1856,
+          whiteRatingAfter: 1988,
+          blackRatingAfter: 1842,
+          cheatScore: 11,
+          cheatFlagged: false,
+          createdAt: new Date(now - 1000 * 60 * 60 * 48).toISOString(),
+          endedAt: new Date(now - 1000 * 60 * 60 * 47.7).toISOString(),
+        },
+        {
+          id: 'gggggggg-gggg-4ggg-8ggg-ggggggggggg3',
+          whiteId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa4',
+          blackId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa5',
+          whiteName: 'Timur Blitz',
+          blackName: 'Jasur Buxoro',
+          mode: 'online',
+          timeControl: '10+0',
+          rated: true,
+          status: 'completed',
+          result: '1-0',
+          termination: 'timeout',
+          fen: 'rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq - 0 1',
+          pgn: '1. d4 d5 2. c4 e6 3. Nc3 Nf6 1-0',
+          moves: [],
+          whiteRatingBefore: 1830,
+          blackRatingBefore: 1707,
+          whiteRatingAfter: 1842,
+          blackRatingAfter: 1695,
+          cheatScore: 5,
+          cheatFlagged: false,
+          createdAt: new Date(now - 1000 * 60 * 60 * 24 * 9).toISOString(),
+          endedAt: new Date(now - 1000 * 60 * 60 * 24 * 9 + 600000).toISOString(),
+        },
+      ];
+      this.data.games.push(...sampleGames);
+    }
+    this._save();
+  }
+  async findUserById(id) {
+    return this.data.users.find((u) => u.id === id) || null;
+  }
+  async findUserByEmail(email) {
+    const low = String(email).toLowerCase();
+    return this.data.users.find((u) => u.email.toLowerCase() === low) || null;
+  }
+  async findUserByUsername(username) {
+    const low = String(username).toLowerCase();
+    return this.data.users.find((u) => u.username.toLowerCase() === low) || null;
+  }
+  async findUserByGoogleSub(sub) {
+    return this.data.users.find((u) => u.googleSub === sub) || null;
+  }
+  async createUser(user) {
+    const u = {
+      id: crypto.randomUUID(),
+      username: user.username,
+      email: user.email.toLowerCase(),
+      passwordHash: user.passwordHash || null,
+      googleSub: user.googleSub || null,
+      displayName: user.displayName || user.username,
+      avatarUrl: user.avatarUrl || null,
+      role: user.role || 'user',
+      isBanned: false,
+      banReason: null,
+      coins: user.coins ?? 100,
+      rating: 1200,
+      ratingDeviation: 350,
+      volatility: 0.06,
+      gamesPlayed: 0,
+      gamesWon: 0,
+      gamesDrawn: 0,
+      gamesLost: 0,
+      offlineGamesPlayed: 0,
+      offlineWins: 0,
+      offlineDraws: 0,
+      offlineLosses: 0,
+      equippedFrameId: null,
+      equippedEffectId: null,
+      preferredLang: user.preferredLang || 'uz',
+      lastDailyBonusAt: null,
+      lastSeenAt: new Date().toISOString(),
+      createdAt: new Date().toISOString(),
+    };
+    this.data.users.push(u);
+    this._save();
+    return u;
+  }
+  async updateUser(id, patch) {
+    const idx = this.data.users.findIndex((u) => u.id === id);
+    if (idx === -1) return null;
+    this.data.users[idx] = { ...this.data.users[idx], ...patch };
+    this._save();
+    return this.data.users[idx];
+  }
+  async saveRefreshToken(rt) {
+    this.data.refreshTokens.push({
+      id: crypto.randomUUID(),
+      ...rt,
+      replacedByHash: null,
+      revokedAt: null,
+      createdAt: new Date().toISOString(),
+    });
+    this._save();
+  }
+  async findRefreshToken(tokenHash) {
+    return this.data.refreshTokens.find((t) => t.tokenHash === tokenHash) || null;
+  }
+  async rotateRefreshToken(oldHash, newHash) {
+    const t = this.data.refreshTokens.find((x) => x.tokenHash === oldHash);
+    if (t) {
+      t.replacedByHash = newHash;
+      t.revokedAt = new Date().toISOString();
+      this._save();
+    }
+  }
+  async revokeTokenFamily(familyId) {
+    const now = new Date().toISOString();
+    for (const t of this.data.refreshTokens) {
+      if (t.familyId === familyId && !t.revokedAt) t.revokedAt = now;
+    }
+    this._save();
+  }
+  async listShopItems(includeInactive = false) {
+    return this.data.shopItems
+      .filter((s) => includeInactive || s.isActive)
+      .sort((a, b) => a.sortOrder - b.sortOrder);
+  }
+  async findShopItemById(id) {
+    return this.data.shopItems.find((s) => s.id === id) || null;
+  }
+  async createShopItem(item) {
+    const row = {
+      id: crypto.randomUUID(),
+      ...item,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    this.data.shopItems.push(row);
+    this._save();
+    return row;
+  }
+  async updateShopItem(id, patch) {
+    const idx = this.data.shopItems.findIndex((s) => s.id === id);
+    if (idx === -1) return null;
+    this.data.shopItems[idx] = {
+      ...this.data.shopItems[idx],
+      ...patch,
+      updatedAt: new Date().toISOString(),
+    };
+    this._save();
+    return this.data.shopItems[idx];
+  }
+  async deleteShopItem(id) {
+    const before = this.data.shopItems.length;
+    this.data.shopItems = this.data.shopItems.filter((s) => s.id !== id);
+    this.data.inventory = this.data.inventory.filter((i) => i.itemId !== id);
+    for (const u of this.data.users) {
+      if (u.equippedFrameId === id) u.equippedFrameId = null;
+      if (u.equippedEffectId === id) u.equippedEffectId = null;
+    }
+    this._save();
+    return this.data.shopItems.length < before;
+  }
+  async getUserInventoryIds(userId) {
+    return this.data.inventory.filter((i) => i.userId === userId).map((i) => i.itemId);
+  }
+  async purchaseItem(userId, item) {
+    const user = await this.findUserById(userId);
+    if (!user) throw new Error('USER_NOT_FOUND');
+    if (this.data.inventory.some((i) => i.userId === userId && i.itemId === item.id)) {
+      throw new Error('ALREADY_OWNED');
+    }
+    if (user.coins < item.priceCoins) {
+      throw new Error('INSUFFICIENT_COINS');
+    }
+    user.coins -= item.priceCoins;
+    this.data.inventory.push({
+      userId,
+      itemId: item.id,
+      pricePaid: item.priceCoins,
+      purchasedAt: new Date().toISOString(),
+    });
+    this.data.coinTransactions.push({
+      id: crypto.randomUUID(),
+      userId,
+      amount: -item.priceCoins,
+      reason: 'shop_purchase',
+      metadata: { itemId: item.id, slug: item.slug },
+      createdAt: new Date().toISOString(),
+    });
+    this._save();
+    return user;
+  }
+  async recordCoinTx(userId, amount, reason, metadata = {}) {
+    const user = await this.findUserById(userId);
+    if (!user) return null;
+    const nextCoins = Math.max(0, user.coins + amount);
+    user.coins = nextCoins;
+    this.data.coinTransactions.push({
+      id: crypto.randomUUID(),
+      userId,
+      amount,
+      reason,
+      metadata,
+      createdAt: new Date().toISOString(),
+    });
+    this._save();
+    return user;
+  }
+  async saveCompletedGame(game) {
+    this.data.games.unshift(game);
+    if (this.data.games.length > 2000) this.data.games.length = 2000;
+    this._save();
+    return game;
+  }
+  async getGamesForUser(userId, limit = 20) {
+    return this.data.games
+      .filter((g) => g.whiteId === userId || g.blackId === userId)
+      .sort((a, b) => new Date(b.endedAt) - new Date(a.endedAt))
+      .slice(0, limit);
+  }
+  async getGameById(id) {
+    return this.data.games.find((g) => g.id === id) || null;
+  }
+  async getLeaderboard(period = 'alltime', limit = 50) {
+    const itemsMap = new Map(this.data.shopItems.map((i) => [i.id, i]));
+    const activeUsers = this.data.users.filter((u) => !u.isBanned);
+
+    if (period === 'alltime') {
+      return activeUsers
+        .slice()
+        .sort((a, b) => b.rating - a.rating || b.gamesWon - a.gamesWon)
+        .slice(0, limit)
+        .map((u, idx) => ({
+          rank: idx + 1,
+          id: u.id,
+          username: u.username,
+          displayName: u.displayName,
+          avatarUrl: u.avatarUrl,
+          rating: Math.round(u.rating),
+          ratingDeviation: Math.round(u.ratingDeviation),
+          gamesPlayed: u.gamesPlayed,
+          gamesWon: u.gamesWon,
+          periodWins: u.gamesWon,
+          periodGames: u.gamesPlayed,
+          periodDelta: 0,
+          score: Math.round(u.rating),
+          equippedFrame: u.equippedFrameId ? itemsMap.get(u.equippedFrameId) || null : null,
+          equippedEffect: u.equippedEffectId ? itemsMap.get(u.equippedEffectId) || null : null,
+        }));
+    }
+
+    const days = period === 'weekly' ? 7 : 30;
+    const cutoff = Date.now() - days * 24 * 60 * 60 * 1000;
+    const stats = new Map();
+    for (const g of this.data.games) {
+      if (!g.rated || g.status !== 'completed') continue;
+      const ended = new Date(g.endedAt).getTime();
+      if (ended < cutoff) continue;
+      const sides = [
+        { id: g.whiteId, won: g.result === '1-0', draw: g.result === '1/2-1/2', d: (g.whiteRatingAfter ?? g.whiteRatingBefore ?? 0) - (g.whiteRatingBefore ?? 0) },
+        { id: g.blackId, won: g.result === '0-1', draw: g.result === '1/2-1/2', d: (g.blackRatingAfter ?? g.blackRatingBefore ?? 0) - (g.blackRatingBefore ?? 0) },
+      ];
+      for (const s of sides) {
+        if (!s.id) continue;
+        if (!stats.has(s.id)) stats.set(s.id, { games: 0, wins: 0, draws: 0, delta: 0 });
+        const cur = stats.get(s.id);
+        cur.games += 1;
+        if (s.won) cur.wins += 1;
+        if (s.draw) cur.draws += 1;
+        cur.delta += s.d;
+      }
+    }
+
+    return activeUsers
+      .map((u) => {
+        const st = stats.get(u.id) || { games: 0, wins: 0, draws: 0, delta: 0 };
+        const activityFactor = Math.min(1, st.games / 3);
+        const composite = u.rating * (0.7 + 0.3 * activityFactor) + st.wins * 18 + st.draws * 6 + st.delta * 0.8;
+        return {
+          user: u,
+          st,
+          composite,
+        };
+      })
+      .filter((x) => x.st.games > 0 || activeUsers.length <= 10)
+      .sort((a, b) => b.composite - a.composite)
+      .slice(0, limit)
+      .map((x, idx) => ({
+        rank: idx + 1,
+        id: x.user.id,
+        username: x.user.username,
+        displayName: x.user.displayName,
+        avatarUrl: x.user.avatarUrl,
+        rating: Math.round(x.user.rating),
+        ratingDeviation: Math.round(x.user.ratingDeviation),
+        gamesPlayed: x.user.gamesPlayed,
+        gamesWon: x.user.gamesWon,
+        periodWins: x.st.wins,
+        periodGames: x.st.games,
+        periodDelta: Math.round(x.st.delta),
+        score: Math.round(x.composite),
+        equippedFrame: x.user.equippedFrameId ? itemsMap.get(x.user.equippedFrameId) || null : null,
+        equippedEffect: x.user.equippedEffectId ? itemsMap.get(x.user.equippedEffectId) || null : null,
+      }));
+  }
+  async createReport(report) {
+    const r = {
+      id: crypto.randomUUID(),
+      status: 'pending',
+      adminNotes: '',
+      resolvedBy: null,
+      resolvedAt: null,
+      createdAt: new Date().toISOString(),
+      ...report,
+    };
+    this.data.reports.unshift(r);
+    this._save();
+    return r;
+  }
+  async listReports(limit = 100) {
+    const userMap = new Map(this.data.users.map((u) => [u.id, u]));
+    return this.data.reports.slice(0, limit).map((r) => ({
+      ...r,
+      reportedUsername: userMap.get(r.reportedUserId)?.username || 'unknown',
+      reporterUsername: r.reporterId ? userMap.get(r.reporterId)?.username || 'system' : 'anti-cheat',
+    }));
+  }
+  async updateReport(id, patch) {
+    const idx = this.data.reports.findIndex((r) => r.id === id);
+    if (idx === -1) return null;
+    this.data.reports[idx] = { ...this.data.reports[idx], ...patch };
+    this._save();
+    return this.data.reports[idx];
+  }
+  async listUsersAdmin(query = '', limit = 100) {
+    const q = query.trim().toLowerCase();
+    return this.data.users
+      .filter((u) => !q || u.username.toLowerCase().includes(q) || u.email.toLowerCase().includes(q) || u.displayName.toLowerCase().includes(q))
+      .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
+      .slice(0, limit);
+  }
+  async getAnalyticsAdmin() {
+    const now = Date.now();
+    const dayMs = 24 * 60 * 60 * 1000;
+    const dau = this.data.users.filter((u) => now - new Date(u.lastSeenAt).getTime() <= dayMs).length;
+    const wau = this.data.users.filter((u) => now - new Date(u.lastSeenAt).getTime() <= 7 * dayMs).length;
+    const totalSpent = this.data.coinTransactions
+      .filter((t) => t.amount < 0 && t.reason === 'shop_purchase')
+      .reduce((acc, t) => acc + Math.abs(t.amount), 0);
+    const gamesToday = this.data.games.filter((g) => now - new Date(g.endedAt).getTime() <= dayMs).length;
+    const pendingReports = this.data.reports.filter((r) => r.status === 'pending').length;
+    const flaggedGames = this.data.games.filter((g) => g.cheatFlagged).length;
+
+    const last7Days = [];
+    for (let i = 6; i >= 0; i--) {
+      const start = new Date(now - i * dayMs);
+      const dayKey = start.toISOString().slice(0, 10);
+      const count = this.data.games.filter((g) => g.endedAt.slice(0, 10) === dayKey).length;
+      last7Days.push({ date: dayKey, games: count });
+    }
+    return {
+      totalUsers: this.data.users.length,
+      dau,
+      wau,
+      totalGames: this.data.games.length,
+      gamesToday,
+      coinsSpentInShop: totalSpent,
+      pendingReports,
+      flaggedGames,
+      last7Days,
+    };
+  }
+  async saveUploadedAsset(asset) {
+    const row = { id: crypto.randomUUID(), ...asset, createdAt: new Date().toISOString() };
+    this.data.uploadedAssets.push(row);
+    if (this.data.uploadedAssets.length > 500) this.data.uploadedAssets.shift();
+    this._save();
+    return row;
+  }
+  async getUploadedAsset(id) {
+    return this.data.uploadedAssets.find((a) => a.id === id) || null;
+  }
+  async searchPlayers(query = '', limit = 25) {
+    const q = String(query || '').trim().toLowerCase();
+    const itemsMap = new Map(this.data.shopItems.map((i) => [i.id, i]));
+    const active = this.data.users.filter((u) => !u.isBanned);
+    const ranked = active
+      .slice()
+      .sort((a, b) => b.rating - a.rating || b.gamesWon - a.gamesWon);
+    const rankById = new Map(ranked.map((u, idx) => [u.id, idx + 1]));
+
+    const filtered = active.filter(
+      (u) =>
+        !q ||
+        u.username.toLowerCase().includes(q) ||
+        u.displayName.toLowerCase().includes(q)
+    );
+    filtered.sort((a, b) => {
+      if (q) {
+        const aExact = a.username.toLowerCase() === q ? 1 : 0;
+        const bExact = b.username.toLowerCase() === q ? 1 : 0;
+        if (aExact !== bExact) return bExact - aExact;
+        const aStarts = a.username.toLowerCase().startsWith(q) ? 1 : 0;
+        const bStarts = b.username.toLowerCase().startsWith(q) ? 1 : 0;
+        if (aStarts !== bStarts) return bStarts - aStarts;
+      }
+      return b.rating - a.rating;
+    });
+    return filtered.slice(0, limit).map((u) => ({
+      id: u.id,
+      rank: rankById.get(u.id) || 0,
+      username: u.username,
+      displayName: u.displayName,
+      avatarUrl: u.avatarUrl,
+      rating: Math.round(u.rating),
+      gamesPlayed: u.gamesPlayed,
+      gamesWon: u.gamesWon,
+      gamesDrawn: u.gamesDrawn,
+      gamesLost: u.gamesLost,
+      offlineGamesPlayed: u.offlineGamesPlayed || 0,
+      offlineWins: u.offlineWins || 0,
+      lastSeenAt: u.lastSeenAt,
+      equippedFrame: u.equippedFrameId ? itemsMap.get(u.equippedFrameId) || null : null,
+      equippedEffect: u.equippedEffectId ? itemsMap.get(u.equippedEffectId) || null : null,
+    }));
+  }
+  async getUserRank(userId) {
+    const sorted = this.data.users
+      .filter((u) => !u.isBanned)
+      .sort((a, b) => b.rating - a.rating || b.gamesWon - a.gamesWon);
+    const idx = sorted.findIndex((u) => u.id === userId);
+    return idx === -1 ? null : idx + 1;
+  }
+  async getOfflineGamesForUser(userId, limit = 30) {
+    if (!Array.isArray(this.data.offlineSyncedGames)) this.data.offlineSyncedGames = [];
+    return this.data.offlineSyncedGames
+      .filter((g) => g.userId === userId)
+      .sort((a, b) => new Date(b.endedAt) - new Date(a.endedAt))
+      .slice(0, limit);
+  }
+  async syncOfflineGames(userId, entries) {
+    if (!Array.isArray(this.data.offlineSyncedGames)) this.data.offlineSyncedGames = [];
+    const user = await this.findUserById(userId);
+    if (!user) throw new Error('USER_NOT_FOUND');
+
+    const todayStr = new Date().toISOString().slice(0, 10);
+    let todayRewarded = this.data.coinTransactions.filter(
+      (t) =>
+        t.userId === userId &&
+        t.reason === 'offline_sync_bonus' &&
+        t.createdAt.slice(0, 10) === todayStr
+    ).length;
+
+    let syncedCount = 0;
+    let skippedCount = 0;
+    let coinsAwarded = 0;
+    for (const g of entries) {
+      const exists = this.data.offlineSyncedGames.some(
+        (x) => x.userId === userId && x.clientGameId === g.clientGameId
+      );
+      if (exists) {
+        skippedCount += 1;
+        continue;
+      }
+      this.data.offlineSyncedGames.unshift({
+        id: crypto.randomUUID(),
+        userId,
+        clientGameId: g.clientGameId,
+        mode: g.mode,
+        whiteName: g.whiteName,
+        blackName: g.blackName,
+        userColor: g.userColor,
+        userOutcome: g.userOutcome,
+        result: g.result,
+        termination: g.termination,
+        moveCount: g.moveCount,
+        pgn: g.pgn,
+        fen: g.fen,
+        endedAt: g.endedAt,
+        syncedAt: new Date().toISOString(),
+      });
+      user.offlineGamesPlayed = (user.offlineGamesPlayed || 0) + 1;
+      if (g.userOutcome === 'win') user.offlineWins = (user.offlineWins || 0) + 1;
+      else if (g.userOutcome === 'draw') user.offlineDraws = (user.offlineDraws || 0) + 1;
+      else user.offlineLosses = (user.offlineLosses || 0) + 1;
+
+      if (g.moveCount >= 6 && todayRewarded < 10) {
+        todayRewarded += 1;
+        coinsAwarded += 2;
+        user.coins += 2;
+        this.data.coinTransactions.push({
+          id: crypto.randomUUID(),
+          userId,
+          amount: 2,
+          reason: 'offline_sync_bonus',
+          metadata: { clientGameId: g.clientGameId, mode: g.mode },
+          createdAt: new Date().toISOString(),
+        });
+      }
+      syncedCount += 1;
+    }
+    if (this.data.offlineSyncedGames.length > 3000) {
+      this.data.offlineSyncedGames.length = 3000;
+    }
+    this._save();
+    return {
+      syncedCount,
+      skippedCount,
+      coinsAwarded,
+      user,
+      syncedGames: await this.getOfflineGamesForUser(userId, 30),
+    };
+  }
+}
+
+class PostgresStore {
+  constructor(pool) {
+    this.pool = pool;
+  }
+  async initSchema() {
+    await autoMergeSqlSchema(this.pool);
+  }
+  async seedIfEmpty() {
+    for (const item of DEFAULT_SHOP_ITEMS) {
+      await this.pool.query(
+        `INSERT INTO shop_items
+          (id, slug, type, name_uz, name_ru, name_en, description_uz, description_ru, description_en,
+           price_coins, image_url, frame_shape, css_class, css_config, is_active, sort_order)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::jsonb,$15,$16)
+         ON CONFLICT (slug) DO NOTHING`,
+        [
+          item.id, item.slug, item.type, item.nameUz, item.nameRu, item.nameEn,
+          item.descriptionUz, item.descriptionRu, item.descriptionEn,
+          item.priceCoins, item.imageUrl, item.frameShape, item.cssClass,
+          JSON.stringify(item.cssConfig), item.isActive, item.sortOrder,
+        ]
+      );
+    }
+    const { rows } = await this.pool.query('SELECT COUNT(*)::int AS cnt FROM users');
+    if (rows[0].cnt === 0) {
+      const adminHash = await bcrypt.hash('AdminChess2026!', 10);
+      const demoHash = await bcrypt.hash('Farzin2026!', 10);
+      await this.pool.query(
+        `INSERT INTO users (id, username, username_lower, email, password_hash, display_name, role, coins, rating, rating_deviation, games_played, games_won, equipped_frame_id, equipped_effect_id, preferred_lang)
+         VALUES
+         ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1','admin_farzin','admin_farzin','admin@farzin.uz',$1,'Farzin Admin','admin',5000,1920,65,48,36,'11111111-1111-4111-8111-111111111001','22222222-2222-4222-8222-222222222001','uz'),
+         ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2','nodir_uz','nodir_uz','nodir@farzin.uz',$2,'Nodirbek GM','user',840,2145,48,112,84,'11111111-1111-4111-8111-111111111001','22222222-2222-4222-8222-222222222004','uz'),
+         ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3','samarkand_queen','samarkand_queen','madina@farzin.uz',$2,'Madina Registan','user',610,1988,52,89,61,'11111111-1111-4111-8111-111111111002','22222222-2222-4222-8222-222222222002','uz')
+         ON CONFLICT DO NOTHING`,
+        [adminHash, demoHash]
+      );
+    }
+  }
+  async findUserById(id) {
+    const { rows } = await this.pool.query('SELECT * FROM users WHERE id = $1 LIMIT 1', [id]);
+    return mapPgUser(rows[0]);
+  }
+  async findUserByEmail(email) {
+    const { rows } = await this.pool.query('SELECT * FROM users WHERE LOWER(email) = LOWER($1) LIMIT 1', [email]);
+    return mapPgUser(rows[0]);
+  }
+  async findUserByUsername(username) {
+    const { rows } = await this.pool.query('SELECT * FROM users WHERE username_lower = LOWER($1) LIMIT 1', [username]);
+    return mapPgUser(rows[0]);
+  }
+  async findUserByGoogleSub(sub) {
+    const { rows } = await this.pool.query('SELECT * FROM users WHERE google_sub = $1 LIMIT 1', [sub]);
+    return mapPgUser(rows[0]);
+  }
+  async createUser(user) {
+    const { rows } = await this.pool.query(
+      `INSERT INTO users (username, username_lower, email, password_hash, google_sub, display_name, avatar_url, role, coins, preferred_lang)
+       VALUES ($1, LOWER($1), LOWER($2), $3, $4, $5, $6, $7, $8, $9)
+       RETURNING *`,
+      [
+        user.username,
+        user.email,
+        user.passwordHash || null,
+        user.googleSub || null,
+        user.displayName || user.username,
+        user.avatarUrl || null,
+        user.role || 'user',
+        user.coins ?? 100,
+        user.preferredLang || 'uz',
+      ]
+    );
+    return mapPgUser(rows[0]);
+  }
+  async updateUser(id, patch) {
+    const colMap = {
+      displayName: 'display_name',
+      avatarUrl: 'avatar_url',
+      googleSub: 'google_sub',
+      passwordHash: 'password_hash',
+      role: 'role',
+      isBanned: 'is_banned',
+      banReason: 'ban_reason',
+      coins: 'coins',
+      rating: 'rating',
+      ratingDeviation: 'rating_deviation',
+      volatility: 'volatility',
+      gamesPlayed: 'games_played',
+      gamesWon: 'games_won',
+      gamesDrawn: 'games_drawn',
+      gamesLost: 'games_lost',
+      offlineGamesPlayed: 'offline_games_played',
+      offlineWins: 'offline_wins',
+      offlineDraws: 'offline_draws',
+      offlineLosses: 'offline_losses',
+      equippedFrameId: 'equipped_frame_id',
+      equippedEffectId: 'equipped_effect_id',
+      preferredLang: 'preferred_lang',
+      lastDailyBonusAt: 'last_daily_bonus_at',
+      lastSeenAt: 'last_seen_at',
+    };
+    const sets = [];
+    const vals = [];
+    let idx = 1;
+    for (const [k, v] of Object.entries(patch)) {
+      if (colMap[k]) {
+        sets.push(`${colMap[k]} = $${idx++}`);
+        vals.push(v);
+      }
+    }
+    if (!sets.length) return this.findUserById(id);
+    vals.push(id);
+    const { rows } = await this.pool.query(
+      `UPDATE users SET ${sets.join(', ')} WHERE id = $${idx} RETURNING *`,
+      vals
+    );
+    return mapPgUser(rows[0]);
+  }
+  async saveRefreshToken(rt) {
+    await this.pool.query(
+      `INSERT INTO refresh_tokens (user_id, token_hash, family_id, expires_at, ip_address, user_agent)
+       VALUES ($1, $2, $3, $4, $5, $6)`,
+      [rt.userId, rt.tokenHash, rt.familyId, rt.expiresAt, rt.ipAddress || null, rt.userAgent || null]
+    );
+  }
+  async findRefreshToken(tokenHash) {
+    const { rows } = await this.pool.query('SELECT * FROM refresh_tokens WHERE token_hash = $1 LIMIT 1', [tokenHash]);
+    if (!rows[0]) return null;
+    const r = rows[0];
+    return {
+      id: r.id,
+      userId: r.user_id,
+      tokenHash: r.token_hash,
+      familyId: r.family_id,
+      replacedByHash: r.replaced_by_hash,
+      revokedAt: r.revoked_at ? new Date(r.revoked_at).toISOString() : null,
+      expiresAt: new Date(r.expires_at).toISOString(),
+    };
+  }
+  async rotateRefreshToken(oldHash, newHash) {
+    await this.pool.query(
+      `UPDATE refresh_tokens SET replaced_by_hash = $2, revoked_at = NOW() WHERE token_hash = $1`,
+      [oldHash, newHash]
+    );
+  }
+  async revokeTokenFamily(familyId) {
+    await this.pool.query(
+      `UPDATE refresh_tokens SET revoked_at = NOW() WHERE family_id = $1 AND revoked_at IS NULL`,
+      [familyId]
+    );
+  }
+  async listShopItems(includeInactive = false) {
+    const { rows } = await this.pool.query(
+      `SELECT * FROM shop_items ${includeInactive ? '' : 'WHERE is_active = TRUE'} ORDER BY sort_order ASC, created_at ASC`
+    );
+    return rows.map(mapPgShopItem);
+  }
+  async findShopItemById(id) {
+    const { rows } = await this.pool.query('SELECT * FROM shop_items WHERE id = $1 LIMIT 1', [id]);
+    return mapPgShopItem(rows[0]);
+  }
+  async createShopItem(item) {
+    const { rows } = await this.pool.query(
+      `INSERT INTO shop_items
+        (slug, type, name_uz, name_ru, name_en, description_uz, description_ru, description_en,
+         price_coins, image_url, frame_shape, css_class, css_config, is_active, sort_order)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb,$14,$15)
+       RETURNING *`,
+      [
+        item.slug, item.type, item.nameUz, item.nameRu, item.nameEn,
+        item.descriptionUz || '', item.descriptionRu || '', item.descriptionEn || '',
+        item.priceCoins, item.imageUrl || null, item.frameShape || null, item.cssClass || null,
+        JSON.stringify(item.cssConfig || {}), item.isActive ?? true, item.sortOrder ?? 100,
+      ]
+    );
+    return mapPgShopItem(rows[0]);
+  }
+  async updateShopItem(id, patch) {
+    const map = {
+      nameUz: 'name_uz', nameRu: 'name_ru', nameEn: 'name_en',
+      descriptionUz: 'description_uz', descriptionRu: 'description_ru', descriptionEn: 'description_en',
+      priceCoins: 'price_coins', imageUrl: 'image_url', frameShape: 'frame_shape',
+      cssClass: 'css_class', isActive: 'is_active', sortOrder: 'sort_order',
+    };
+    const sets = [];
+    const vals = [];
+    let i = 1;
+    for (const [k, v] of Object.entries(patch)) {
+      if (k === 'cssConfig') {
+        sets.push(`css_config = $${i++}::jsonb`);
+        vals.push(JSON.stringify(v));
+      } else if (map[k]) {
+        sets.push(`${map[k]} = $${i++}`);
+        vals.push(v);
+      }
+    }
+    sets.push('updated_at = NOW()');
+    vals.push(id);
+    const { rows } = await this.pool.query(`UPDATE shop_items SET ${sets.join(', ')} WHERE id = $${i} RETURNING *`, vals);
+    return mapPgShopItem(rows[0]);
+  }
+  async deleteShopItem(id) {
+    await this.pool.query('UPDATE users SET equipped_frame_id = NULL WHERE equipped_frame_id = $1', [id]);
+    await this.pool.query('UPDATE users SET equipped_effect_id = NULL WHERE equipped_effect_id = $1', [id]);
+    const res = await this.pool.query('DELETE FROM shop_items WHERE id = $1', [id]);
+    return res.rowCount > 0;
+  }
+  async getUserInventoryIds(userId) {
+    const { rows } = await this.pool.query('SELECT item_id FROM user_inventory WHERE user_id = $1', [userId]);
+    return rows.map((r) => r.item_id);
+  }
+  async purchaseItem(userId, item) {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const { rows: inv } = await client.query(
+        'SELECT 1 FROM user_inventory WHERE user_id = $1 AND item_id = $2',
+        [userId, item.id]
+      );
+      if (inv.length > 0) throw new Error('ALREADY_OWNED');
+      const { rows: upd } = await client.query(
+        'UPDATE users SET coins = coins - $2 WHERE id = $1 AND coins >= $2 RETURNING *',
+        [userId, item.priceCoins]
+      );
+      if (upd.length === 0) throw new Error('INSUFFICIENT_COINS');
+      await client.query(
+        'INSERT INTO user_inventory (user_id, item_id, price_paid) VALUES ($1, $2, $3)',
+        [userId, item.id, item.priceCoins]
+      );
+      await client.query(
+        'INSERT INTO coin_transactions (user_id, amount, reason, metadata) VALUES ($1, $2, $3, $4::jsonb)',
+        [userId, -item.priceCoins, 'shop_purchase', JSON.stringify({ itemId: item.id, slug: item.slug })]
+      );
+      await client.query('COMMIT');
+      return mapPgUser(upd[0]);
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw err;
+    } finally {
+      client.release();
+    }
+  }
+  async recordCoinTx(userId, amount, reason, metadata = {}) {
+    const { rows } = await this.pool.query(
+      'UPDATE users SET coins = GREATEST(0, coins + $2) WHERE id = $1 RETURNING *',
+      [userId, amount]
+    );
+    if (!rows[0]) return null;
+    await this.pool.query(
+      'INSERT INTO coin_transactions (user_id, amount, reason, metadata) VALUES ($1, $2, $3, $4::jsonb)',
+      [userId, amount, reason, JSON.stringify(metadata)]
+    );
+    return mapPgUser(rows[0]);
+  }
+  async saveCompletedGame(game) {
+    const { rows } = await this.pool.query(
+      `INSERT INTO games
+        (id, white_id, black_id, white_name, black_name, mode, time_control, rated, status, result,
+         termination, fen, pgn, moves_json, white_rating_before, black_rating_before,
+         white_rating_after, black_rating_after, cheat_score, cheat_flagged, created_at, ended_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::jsonb,$15,$16,$17,$18,$19,$20,$21,$22)
+       RETURNING *`,
+      [
+        game.id, game.whiteId || null, game.blackId || null, game.whiteName, game.blackName,
+        game.mode, game.timeControl, game.rated, game.status, game.result, game.termination,
+        game.fen, game.pgn, JSON.stringify(game.moves || []),
+        game.whiteRatingBefore, game.blackRatingBefore, game.whiteRatingAfter, game.blackRatingAfter,
+        game.cheatScore || 0, Boolean(game.cheatFlagged), game.createdAt, game.endedAt,
+      ]
+    );
+    return mapPgGame(rows[0]);
+  }
+  async getGamesForUser(userId, limit = 20) {
+    const { rows } = await this.pool.query(
+      'SELECT * FROM games WHERE white_id = $1 OR black_id = $1 ORDER BY ended_at DESC LIMIT $2',
+      [userId, limit]
+    );
+    return rows.map(mapPgGame);
+  }
+  async getGameById(id) {
+    const { rows } = await this.pool.query('SELECT * FROM games WHERE id = $1 LIMIT 1', [id]);
+    return mapPgGame(rows[0]);
+  }
+  async getLeaderboard(period = 'alltime', limit = 50) {
+    const items = await this.listShopItems(true);
+    const itemsMap = new Map(items.map((i) => [i.id, i]));
+    if (period === 'alltime') {
+      const { rows } = await this.pool.query(
+        'SELECT * FROM users WHERE is_banned = FALSE ORDER BY rating DESC, games_won DESC LIMIT $1',
+        [limit]
+      );
+      return rows.map((r, idx) => {
+        const u = mapPgUser(r);
+        return {
+          rank: idx + 1,
+          id: u.id,
+          username: u.username,
+          displayName: u.displayName,
+          avatarUrl: u.avatarUrl,
+          rating: Math.round(u.rating),
+          ratingDeviation: Math.round(u.ratingDeviation),
+          gamesPlayed: u.gamesPlayed,
+          gamesWon: u.gamesWon,
+          periodWins: u.gamesWon,
+          periodGames: u.gamesPlayed,
+          periodDelta: 0,
+          score: Math.round(u.rating),
+          equippedFrame: u.equippedFrameId ? itemsMap.get(u.equippedFrameId) || null : null,
+          equippedEffect: u.equippedEffectId ? itemsMap.get(u.equippedEffectId) || null : null,
+        };
+      });
+    }
+    const interval = period === 'weekly' ? '7 days' : '30 days';
+    const { rows } = await this.pool.query(
+      `WITH period_games AS (
+         SELECT white_id AS uid,
+                CASE WHEN result = '1-0' THEN 1 ELSE 0 END AS won,
+                CASE WHEN result = '1/2-1/2' THEN 1 ELSE 0 END AS draw,
+                COALESCE(white_rating_after - white_rating_before, 0) AS delta
+         FROM games WHERE rated = TRUE AND status = 'completed' AND ended_at >= NOW() - $1::interval AND white_id IS NOT NULL
+         UNION ALL
+         SELECT black_id AS uid,
+                CASE WHEN result = '0-1' THEN 1 ELSE 0 END AS won,
+                CASE WHEN result = '1/2-1/2' THEN 1 ELSE 0 END AS draw,
+                COALESCE(black_rating_after - black_rating_before, 0) AS delta
+         FROM games WHERE rated = TRUE AND status = 'completed' AND ended_at >= NOW() - $1::interval AND black_id IS NOT NULL
+       ), agg AS (
+         SELECT uid, COUNT(*)::int AS p_games, SUM(won)::int AS p_wins, SUM(draw)::int AS p_draws, SUM(delta) AS p_delta
+         FROM period_games GROUP BY uid
+       )
+       SELECT u.*, COALESCE(a.p_games,0) AS p_games, COALESCE(a.p_wins,0) AS p_wins, COALESCE(a.p_delta,0) AS p_delta,
+              (u.rating * (0.7 + 0.3 * LEAST(1.0, COALESCE(a.p_games,0)/3.0)) + COALESCE(a.p_wins,0)*18 + COALESCE(a.p_draws,0)*6 + COALESCE(a.p_delta,0)*0.8) AS composite
+       FROM users u LEFT JOIN agg a ON a.uid = u.id
+       WHERE u.is_banned = FALSE
+       ORDER BY composite DESC
+       LIMIT $2`,
+      [interval, limit]
+    );
+    return rows.map((r, idx) => {
+      const u = mapPgUser(r);
+      return {
+        rank: idx + 1,
+        id: u.id,
+        username: u.username,
+        displayName: u.displayName,
+        avatarUrl: u.avatarUrl,
+        rating: Math.round(u.rating),
+        ratingDeviation: Math.round(u.ratingDeviation),
+        gamesPlayed: u.gamesPlayed,
+        gamesWon: u.gamesWon,
+        periodWins: Number(r.p_wins || 0),
+        periodGames: Number(r.p_games || 0),
+        periodDelta: Math.round(Number(r.p_delta || 0)),
+        score: Math.round(Number(r.composite || u.rating)),
+        equippedFrame: u.equippedFrameId ? itemsMap.get(u.equippedFrameId) || null : null,
+        equippedEffect: u.equippedEffectId ? itemsMap.get(u.equippedEffectId) || null : null,
+      };
+    });
+  }
+  async createReport(report) {
+    const { rows } = await this.pool.query(
+      `INSERT INTO reports (reporter_id, reported_user_id, game_id, category, details)
+       VALUES ($1, $2, $3, $4, $5) RETURNING *`,
+      [report.reporterId || null, report.reportedUserId, report.gameId || null, report.category, report.details || '']
+    );
+    const r = rows[0];
+    return {
+      id: r.id,
+      reporterId: r.reporter_id,
+      reportedUserId: r.reported_user_id,
+      gameId: r.game_id,
+      category: r.category,
+      details: r.details,
+      status: r.status,
+      adminNotes: r.admin_notes,
+      resolvedBy: r.resolved_by,
+      createdAt: new Date(r.created_at).toISOString(),
+      resolvedAt: r.resolved_at ? new Date(r.resolved_at).toISOString() : null,
+    };
+  }
+  async listReports(limit = 100) {
+    const { rows } = await this.pool.query(
+      `SELECT r.*, ru.username AS reported_username, COALESCE(su.username, 'anti-cheat') AS reporter_username
+       FROM reports r
+       LEFT JOIN users ru ON ru.id = r.reported_user_id
+       LEFT JOIN users su ON su.id = r.reporter_id
+       ORDER BY r.created_at DESC LIMIT $1`,
+      [limit]
+    );
+    return rows.map((r) => ({
+      id: r.id,
+      reporterId: r.reporter_id,
+      reportedUserId: r.reported_user_id,
+      reportedUsername: r.reported_username || 'unknown',
+      reporterUsername: r.reporter_username,
+      gameId: r.game_id,
+      category: r.category,
+      details: r.details,
+      status: r.status,
+      adminNotes: r.admin_notes,
+      resolvedBy: r.resolved_by,
+      createdAt: new Date(r.created_at).toISOString(),
+      resolvedAt: r.resolved_at ? new Date(r.resolved_at).toISOString() : null,
+    }));
+  }
+  async updateReport(id, patch) {
+    const { rows } = await this.pool.query(
+      `UPDATE reports SET status = COALESCE($2, status), admin_notes = COALESCE($3, admin_notes),
+       resolved_by = COALESCE($4, resolved_by), resolved_at = COALESCE($5, resolved_at)
+       WHERE id = $1 RETURNING *`,
+      [id, patch.status || null, patch.adminNotes || null, patch.resolvedBy || null, patch.resolvedAt || null]
+    );
+    return rows[0] || null;
+  }
+  async listUsersAdmin(query = '', limit = 100) {
+    const q = `%${query.trim()}%`;
+    const { rows } = await this.pool.query(
+      `SELECT * FROM users WHERE username ILIKE $1 OR email ILIKE $1 OR display_name ILIKE $1
+       ORDER BY created_at DESC LIMIT $2`,
+      [q, limit]
+    );
+    return rows.map(mapPgUser);
+  }
+  async getAnalyticsAdmin() {
+    const [{ rows: uRows }, { rows: gRows }, { rows: txRows }, { rows: rRows }, { rows: seriesRows }] =
+      await Promise.all([
+        this.pool.query(
+          `SELECT COUNT(*)::int AS total,
+                  COUNT(*) FILTER (WHERE last_seen_at >= NOW() - INTERVAL '1 day')::int AS dau,
+                  COUNT(*) FILTER (WHERE last_seen_at >= NOW() - INTERVAL '7 days')::int AS wau
+           FROM users`
+        ),
+        this.pool.query(
+          `SELECT COUNT(*)::int AS total,
+                  COUNT(*) FILTER (WHERE ended_at >= NOW() - INTERVAL '1 day')::int AS today,
+                  COUNT(*) FILTER (WHERE cheat_flagged = TRUE)::int AS flagged
+           FROM games`
+        ),
+        this.pool.query(
+          `SELECT COALESCE(SUM(ABS(amount)),0)::int AS spent FROM coin_transactions WHERE amount < 0 AND reason = 'shop_purchase'`
+        ),
+        this.pool.query(`SELECT COUNT(*)::int AS pending FROM reports WHERE status = 'pending'`),
+        this.pool.query(
+          `SELECT TO_CHAR(d::date, 'YYYY-MM-DD') AS date, COUNT(g.id)::int AS games
+           FROM generate_series(CURRENT_DATE - INTERVAL '6 days', CURRENT_DATE, '1 day') d
+           LEFT JOIN games g ON g.ended_at::date = d::date
+           GROUP BY d ORDER BY d ASC`
+        ),
+      ]);
+    return {
+      totalUsers: uRows[0].total,
+      dau: uRows[0].dau,
+      wau: uRows[0].wau,
+      totalGames: gRows[0].total,
+      gamesToday: gRows[0].today,
+      coinsSpentInShop: txRows[0].spent,
+      pendingReports: rRows[0].pending,
+      flaggedGames: gRows[0].flagged,
+      last7Days: seriesRows,
+    };
+  }
+  async saveUploadedAsset(asset) {
+    const { rows } = await this.pool.query(
+      `INSERT INTO uploaded_assets (owner_id, mime_type, width, height, data_base64)
+       VALUES ($1, $2, $3, $4, $5) RETURNING *`,
+      [asset.ownerId || null, asset.mimeType, asset.width || null, asset.height || null, asset.dataBase64]
+    );
+    const r = rows[0];
+    return {
+      id: r.id,
+      ownerId: r.owner_id,
+      mimeType: r.mime_type,
+      width: r.width,
+      height: r.height,
+      dataBase64: r.data_base64,
+    };
+  }
+  async getUploadedAsset(id) {
+    const { rows } = await this.pool.query('SELECT * FROM uploaded_assets WHERE id = $1 LIMIT 1', [id]);
+    if (!rows[0]) return null;
+    const r = rows[0];
+    return {
+      id: r.id,
+      mimeType: r.mime_type,
+      dataBase64: r.data_base64,
+    };
+  }
+  async searchPlayers(query = '', limit = 25) {
+    const items = await this.listShopItems(true);
+    const itemsMap = new Map(items.map((i) => [i.id, i]));
+    const clean = String(query || '').trim();
+    const qLike = `%${clean}%`;
+    const { rows } = await this.pool.query(
+      `WITH ranked AS (
+         SELECT id, ROW_NUMBER() OVER (ORDER BY rating DESC, games_won DESC) AS rank
+         FROM users WHERE is_banned = FALSE
+       )
+       SELECT u.*, r.rank
+       FROM users u
+       JOIN ranked r ON r.id = u.id
+       WHERE u.is_banned = FALSE
+         AND ($1 = '' OR u.username ILIKE $2 OR u.display_name ILIKE $2)
+       ORDER BY
+         CASE WHEN LOWER(u.username) = LOWER($1) THEN 0
+              WHEN LOWER(u.username) LIKE LOWER($1) || '%' THEN 1
+              ELSE 2 END,
+         u.rating DESC
+       LIMIT $3`,
+      [clean, qLike, limit]
+    );
+    return rows.map((row) => {
+      const u = mapPgUser(row);
+      return {
+        id: u.id,
+        rank: Number(row.rank || 0),
+        username: u.username,
+        displayName: u.displayName,
+        avatarUrl: u.avatarUrl,
+        rating: Math.round(u.rating),
+        gamesPlayed: u.gamesPlayed,
+        gamesWon: u.gamesWon,
+        gamesDrawn: u.gamesDrawn,
+        gamesLost: u.gamesLost,
+        offlineGamesPlayed: u.offlineGamesPlayed,
+        offlineWins: u.offlineWins,
+        lastSeenAt: u.lastSeenAt,
+        equippedFrame: u.equippedFrameId ? itemsMap.get(u.equippedFrameId) || null : null,
+        equippedEffect: u.equippedEffectId ? itemsMap.get(u.equippedEffectId) || null : null,
+      };
+    });
+  }
+  async getUserRank(userId) {
+    const { rows } = await this.pool.query(
+      `SELECT rank FROM (
+         SELECT id, ROW_NUMBER() OVER (ORDER BY rating DESC, games_won DESC) AS rank
+         FROM users WHERE is_banned = FALSE
+       ) t WHERE id = $1 LIMIT 1`,
+      [userId]
+    );
+    return rows[0] ? Number(rows[0].rank) : null;
+  }
+  async getOfflineGamesForUser(userId, limit = 30) {
+    const { rows } = await this.pool.query(
+      `SELECT * FROM offline_synced_games WHERE user_id = $1 ORDER BY ended_at DESC LIMIT $2`,
+      [userId, limit]
+    );
+    return rows.map((r) => ({
+      id: r.id,
+      clientGameId: r.client_game_id,
+      mode: r.mode,
+      whiteName: r.white_name,
+      blackName: r.black_name,
+      userColor: r.user_color,
+      userOutcome: r.user_outcome,
+      result: r.result,
+      termination: r.termination,
+      moveCount: Number(r.move_count || 0),
+      pgn: r.pgn,
+      fen: r.fen,
+      endedAt: new Date(r.ended_at).toISOString(),
+      syncedAt: new Date(r.synced_at).toISOString(),
+    }));
+  }
+  async syncOfflineGames(userId, entries) {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const { rows: cntRows } = await client.query(
+        `SELECT COUNT(*)::int AS cnt FROM coin_transactions
+         WHERE user_id = $1 AND reason = 'offline_sync_bonus' AND created_at >= CURRENT_DATE`,
+        [userId]
+      );
+      let todayRewarded = cntRows[0]?.cnt || 0;
+      let syncedCount = 0;
+      let skippedCount = 0;
+      let coinsAwarded = 0;
+
+      for (const g of entries) {
+        const ins = await client.query(
+          `INSERT INTO offline_synced_games
+            (user_id, client_game_id, mode, white_name, black_name, user_color, user_outcome, result, termination, move_count, pgn, fen, ended_at)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+           ON CONFLICT (user_id, client_game_id) DO NOTHING
+           RETURNING id`,
+          [
+            userId,
+            g.clientGameId,
+            g.mode,
+            g.whiteName,
+            g.blackName,
+            g.userColor,
+            g.userOutcome,
+            g.result,
+            g.termination,
+            g.moveCount,
+            g.pgn || '',
+            g.fen || '',
+            g.endedAt,
+          ]
+        );
+        if (ins.rowCount === 0) {
+          skippedCount += 1;
+          continue;
+        }
+        await client.query(
+          `UPDATE users SET
+             offline_games_played = offline_games_played + 1,
+             offline_wins = offline_wins + $2,
+             offline_draws = offline_draws + $3,
+             offline_losses = offline_losses + $4
+           WHERE id = $1`,
+          [
+            userId,
+            g.userOutcome === 'win' ? 1 : 0,
+            g.userOutcome === 'draw' ? 1 : 0,
+            g.userOutcome === 'loss' ? 1 : 0,
+          ]
+        );
+        if (g.moveCount >= 6 && todayRewarded < 10) {
+          todayRewarded += 1;
+          coinsAwarded += 2;
+          await client.query('UPDATE users SET coins = coins + 2 WHERE id = $1', [userId]);
+          await client.query(
+            `INSERT INTO coin_transactions (user_id, amount, reason, metadata)
+             VALUES ($1, 2, 'offline_sync_bonus', $2::jsonb)`,
+            [userId, JSON.stringify({ clientGameId: g.clientGameId, mode: g.mode })]
+          );
+        }
+        syncedCount += 1;
+      }
+
+      const { rows: uRows } = await client.query('SELECT * FROM users WHERE id = $1 LIMIT 1', [userId]);
+      await client.query('COMMIT');
+      const syncedGames = await this.getOfflineGamesForUser(userId, 30);
+      return { syncedCount, skippedCount, coinsAwarded, user: mapPgUser(uRows[0]), syncedGames };
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw err;
+    } finally {
+      client.release();
+    }
+  }
+}
+
+let db = new LocalJsonStore(path.join(__dirname, '.dev-store.json'));
+let dbMode = 'local-json';
+
+async function initDatabase() {
+  if (!DATABASE_URL) {
+    await db.seedIfEmpty();
+    console.log('[DB] DATABASE_URL not set -> using persistent local JSON dev store (.dev-store.json).');
+    return;
+  }
+  const useSsl = DATABASE_URL.includes('neon.tech') || DATABASE_URL.includes('sslmode=require') || IS_PROD;
+  const pool = new Pool({
+    connectionString: DATABASE_URL,
+    max: 10, // Keep conservative for Neon pooled connections
+    idleTimeoutMillis: 30_000, // Allows Neon compute to scale to zero when idle
+    connectionTimeoutMillis: 10_000,
+    ssl: useSsl ? { rejectUnauthorized: false } : false,
+  });
+  pool.on('error', (err) => console.error('[PG POOL]', err.message));
+  const pgStore = new PostgresStore(pool);
+  await pgStore.initSchema();
+  await pgStore.seedIfEmpty();
+  db = pgStore;
+  dbMode = 'neon-postgres';
+  console.log('[DB] Connected to PostgreSQL (Neon pooler ready).');
+}
+
+// ============================================================================
+// SECTION 3: SECURITY MIDDLEWARE, RATE LIMITING & BINARY IMAGE VALIDATORS
+// ============================================================================
+// Future split -> src/middleware/security.js, src/utils/imageValidator.js
+
+const app = express();
+app.set('trust proxy', 1);
+
+app.use(
+  helmet({
+    crossOriginResourcePolicy: { policy: 'cross-origin' }, // Allow pages.dev SPA to display /api/uploads images
+    crossOriginOpenerPolicy: { policy: 'same-origin-allow-popups' }, // Needed for Google Sign-In popup
+  })
+);
+
+app.use(
+  cors({
+    origin(origin, callback) {
+      if (isOriginAllowed(origin)) return callback(null, true);
+      return callback(new Error('CORS_NOT_ALLOWED'));
+    },
+    credentials: true,
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-Refresh-Mode'],
+  })
+);
+
+app.use(express.json({ limit: '8mb' }));
+app.use(cookieParser());
+
+const apiLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 180,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'RATE_LIMITED', message: 'Too many requests, slow down.' },
+});
+
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 40,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'AUTH_RATE_LIMITED', message: 'Too many auth attempts. Wait 15 minutes.' },
+});
+
+const uploadLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'UPLOAD_RATE_LIMITED', message: 'Too many image uploads.' },
+});
+
+app.use('/api/', apiLimiter);
+
+// Sliding-window socket rate limiter (Redis-backed when configured, memory fallback otherwise)
+async function allowSocketEvent(scopeKey, maxEvents, windowSec) {
+  const key = `rl:ws:${scopeKey}`;
+  const count = await redisClient.incr(key);
+  if (count === 1) await redisClient.expire(key, windowSec);
+  return count <= maxEvents;
+}
+
+// Parse PNG / GIF / JPEG / WEBP header bytes directly in pure Node without native deps
+function inspectImageBuffer(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 16) return null;
+  // PNG: 89 50 4E 47 0D 0A 1A 0A, IHDR width/height at offsets 16 and 20
+  if (buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) {
+    return { mime: 'image/png', width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
+  }
+  // GIF: GIF87a / GIF89a
+  const hdr6 = buf.subarray(0, 6).toString('ascii');
+  if (hdr6 === 'GIF87a' || hdr6 === 'GIF89a') {
+    return { mime: 'image/gif', width: buf.readUInt16LE(6), height: buf.readUInt16LE(8) };
+  }
+  // WEBP: RIFF....WEBP
+  if (buf.subarray(0, 4).toString('ascii') === 'RIFF' && buf.subarray(8, 12).toString('ascii') === 'WEBP') {
+    const chunk = buf.subarray(12, 16).toString('ascii');
+    if (chunk === 'VP8X' && buf.length >= 30) {
+      const w = 1 + buf.readUIntLE(24, 3);
+      const h = 1 + buf.readUIntLE(27, 3);
+      return { mime: 'image/webp', width: w, height: h };
+    }
+    if (chunk === 'VP8L' && buf.length >= 25) {
+      const bits = buf.readUInt32LE(21);
+      const w = (bits & 0x3fff) + 1;
+      const h = ((bits >> 14) & 0x3fff) + 1;
+      return { mime: 'image/webp', width: w, height: h };
+    }
+    if (chunk === 'VP8 ' && buf.length >= 30) {
+      const w = buf.readUInt16LE(26) & 0x3fff;
+      const h = buf.readUInt16LE(28) & 0x3fff;
+      return { mime: 'image/webp', width: w, height: h };
+    }
+    return { mime: 'image/webp', width: null, height: null };
+  }
+  // JPEG: FF D8 FF
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
+    let offset = 2;
+    while (offset + 9 < buf.length) {
+      if (buf[offset] !== 0xff) break;
+      const marker = buf[offset + 1];
+      if (marker === 0xc0 || marker === 0xc1 || marker === 0xc2) {
+        const height = buf.readUInt16BE(offset + 5);
+        const width = buf.readUInt16BE(offset + 7);
+        return { mime: 'image/jpeg', width, height };
+      }
+      if (marker === 0xd9 || marker === 0xda) break;
+      const len = buf.readUInt16BE(offset + 2);
+      if (len < 2) break;
+      offset += 2 + len;
+    }
+    return { mime: 'image/jpeg', width: null, height: null };
+  }
+  return null;
+}
+
+const uploadMemory = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024 },
+});
+
+async function uploadImageToHost(buffer, info, ownerId, label) {
+  if (IMGBB_API_KEY) {
+    try {
+      const form = new FormData();
+      form.append('image', buffer.toString('base64'));
+      form.append('name', label);
+      const resp = await fetch(`https://api.imgbb.com/1/upload?key=${encodeURIComponent(IMGBB_API_KEY)}`, {
+        method: 'POST',
+        body: form,
+      });
+      const json = await resp.json();
+      if (resp.ok && json?.success && json?.data?.url) {
+        return {
+          url: json.data.display_url || json.data.url,
+          provider: 'imgbb',
+          width: info.width,
+          height: info.height,
+        };
+      }
+      console.warn('[IMGBB FALLBACK]', json?.error?.message || `HTTP ${resp.status}`);
+    } catch (err) {
+      console.warn('[IMGBB FALLBACK]', err.message);
+    }
+  }
+  // Local/dev asset fallback stored cleanly in DB and served via /api/uploads/:id
+  const saved = await db.saveUploadedAsset({
+    ownerId,
+    mimeType: info.mime,
+    width: info.width,
+    height: info.height,
+    dataBase64: buffer.toString('base64'),
+  });
+  return {
+    url: `/api/uploads/${saved.id}`,
+    provider: 'local-db',
+    width: info.width,
+    height: info.height,
+  };
+}
+
+// ============================================================================
+// SECTION 4: AUTH SERVICE & ROUTES (EMAIL/PW, GOOGLE OAUTH, JWT + ROTATION)
+// ============================================================================
+// Future split -> src/controllers/authController.js, src/middleware/auth.js
+
+function sha256(str) {
+  return crypto.createHash('sha256').update(str).digest('hex');
+}
+
+function signAccessToken(user) {
+  return jwt.sign(
+    { sub: user.id, role: user.role, username: user.username, typ: 'access' },
+    JWT_ACCESS_SECRET,
+    { expiresIn: ACCESS_TTL_SEC }
+  );
+}
+
+function signRefreshToken(userId, familyId) {
+  return jwt.sign(
+    { sub: userId, fid: familyId, jti: crypto.randomUUID(), typ: 'refresh' },
+    JWT_REFRESH_SECRET,
+    { expiresIn: REFRESH_TTL_SEC }
+  );
+}
+
+function setRefreshCookie(req, res, token) {
+  const isHttps = req.secure || req.headers['x-forwarded-proto'] === 'https' || IS_PROD;
+  const origin = req.headers.origin || '';
+  const isCrossSite = origin && !origin.includes('localhost') && !COOKIE_DOMAIN;
+  res.cookie('farzin_rt', token, {
+    httpOnly: true,
+    secure: Boolean(isHttps || isCrossSite),
+    sameSite: isCrossSite ? 'none' : 'lax',
+    path: '/api/auth',
+    domain: COOKIE_DOMAIN,
+    maxAge: REFRESH_TTL_SEC * 1000,
+  });
+}
+
+function clearRefreshCookie(req, res) {
+  const isHttps = req.secure || req.headers['x-forwarded-proto'] === 'https' || IS_PROD;
+  const origin = req.headers.origin || '';
+  const isCrossSite = origin && !origin.includes('localhost') && !COOKIE_DOMAIN;
+  res.clearCookie('farzin_rt', {
+    httpOnly: true,
+    secure: Boolean(isHttps || isCrossSite),
+    sameSite: isCrossSite ? 'none' : 'lax',
+    path: '/api/auth',
+    domain: COOKIE_DOMAIN,
+  });
+}
+
+async function buildAuthUserPayload(user) {
+  const [items, ownedIds] = await Promise.all([
+    db.listShopItems(true),
+    db.getUserInventoryIds(user.id),
+  ]);
+  const map = new Map(items.map((i) => [i.id, i]));
+  return {
+    id: user.id,
+    username: user.username,
+    email: user.email,
+    displayName: user.displayName,
+    avatarUrl: user.avatarUrl,
+    role: user.role,
+    coins: user.coins,
+    rating: Math.round(user.rating),
+    ratingDeviation: Math.round(user.ratingDeviation),
+    gamesPlayed: user.gamesPlayed,
+    gamesWon: user.gamesWon,
+    gamesDrawn: user.gamesDrawn,
+    gamesLost: user.gamesLost,
+    offlineGamesPlayed: user.offlineGamesPlayed || 0,
+    offlineWins: user.offlineWins || 0,
+    offlineDraws: user.offlineDraws || 0,
+    offlineLosses: user.offlineLosses || 0,
+    preferredLang: user.preferredLang,
+    equippedFrameId: user.equippedFrameId,
+    equippedEffectId: user.equippedEffectId,
+    equippedFrame: user.equippedFrameId ? map.get(user.equippedFrameId) || null : null,
+    equippedEffect: user.equippedEffectId ? map.get(user.equippedEffectId) || null : null,
+    ownedItemIds: ownedIds,
+    canClaimDailyBonus:
+      !user.lastDailyBonusAt ||
+      Date.now() - new Date(user.lastDailyBonusAt).getTime() >= 20 * 60 * 60 * 1000,
+    createdAt: user.createdAt,
+  };
+}
+
+async function issueSession(req, res, user, existingFamilyId = null) {
+  const familyId = existingFamilyId || crypto.randomUUID();
+  const accessToken = signAccessToken(user);
+  const refreshToken = signRefreshToken(user.id, familyId);
+  await db.saveRefreshToken({
+    userId: user.id,
+    tokenHash: sha256(refreshToken),
+    familyId,
+    expiresAt: new Date(Date.now() + REFRESH_TTL_SEC * 1000).toISOString(),
+    ipAddress: req.ip,
+    userAgent: (req.headers['user-agent'] || '').slice(0, 200),
+  });
+  setRefreshCookie(req, res, refreshToken);
+  const payload = await buildAuthUserPayload(user);
+  // Note: refreshToken is also returned in JSON ONLY when client indicates cross-TLD hybrid fallback
+  // (e.g. Safari ITP blocking third-party cookies across *.pages.dev and API host).
+  return {
+    accessToken,
+    refreshToken,
+    user: payload,
+  };
+}
+
+async function requireAuth(req, res, next) {
+  const auth = req.headers.authorization || '';
+  const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
+  if (!token) return res.status(401).json({ error: 'UNAUTHORIZED' });
+  try {
+    const decoded = jwt.verify(token, JWT_ACCESS_SECRET);
+    if (decoded.typ !== 'access') return res.status(401).json({ error: 'INVALID_TOKEN_TYPE' });
+    const user = await db.findUserById(decoded.sub);
+    if (!user) return res.status(401).json({ error: 'USER_NOT_FOUND' });
+    if (user.isBanned) return res.status(403).json({ error: 'ACCOUNT_BANNED', reason: user.banReason || '' });
+    req.user = user;
+    db.updateUser(user.id, { lastSeenAt: new Date().toISOString() }).catch(() => {});
+    next();
+  } catch {
+    return res.status(401).json({ error: 'TOKEN_EXPIRED_OR_INVALID' });
+  }
+}
+
+function requireAdmin(req, res, next) {
+  if (!req.user || req.user.role !== 'admin') {
+    return res.status(403).json({ error: 'ADMIN_REQUIRED' });
+  }
+  next();
+}
+
+const registerSchema = z.object({
+  username: z.string().trim().min(3).max(20).regex(/^[a-zA-Z0-9_]+$/),
+  email: z.string().trim().email().max(255),
+  password: z.string().min(8).max(128),
+  displayName: z.string().trim().min(2).max(40).optional(),
+  preferredLang: z.enum(['uz', 'ru', 'en']).optional(),
+});
+
+app.post('/api/auth/register', authLimiter, async (req, res) => {
+  try {
+    const parsed = registerSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'VALIDATION_ERROR', details: parsed.error.flatten() });
+    }
+    const { username, email, password, displayName, preferredLang } = parsed.data;
+    if (await db.findUserByEmail(email)) {
+      return res.status(409).json({ error: 'EMAIL_EXISTS' });
+    }
+    if (await db.findUserByUsername(username)) {
+      return res.status(409).json({ error: 'USERNAME_EXISTS' });
+    }
+    const passwordHash = await bcrypt.hash(password, 12);
+    const user = await db.createUser({
+      username,
+      email,
+      passwordHash,
+      displayName: displayName || username,
+      coins: 100,
+      preferredLang: preferredLang || 'uz',
+    });
+    const session = await issueSession(req, res, user);
+    return res.status(201).json(session);
+  } catch (err) {
+    console.error('[AUTH REGISTER]', err);
+    return res.status(500).json({ error: 'INTERNAL_ERROR' });
+  }
+});
+
+const loginSchema = z.object({
+  identifier: z.string().trim().min(2).max(255), // email or username
+  password: z.string().min(1).max(128),
+});
+
+app.post('/api/auth/login', authLimiter, async (req, res) => {
+  try {
+    const parsed = loginSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'VALIDATION_ERROR' });
+    }
+    const { identifier, password } = parsed.data;
+    const user = identifier.includes('@')
+      ? await db.findUserByEmail(identifier)
+      : await db.findUserByUsername(identifier);
+    if (!user || !user.passwordHash) {
+      return res.status(401).json({ error: 'INVALID_CREDENTIALS' });
+    }
+    const ok = await bcrypt.compare(password, user.passwordHash);
+    if (!ok) {
+      return res.status(401).json({ error: 'INVALID_CREDENTIALS' });
+    }
+    if (user.isBanned) {
+      return res.status(403).json({ error: 'ACCOUNT_BANNED', reason: user.banReason || '' });
+    }
+    await db.updateUser(user.id, { lastSeenAt: new Date().toISOString() });
+    const session = await issueSession(req, res, user);
+    return res.json(session);
+  } catch (err) {
+    console.error('[AUTH LOGIN]', err);
+    return res.status(500).json({ error: 'INTERNAL_ERROR' });
+  }
+});
+
+app.post('/api/auth/google', authLimiter, async (req, res) => {
+  try {
+    const { credential, preferredLang } = req.body || {};
+    if (!credential || typeof credential !== 'string') {
+      return res.status(400).json({ error: 'MISSING_GOOGLE_CREDENTIAL' });
+    }
+    if (!googleClient || !GOOGLE_CLIENT_ID) {
+      return res.status(503).json({
+        error: 'GOOGLE_OAUTH_NOT_CONFIGURED',
+        message: 'Set GOOGLE_CLIENT_ID on server to verify Google ID tokens.',
+      });
+    }
+    const ticket = await googleClient.verifyIdToken({
+      idToken: credential,
+      audience: GOOGLE_CLIENT_ID,
+    });
+    const payload = ticket.getPayload();
+    if (!payload || !payload.email || !payload.email_verified) {
+      return res.status(401).json({ error: 'GOOGLE_EMAIL_UNVERIFIED' });
+    }
+    let user = await db.findUserByGoogleSub(payload.sub);
+    if (!user) {
+      const byEmail = await db.findUserByEmail(payload.email);
+      if (byEmail) {
+        user = await db.updateUser(byEmail.id, {
+          googleSub: payload.sub,
+          avatarUrl: byEmail.avatarUrl || payload.picture || null,
+        });
+      } else {
+        const baseName = (payload.email.split('@')[0] || 'player')
+          .replace(/[^a-zA-Z0-9_]/g, '_')
+          .slice(0, 14);
+        let candidate = baseName.length >= 3 ? baseName : `user_${baseName}`;
+        let tries = 0;
+        while (await db.findUserByUsername(candidate)) {
+          tries += 1;
+          candidate = `${baseName.slice(0, 13)}_${Math.floor(100 + Math.random() * 900)}`;
+          if (tries > 10) break;
+        }
+        user = await db.createUser({
+          username: candidate,
+          email: payload.email,
+          googleSub: payload.sub,
+          displayName: (payload.name || candidate).slice(0, 40),
+          avatarUrl: payload.picture || null,
+          coins: 100,
+          preferredLang: ['uz', 'ru', 'en'].includes(preferredLang) ? preferredLang : 'uz',
+        });
+      }
+    }
+    if (user.isBanned) {
+      return res.status(403).json({ error: 'ACCOUNT_BANNED', reason: user.banReason || '' });
+    }
+    const session = await issueSession(req, res, user);
+    return res.json(session);
+  } catch (err) {
+    console.error('[AUTH GOOGLE]', err.message);
+    return res.status(401).json({ error: 'GOOGLE_TOKEN_INVALID' });
+  }
+});
+
+app.post('/api/auth/refresh', authLimiter, async (req, res) => {
+  try {
+    const rawToken = req.cookies?.farzin_rt || req.body?.refreshToken;
+    if (!rawToken || typeof rawToken !== 'string') {
+      return res.status(401).json({ error: 'NO_REFRESH_TOKEN' });
+    }
+    let decoded;
+    try {
+      decoded = jwt.verify(rawToken, JWT_REFRESH_SECRET);
+    } catch {
+      clearRefreshCookie(req, res);
+      return res.status(401).json({ error: 'INVALID_REFRESH_TOKEN' });
+    }
+    const tokenHash = sha256(rawToken);
+    const stored = await db.findRefreshToken(tokenHash);
+    if (!stored) {
+      clearRefreshCookie(req, res);
+      return res.status(401).json({ error: 'REFRESH_TOKEN_UNKNOWN' });
+    }
+    // Reuse detection: if an already-rotated or revoked refresh token is presented, revoke whole family
+    if (stored.revokedAt || stored.replacedByHash) {
+      await db.revokeTokenFamily(stored.familyId);
+      clearRefreshCookie(req, res);
+      return res.status(401).json({ error: 'REFRESH_TOKEN_REUSE_DETECTED' });
+    }
+    if (new Date(stored.expiresAt).getTime() <= Date.now()) {
+      await db.revokeTokenFamily(stored.familyId);
+      clearRefreshCookie(req, res);
+      return res.status(401).json({ error: 'REFRESH_TOKEN_EXPIRED' });
+    }
+    const user = await db.findUserById(decoded.sub);
+    if (!user || user.isBanned) {
+      await db.revokeTokenFamily(stored.familyId);
+      clearRefreshCookie(req, res);
+      return res.status(401).json({ error: 'USER_UNAVAILABLE' });
+    }
+    const session = await issueSession(req, res, user, stored.familyId);
+    await db.rotateRefreshToken(tokenHash, sha256(session.refreshToken));
+    return res.json(session);
+  } catch (err) {
+    console.error('[AUTH REFRESH]', err);
+    return res.status(500).json({ error: 'INTERNAL_ERROR' });
+  }
+});
+
+app.post('/api/auth/logout', async (req, res) => {
+  try {
+    const rawToken = req.cookies?.farzin_rt || req.body?.refreshToken;
+    if (rawToken && typeof rawToken === 'string') {
+      const stored = await db.findRefreshToken(sha256(rawToken));
+      if (stored) await db.revokeTokenFamily(stored.familyId);
+    }
+  } catch {
+    // best-effort revoke
+  }
+  clearRefreshCookie(req, res);
+  res.json({ ok: true });
+});
+
+app.get('/api/auth/me', requireAuth, async (req, res) => {
+  const payload = await buildAuthUserPayload(req.user);
+  res.json({ user: payload });
+});
+
+// ============================================================================
+// SECTION 5: GLICKO-2 RATING ENGINE & HEURISTIC ANTI-CHEAT TELEMETRY
+// ============================================================================
+// Future split -> src/services/glicko2.js, src/services/antiCheat.js
+
+const GLICKO_SCALE = 173.7178;
+const GLICKO_TAU = 0.5;
+
+function glickoG(phi) {
+  return 1 / Math.sqrt(1 + (3 * phi * phi) / (Math.PI * Math.PI));
+}
+
+function glickoE(mu, muJ, phiJ) {
+  return 1 / (1 + Math.exp(-glickoG(phiJ) * (mu - muJ)));
+}
+
+function computeGlicko2Single(player, opponent, score) {
+  const mu = (player.rating - 1500) / GLICKO_SCALE;
+  const phi = player.ratingDeviation / GLICKO_SCALE;
+  const sigma = player.volatility || 0.06;
+
+  const muJ = (opponent.rating - 1500) / GLICKO_SCALE;
+  const phiJ = opponent.ratingDeviation / GLICKO_SCALE;
+
+  const gJ = glickoG(phiJ);
+  const eJ = glickoE(mu, muJ, phiJ);
+  const v = 1 / (gJ * gJ * eJ * (1 - eJ));
+  const delta = v * gJ * (score - eJ);
+
+  const a = Math.log(sigma * sigma);
+  const f = (x) => {
+    const ex = Math.exp(x);
+    const num1 = ex * (delta * delta - phi * phi - v - ex);
+    const den1 = 2 * Math.pow(phi * phi + v + ex, 2);
+    return num1 / den1 - (x - a) / (GLICKO_TAU * GLICKO_TAU);
+  };
+
+  let A = a;
+  let B;
+  if (delta * delta > phi * phi + v) {
+    B = Math.log(delta * delta - phi * phi - v);
+  } else {
+    let k = 1;
+    while (f(a - k * GLICKO_TAU) < 0 && k < 50) k += 1;
+    B = a - k * GLICKO_TAU;
+  }
+
+  let fA = f(A);
+  let fB = f(B);
+  const eps = 1e-6;
+  let guard = 0;
+  while (Math.abs(B - A) > eps && guard++ < 40) {
+    const C = A + ((A - B) * fA) / (fB - fA);
+    const fC = f(C);
+    if (fC * fB <= 0) {
+      A = B;
+      fA = fB;
+    } else {
+      fA = fA / 2;
+    }
+    B = C;
+    fB = fC;
+  }
+
+  const newSigma = Math.exp(A / 2);
+  const phiStar = Math.sqrt(phi * phi + newSigma * newSigma);
+  const newPhi = 1 / Math.sqrt(1 / (phiStar * phiStar) + 1 / v);
+  const newMu = mu + newPhi * newPhi * gJ * (score - eJ);
+
+  return {
+    rating: Math.max(400, Math.min(3400, newMu * GLICKO_SCALE + 1500)),
+    ratingDeviation: Math.max(35, Math.min(350, newPhi * GLICKO_SCALE)),
+    volatility: newSigma,
+  };
+}
+
+// Fast server-side heuristic material+mobility evaluator used for move telemetry
+const PIECE_VAL = { p: 100, n: 320, b: 330, r: 500, q: 900, k: 0 };
+
+function quickStaticEval(chess, perspective) {
+  let score = 0;
+  const board = chess.board();
+  for (let r = 0; r < 8; r++) {
+    for (let c = 0; c < 8; c++) {
+      const sq = board[r][c];
+      if (!sq) continue;
+      const val = PIECE_VAL[sq.type] || 0;
+      const centerBonus = (r >= 2 && r <= 5 && c >= 2 && c <= 5) ? 12 : 0;
+      score += sq.color === perspective ? val + centerBonus : -(val + centerBonus);
+    }
+  }
+  return score;
+}
+
+function evaluateMoveTelemetry(preFen, playedUci) {
+  try {
+    const chess = new Chess(preFen);
+    const turn = chess.turn();
+    const legal = chess.moves({ verbose: true });
+    if (legal.length <= 2) return { legalCount: legal.length, matchedTopHeuristic: false };
+
+    let bestScore = -Infinity;
+    let bestUci = '';
+    const sample = legal.slice(0, 38); // bounded for O(1) server CPU safety
+    for (const mv of sample) {
+      chess.move(mv);
+      let s;
+      if (chess.isCheckmate()) {
+        s = 99999;
+      } else {
+        s = quickStaticEval(chess, turn) + (chess.isCheck() ? 35 : 0) + (mv.captured ? 25 : 0);
+      }
+      chess.undo();
+      if (s > bestScore) {
+        bestScore = s;
+        bestUci = `${mv.from}${mv.to}${mv.promotion || ''}`;
+      }
+    }
+    return {
+      legalCount: legal.length,
+      matchedTopHeuristic: bestUci === playedUci,
+    };
+  } catch {
+    return { legalCount: 0, matchedTopHeuristic: false };
+  }
+}
+
+function analyzeSideAntiCheat(moves, color) {
+  const sideMoves = moves.filter((m) => m.color === color && m.ply > 6);
+  if (sideMoves.length < 10) return { score: 0, flagged: false, details: '' };
+
+  const times = sideMoves.map((m) => Math.max(50, Math.min(60000, m.thinkMs || 1500)));
+  const mean = times.reduce((a, b) => a + b, 0) / times.length;
+  const variance = times.reduce((a, b) => a + Math.pow(b - mean, 2), 0) / times.length;
+  const stdDev = Math.sqrt(variance);
+
+  const complexFast = sideMoves.filter((m) => (m.legalCount || 0) >= 24 && (m.thinkMs || 0) < 950).length;
+  const topMatchRate = sideMoves.filter((m) => m.matchedTopHeuristic).length / sideMoves.length;
+
+  let score = 0;
+  if (stdDev < 240 && mean < 1800) score += 35; // Metronomic bot-like pacing
+  if (complexFast / sideMoves.length > 0.45) score += 30;
+  if (topMatchRate > 0.72) score += 35;
+  score = Math.min(100, Math.round(score));
+
+  return {
+    score,
+    flagged: score >= 72,
+    details: `n=${sideMoves.length}, mean=${Math.round(mean)}ms, std=${Math.round(stdDev)}ms, fastComplex=${complexFast}, topHeuristic=${Math.round(topMatchRate * 100)}%`,
+  };
+}
+
+// ============================================================================
+// SECTION 6: ECONOMY, SHOP, AVATAR UPLOAD (IMGBB PROXY) & USER PROFILE ROUTES
+// ============================================================================
+// Future split -> src/controllers/shopController.js, src/controllers/userController.js
+
+app.get('/api/health', async (_req, res) => {
+  res.json({
+    ok: true,
+    db: dbMode,
+    redis: redisMode,
+    activeGames: liveGames.size,
+    onlineSockets: io.engine.clientsCount,
+    uptimeSec: Math.round(process.uptime()),
+  });
+});
+
+app.get('/api/uploads/:id', async (req, res) => {
+  try {
+    const asset = await db.getUploadedAsset(req.params.id);
+    if (!asset) return res.status(404).end();
+    const buf = Buffer.from(asset.dataBase64, 'base64');
+    res.setHeader('Content-Type', asset.mimeType);
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.send(buf);
+  } catch {
+    res.status(404).end();
+  }
+});
+
+app.get('/api/shop', async (req, res) => {
+  try {
+    const type = req.query.type;
+    const all = await db.listShopItems(false);
+    const items = type === 'frame' || type === 'effect' ? all.filter((i) => i.type === type) : all;
+    res.json({ items });
+  } catch (err) {
+    console.error('[SHOP LIST]', err);
+    res.status(500).json({ error: 'INTERNAL_ERROR' });
+  }
+});
+
+app.post('/api/shop/buy/:itemId', requireAuth, async (req, res) => {
+  try {
+    const item = await db.findShopItemById(req.params.itemId);
+    if (!item || !item.isActive) {
+      return res.status(404).json({ error: 'ITEM_NOT_FOUND' });
+    }
+    const updatedUser = await db.purchaseItem(req.user.id, item);
+    // Auto-equip newly purchased item for crisp mobile UX
+    const equipPatch =
+      item.type === 'frame' ? { equippedFrameId: item.id } : { equippedEffectId: item.id };
+    const finalUser = await db.updateUser(updatedUser.id, equipPatch);
+    res.json({ user: await buildAuthUserPayload(finalUser), purchasedItem: item });
+  } catch (err) {
+    if (err.message === 'ALREADY_OWNED') return res.status(409).json({ error: 'ALREADY_OWNED' });
+    if (err.message === 'INSUFFICIENT_COINS') return res.status(400).json({ error: 'INSUFFICIENT_COINS' });
+    console.error('[SHOP BUY]', err);
+    res.status(500).json({ error: 'INTERNAL_ERROR' });
+  }
+});
+
+app.post('/api/users/me/equip', requireAuth, async (req, res) => {
+  try {
+    const { type, itemId } = req.body || {};
+    if (type !== 'frame' && type !== 'effect') {
+      return res.status(400).json({ error: 'INVALID_TYPE' });
+    }
+    if (itemId !== null && itemId !== undefined) {
+      const owned = await db.getUserInventoryIds(req.user.id);
+      if (!owned.includes(itemId)) {
+        return res.status(403).json({ error: 'ITEM_NOT_OWNED' });
+      }
+      const item = await db.findShopItemById(itemId);
+      if (!item || item.type !== type) {
+        return res.status(400).json({ error: 'ITEM_TYPE_MISMATCH' });
+      }
+    }
+    const patch =
+      type === 'frame' ? { equippedFrameId: itemId || null } : { equippedEffectId: itemId || null };
+    const updated = await db.updateUser(req.user.id, patch);
+    res.json({ user: await buildAuthUserPayload(updated) });
+  } catch (err) {
+    console.error('[EQUIP]', err);
+    res.status(500).json({ error: 'INTERNAL_ERROR' });
+  }
+});
+
+app.post('/api/users/me/daily-bonus', requireAuth, async (req, res) => {
+  try {
+    const last = req.user.lastDailyBonusAt ? new Date(req.user.lastDailyBonusAt).getTime() : 0;
+    if (Date.now() - last < 20 * 60 * 60 * 1000) {
+      return res.status(429).json({ error: 'DAILY_BONUS_ALREADY_CLAIMED' });
+    }
+    const updated = await db.recordCoinTx(req.user.id, 25, 'daily_bonus', {});
+    const finalUser = await db.updateUser(updated.id, { lastDailyBonusAt: new Date().toISOString() });
+    res.json({ awarded: 25, user: await buildAuthUserPayload(finalUser) });
+  } catch (err) {
+    console.error('[DAILY BONUS]', err);
+    res.status(500).json({ error: 'INTERNAL_ERROR' });
+  }
+});
+
+app.patch('/api/users/me', requireAuth, async (req, res) => {
+  try {
+    const schema = z.object({
+      displayName: z.string().trim().min(2).max(40).optional(),
+      preferredLang: z.enum(['uz', 'ru', 'en']).optional(),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: 'VALIDATION_ERROR' });
+    const updated = await db.updateUser(req.user.id, parsed.data);
+    res.json({ user: await buildAuthUserPayload(updated) });
+  } catch (err) {
+    console.error('[PROFILE PATCH]', err);
+    res.status(500).json({ error: 'INTERNAL_ERROR' });
+  }
+});
+
+app.post('/api/users/me/avatar', requireAuth, uploadLimiter, uploadMemory.single('avatar'), async (req, res) => {
+  try {
+    let buffer = req.file?.buffer;
+    if (!buffer && typeof req.body?.imageData === 'string') {
+      const match = req.body.imageData.match(/^data:image\/[a-zA-Z0-9+.-]+;base64,(.+)$/);
+      if (match) buffer = Buffer.from(match[1], 'base64');
+    }
+    if (!buffer || buffer.length === 0) {
+      return res.status(400).json({ error: 'MISSING_IMAGE' });
+    }
+    if (buffer.length > 4 * 1024 * 1024) {
+      return res.status(400).json({ error: 'IMAGE_TOO_LARGE', maxBytes: 4 * 1024 * 1024 });
+    }
+    const info = inspectImageBuffer(buffer);
+    if (!info) {
+      return res.status(400).json({ error: 'UNSUPPORTED_IMAGE_FORMAT' });
+    }
+    if (info.width && info.height && (info.width > 1024 || info.height > 1024)) {
+      return res.status(400).json({ error: 'AVATAR_DIMENSIONS_TOO_LARGE', maxWidth: 1024, maxHeight: 1024 });
+    }
+    const uploaded = await uploadImageToHost(buffer, info, req.user.id, `avatar-${req.user.username}`);
+    const updated = await db.updateUser(req.user.id, { avatarUrl: uploaded.url });
+    res.json({ avatarUrl: uploaded.url, provider: uploaded.provider, user: await buildAuthUserPayload(updated) });
+  } catch (err) {
+    console.error('[AVATAR UPLOAD]', err);
+    res.status(500).json({ error: 'AVATAR_UPLOAD_FAILED', message: err.message });
+  }
+});
+
+function buildPlayerPortfolioAnalytics(user, onlineGames, offlineGames) {
+  const chronological = onlineGames
+    .slice()
+    .filter((g) => g.status === 'completed')
+    .sort((a, b) => new Date(a.endedAt) - new Date(b.endedAt));
+
+  const ratingHistory = [];
+  for (const g of chronological) {
+    const isWhite = g.whiteId === user.id;
+    const ratingAfter = isWhite ? g.whiteRatingAfter : g.blackRatingAfter;
+    const ratingBefore = isWhite ? g.whiteRatingBefore : g.blackRatingBefore;
+    if (ratingAfter != null) {
+      ratingHistory.push({
+        gameId: g.id,
+        date: g.endedAt,
+        rating: Math.round(ratingAfter),
+        delta: ratingBefore != null ? Math.round(ratingAfter - ratingBefore) : 0,
+        result: g.result,
+        opponent: isWhite ? g.blackName : g.whiteName,
+        timeControl: g.timeControl,
+      });
+    }
+  }
+  if (ratingHistory.length === 0) {
+    ratingHistory.push({
+      gameId: 'baseline',
+      date: user.createdAt,
+      rating: Math.round(user.rating),
+      delta: 0,
+      result: '*',
+      opponent: 'Baseline',
+      timeControl: '5+0',
+    });
+  } else if (ratingHistory.length === 1) {
+    const first = ratingHistory[0];
+    ratingHistory.unshift({
+      gameId: 'start',
+      date: user.createdAt,
+      rating: Math.max(400, first.rating - first.delta),
+      delta: 0,
+      result: '*',
+      opponent: 'Start',
+      timeControl: first.timeControl,
+    });
+  }
+
+  const modeStats = {
+    bullet: { games: 0, wins: 0, draws: 0, losses: 0 },
+    blitz: { games: 0, wins: 0, draws: 0, losses: 0 },
+    rapid: { games: 0, wins: 0, draws: 0, losses: 0 },
+    asWhite: { games: 0, wins: 0, draws: 0, losses: 0 },
+    asBlack: { games: 0, wins: 0, draws: 0, losses: 0 },
+  };
+
+  for (const g of chronological) {
+    const isWhite = g.whiteId === user.id;
+    const outcome =
+      g.result === '1/2-1/2'
+        ? 'draw'
+        : (isWhite && g.result === '1-0') || (!isWhite && g.result === '0-1')
+        ? 'win'
+        : 'loss';
+    const tcKey = g.timeControl === '1+0' ? 'bullet' : g.timeControl === '3+2' || g.timeControl === '5+0' ? 'blitz' : 'rapid';
+    modeStats[tcKey].games += 1;
+    modeStats[tcKey][outcome === 'win' ? 'wins' : outcome === 'draw' ? 'draws' : 'losses'] += 1;
+
+    const colorBucket = isWhite ? modeStats.asWhite : modeStats.asBlack;
+    colorBucket.games += 1;
+    colorBucket[outcome === 'win' ? 'wins' : outcome === 'draw' ? 'draws' : 'losses'] += 1;
+  }
+
+  return {
+    ratingHistory,
+    modeBreakdown: {
+      ...modeStats,
+      offlineBot: {
+        games: offlineGames.filter((g) => g.mode === 'bot').length,
+        wins: offlineGames.filter((g) => g.mode === 'bot' && g.userOutcome === 'win').length,
+      },
+      offlineLocal: {
+        games: offlineGames.filter((g) => g.mode !== 'bot').length,
+        wins: offlineGames.filter((g) => g.mode !== 'bot' && g.userOutcome === 'win').length,
+      },
+    },
+  };
+}
+
+app.get('/api/users/me/games', requireAuth, async (req, res) => {
+  try {
+    const [games, offlineGames] = await Promise.all([
+      db.getGamesForUser(req.user.id, 40),
+      db.getOfflineGamesForUser(req.user.id, 40),
+    ]);
+    const analytics = buildPlayerPortfolioAnalytics(req.user, games, offlineGames);
+    res.json({ games, offlineGames, ...analytics });
+  } catch (err) {
+    console.error('[USER GAMES]', err);
+    res.status(500).json({ error: 'INTERNAL_ERROR' });
+  }
+});
+
+app.post('/api/users/me/sync-offline', requireAuth, async (req, res) => {
+  try {
+    const schema = z.object({
+      games: z
+        .array(
+          z.object({
+            clientGameId: z.string().trim().min(3).max(96),
+            mode: z.enum(['bot', 'p2p', 'ble', 'passplay']),
+            whiteName: z.string().trim().min(1).max(48),
+            blackName: z.string().trim().min(1).max(48),
+            userColor: z.enum(['w', 'b']).default('w'),
+            userOutcome: z.enum(['win', 'draw', 'loss']),
+            result: z.string().trim().min(1).max(10),
+            termination: z.string().trim().min(1).max(32).default('normal'),
+            moveCount: z.number().int().min(0).max(600).default(0),
+            pgn: z.string().max(15000).default(''),
+            fen: z.string().max(200).default(''),
+            endedAt: z.string().datetime({ offset: true }).or(z.string().min(10)),
+          })
+        )
+        .min(1)
+        .max(50),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'VALIDATION_ERROR', details: parsed.error.flatten() });
+    }
+    const result = await db.syncOfflineGames(req.user.id, parsed.data.games);
+    res.json({
+      syncedCount: result.syncedCount,
+      skippedCount: result.skippedCount,
+      coinsAwarded: result.coinsAwarded,
+      user: await buildAuthUserPayload(result.user),
+      syncedGames: result.syncedGames,
+    });
+  } catch (err) {
+    console.error('[SYNC OFFLINE]', err);
+    res.status(500).json({ error: 'INTERNAL_ERROR' });
+  }
+});
+
+app.get('/api/players', async (req, res) => {
+  try {
+    const q = String(req.query.q || '').slice(0, 64);
+    const limit = Math.min(40, Math.max(1, Number(req.query.limit || 25)));
+    const players = await db.searchPlayers(q, limit);
+    res.json({ players });
+  } catch (err) {
+    console.error('[PLAYER SEARCH]', err);
+    res.status(500).json({ error: 'INTERNAL_ERROR' });
+  }
+});
+
+app.get('/api/players/:username', async (req, res) => {
+  try {
+    const user = await db.findUserByUsername(req.params.username);
+    if (!user || user.isBanned) return res.status(404).json({ error: 'PLAYER_NOT_FOUND' });
+    const [items, games, offlineGames, rank] = await Promise.all([
+      db.listShopItems(true),
+      db.getGamesForUser(user.id, 30),
+      db.getOfflineGamesForUser(user.id, 30),
+      db.getUserRank(user.id),
+    ]);
+    const map = new Map(items.map((i) => [i.id, i]));
+    const analytics = buildPlayerPortfolioAnalytics(user, games, offlineGames);
+    res.json({
+      player: {
+        id: user.id,
+        rank,
+        username: user.username,
+        displayName: user.displayName,
+        avatarUrl: user.avatarUrl,
+        rating: Math.round(user.rating),
+        ratingDeviation: Math.round(user.ratingDeviation),
+        gamesPlayed: user.gamesPlayed,
+        gamesWon: user.gamesWon,
+        gamesDrawn: user.gamesDrawn,
+        gamesLost: user.gamesLost,
+        offlineGamesPlayed: user.offlineGamesPlayed || 0,
+        offlineWins: user.offlineWins || 0,
+        offlineDraws: user.offlineDraws || 0,
+        offlineLosses: user.offlineLosses || 0,
+        equippedFrame: user.equippedFrameId ? map.get(user.equippedFrameId) || null : null,
+        equippedEffect: user.equippedEffectId ? map.get(user.equippedEffectId) || null : null,
+        lastSeenAt: user.lastSeenAt,
+        createdAt: user.createdAt,
+      },
+      games,
+      offlineGames,
+      ...analytics,
+    });
+  } catch (err) {
+    console.error('[PLAYER PROFILE]', err);
+    res.status(500).json({ error: 'INTERNAL_ERROR' });
+  }
+});
+
+app.get('/api/games/history/:id', async (req, res) => {
+  try {
+    const game = await db.getGameById(req.params.id);
+    if (!game) return res.status(404).json({ error: 'GAME_NOT_FOUND' });
+    res.json({ game });
+  } catch {
+    res.status(500).json({ error: 'INTERNAL_ERROR' });
+  }
+});
+
+app.post('/api/reports', requireAuth, async (req, res) => {
+  try {
+    const schema = z.object({
+      reportedUserId: z.string().min(1),
+      gameId: z.string().optional().nullable(),
+      category: z.enum(['cheating', 'harassment', 'stalling', 'other']),
+      details: z.string().trim().min(4).max(800),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: 'VALIDATION_ERROR' });
+    const report = await db.createReport({
+      reporterId: req.user.id,
+      reportedUserId: parsed.data.reportedUserId,
+      gameId: parsed.data.gameId || null,
+      category: parsed.data.category,
+      details: parsed.data.details,
+    });
+    res.status(201).json({ report });
+  } catch (err) {
+    console.error('[CREATE REPORT]', err);
+    res.status(500).json({ error: 'INTERNAL_ERROR' });
+  }
+});
+
+// ============================================================================
+// SECTION 7: LEADERBOARDS (WEEKLY / MONTHLY / ALL-TIME) & ADMIN PANEL
+// ============================================================================
+// Future split -> src/controllers/leaderboardController.js, src/controllers/adminController.js
+
+app.get('/api/leaderboard', async (req, res) => {
+  try {
+    const period = ['weekly', 'monthly', 'alltime'].includes(req.query.period)
+      ? req.query.period
+      : 'alltime';
+    const entries = await db.getLeaderboard(period, 50);
+    res.json({ period, entries });
+  } catch (err) {
+    console.error('[LEADERBOARD]', err);
+    res.status(500).json({ error: 'INTERNAL_ERROR' });
+  }
+});
+
+app.get('/api/admin/analytics', requireAuth, requireAdmin, async (_req, res) => {
+  try {
+    const stats = await db.getAnalyticsAdmin();
+    res.json({
+      ...stats,
+      activeLiveGames: liveGames.size,
+      onlineConnections: io.engine.clientsCount,
+    });
+  } catch (err) {
+    console.error('[ADMIN ANALYTICS]', err);
+    res.status(500).json({ error: 'INTERNAL_ERROR' });
+  }
+});
+
+app.get('/api/admin/users', requireAuth, requireAdmin, async (req, res) => {
+  try {
+    const users = await db.listUsersAdmin(String(req.query.q || ''), 100);
+    res.json({
+      users: users.map((u) => ({
+        id: u.id,
+        username: u.username,
+        email: u.email,
+        displayName: u.displayName,
+        role: u.role,
+        isBanned: u.isBanned,
+        banReason: u.banReason,
+        coins: u.coins,
+        rating: Math.round(u.rating),
+        gamesPlayed: u.gamesPlayed,
+        gamesWon: u.gamesWon,
+        lastSeenAt: u.lastSeenAt,
+        createdAt: u.createdAt,
+      })),
+    });
+  } catch (err) {
+    console.error('[ADMIN USERS]', err);
+    res.status(500).json({ error: 'INTERNAL_ERROR' });
+  }
+});
+
+app.patch('/api/admin/users/:id', requireAuth, requireAdmin, async (req, res) => {
+  try {
+    const schema = z.object({
+      role: z.enum(['user', 'admin']).optional(),
+      isBanned: z.boolean().optional(),
+      banReason: z.string().max(240).optional().nullable(),
+      coinsDelta: z.number().int().min(-100000).max(100000).optional(),
+      rating: z.number().min(400).max(3400).optional(),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: 'VALIDATION_ERROR' });
+
+    const target = await db.findUserById(req.params.id);
+    if (!target) return res.status(404).json({ error: 'USER_NOT_FOUND' });
+
+    const patch = {};
+    if (parsed.data.role !== undefined) patch.role = parsed.data.role;
+    if (parsed.data.isBanned !== undefined) patch.isBanned = parsed.data.isBanned;
+    if (parsed.data.banReason !== undefined) patch.banReason = parsed.data.banReason;
+    if (parsed.data.rating !== undefined) {
+      patch.rating = parsed.data.rating;
+      patch.ratingDeviation = 120;
+    }
+    let updated = await db.updateUser(target.id, patch);
+    if (parsed.data.coinsDelta) {
+      updated = await db.recordCoinTx(target.id, parsed.data.coinsDelta, 'admin_grant', {
+        adminId: req.user.id,
+      });
+    }
+    res.json({ user: await buildAuthUserPayload(updated) });
+  } catch (err) {
+    console.error('[ADMIN USER PATCH]', err);
+    res.status(500).json({ error: 'INTERNAL_ERROR' });
+  }
+});
+
+app.get('/api/admin/shop', requireAuth, requireAdmin, async (_req, res) => {
+  try {
+    const items = await db.listShopItems(true);
+    res.json({ items });
+  } catch (err) {
+    console.error('[ADMIN SHOP LIST]', err);
+    res.status(500).json({ error: 'INTERNAL_ERROR' });
+  }
+});
+
+app.post('/api/admin/shop/upload', requireAuth, requireAdmin, uploadMemory.single('frame'), async (req, res) => {
+  try {
+    let buffer = req.file?.buffer;
+    if (!buffer && typeof req.body?.imageData === 'string') {
+      const m = req.body.imageData.match(/^data:image\/[a-zA-Z0-9+.-]+;base64,(.+)$/);
+      if (m) buffer = Buffer.from(m[1], 'base64');
+    }
+    if (!buffer) return res.status(400).json({ error: 'MISSING_IMAGE' });
+    const info = inspectImageBuffer(buffer);
+    if (!info) return res.status(400).json({ error: 'UNSUPPORTED_IMAGE_FORMAT' });
+    // Strict spec requirement: shop avatar frames max 150x150
+    if (!info.width || !info.height || info.width > 150 || info.height > 150) {
+      return res.status(400).json({
+        error: 'FRAME_DIMENSIONS_EXCEEDED',
+        message: 'Avatar frames must be max 150x150 pixels.',
+        detected: { width: info.width, height: info.height },
+      });
+    }
+    const uploaded = await uploadImageToHost(buffer, info, req.user.id, `frame-${Date.now()}`);
+    res.status(201).json(uploaded);
+  } catch (err) {
+    console.error('[ADMIN FRAME UPLOAD]', err);
+    res.status(500).json({ error: 'UPLOAD_FAILED', message: err.message });
+  }
+});
+
+const shopItemSchema = z.object({
+  slug: z.string().trim().min(3).max(64).regex(/^[a-z0-9-]+$/).optional(),
+  type: z.enum(['frame', 'effect']),
+  nameUz: z.string().trim().min(2).max(80),
+  nameRu: z.string().trim().min(2).max(80),
+  nameEn: z.string().trim().min(2).max(80),
+  descriptionUz: z.string().max(300).optional(),
+  descriptionRu: z.string().max(300).optional(),
+  descriptionEn: z.string().max(300).optional(),
+  priceCoins: z.number().int().min(0).max(1000000),
+  imageUrl: z.string().max(500).nullable().optional(),
+  frameShape: z.enum(['rectangular', 'chamfered', 'ornate', 'pixel']).nullable().optional(),
+  cssClass: z.string().max(64).nullable().optional(),
+  cssConfig: z.record(z.any()).optional(),
+  isActive: z.boolean().optional(),
+  sortOrder: z.number().int().optional(),
+});
+
+app.post('/api/admin/shop/items', requireAuth, requireAdmin, async (req, res) => {
+  try {
+    const parsed = shopItemSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: 'VALIDATION_ERROR', details: parsed.error.flatten() });
+    const d = parsed.data;
+    const slug = d.slug || `${d.type}-${Date.now()}`;
+    const item = await db.createShopItem({
+      slug,
+      type: d.type,
+      nameUz: d.nameUz,
+      nameRu: d.nameRu,
+      nameEn: d.nameEn,
+      descriptionUz: d.descriptionUz || '',
+      descriptionRu: d.descriptionRu || '',
+      descriptionEn: d.descriptionEn || '',
+      priceCoins: d.priceCoins,
+      imageUrl: d.type === 'frame' ? d.imageUrl || '/frames/registan-gold.png' : null,
+      frameShape: d.type === 'frame' ? d.frameShape || 'rectangular' : null,
+      cssClass: d.cssClass || (d.type === 'effect' ? 'fx-custom' : 'frame-custom'),
+      cssConfig: d.cssConfig || {},
+      isActive: d.isActive ?? true,
+      sortOrder: d.sortOrder ?? 99,
+    });
+    res.status(201).json({ item });
+  } catch (err) {
+    console.error('[ADMIN SHOP CREATE]', err);
+    res.status(500).json({ error: 'INTERNAL_ERROR' });
+  }
+});
+
+app.patch('/api/admin/shop/items/:id', requireAuth, requireAdmin, async (req, res) => {
+  try {
+    const parsed = shopItemSchema.partial().safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: 'VALIDATION_ERROR' });
+    const updated = await db.updateShopItem(req.params.id, parsed.data);
+    if (!updated) return res.status(404).json({ error: 'ITEM_NOT_FOUND' });
+    res.json({ item: updated });
+  } catch (err) {
+    console.error('[ADMIN SHOP PATCH]', err);
+    res.status(500).json({ error: 'INTERNAL_ERROR' });
+  }
+});
+
+app.delete('/api/admin/shop/items/:id', requireAuth, requireAdmin, async (req, res) => {
+  try {
+    const ok = await db.deleteShopItem(req.params.id);
+    if (!ok) return res.status(404).json({ error: 'ITEM_NOT_FOUND' });
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('[ADMIN SHOP DELETE]', err);
+    res.status(500).json({ error: 'INTERNAL_ERROR' });
+  }
+});
+
+app.get('/api/admin/reports', requireAuth, requireAdmin, async (_req, res) => {
+  try {
+    const reports = await db.listReports(100);
+    res.json({ reports });
+  } catch (err) {
+    console.error('[ADMIN REPORTS]', err);
+    res.status(500).json({ error: 'INTERNAL_ERROR' });
+  }
+});
+
+app.patch('/api/admin/reports/:id', requireAuth, requireAdmin, async (req, res) => {
+  try {
+    const schema = z.object({
+      status: z.enum(['pending', 'reviewed', 'dismissed', 'actioned']),
+      adminNotes: z.string().max(600).optional(),
+      action: z.enum(['none', 'ban_user', 'reset_rating']).optional(),
+      reportedUserId: z.string().optional(),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: 'VALIDATION_ERROR' });
+    const updated = await db.updateReport(req.params.id, {
+      status: parsed.data.status,
+      adminNotes: parsed.data.adminNotes,
+      resolvedBy: req.user.id,
+      resolvedAt: new Date().toISOString(),
+    });
+    if (!updated) return res.status(404).json({ error: 'REPORT_NOT_FOUND' });
+
+    if (parsed.data.reportedUserId && parsed.data.action === 'ban_user') {
+      await db.updateUser(parsed.data.reportedUserId, {
+        isBanned: true,
+        banReason: parsed.data.adminNotes || 'Fair play violation',
+      });
+    } else if (parsed.data.reportedUserId && parsed.data.action === 'reset_rating') {
+      await db.updateUser(parsed.data.reportedUserId, {
+        rating: 1200,
+        ratingDeviation: 350,
+      });
+    }
+    res.json({ report: updated });
+  } catch (err) {
+    console.error('[ADMIN REPORT PATCH]', err);
+    res.status(500).json({ error: 'INTERNAL_ERROR' });
+  }
+});
+
+app.use((err, _req, res, next) => {
+  if (err instanceof multer.MulterError) {
+    return res.status(400).json({ error: err.code || 'UPLOAD_ERROR', message: err.message });
+  }
+  if (err?.message === 'CORS_NOT_ALLOWED') {
+    return res.status(403).json({ error: 'CORS_NOT_ALLOWED' });
+  }
+  next(err);
+});
+
+// ============================================================================
+// SECTION 8: AUTHORITATIVE REAL-TIME CHESS ENGINE & SOCKET.IO GATEWAY
+// ============================================================================
+// Future split -> src/realtime/matchmaker.js, src/realtime/gameGateway.js
+
+const server = http.createServer(app);
+const io = new SocketIOServer(server, {
+  cors: {
+    origin(origin, cb) {
+      if (isOriginAllowed(origin)) return cb(null, true);
+      return cb(new Error('CORS_NOT_ALLOWED'));
+    },
+    credentials: true,
+  },
+  pingInterval: 15_000,
+  pingTimeout: 25_000,
+});
+
+// Live games & open challenges & matchmaking queues
+const liveGames = new Map(); // gameId -> LiveGame
+const challengeRooms = new Map(); // code -> ChallengeRoom
+const matchmakingQueues = new Map(); // timeControl -> Array<QueueEntry>
+
+async function buildSocketPlayerInfo(userId, guestName) {
+  if (!userId) {
+    return {
+      userId: null,
+      username: guestName || `guest_${Math.floor(1000 + Math.random() * 8999)}`,
+      displayName: guestName || 'Guest Player',
+      avatarUrl: null,
+      rating: 1200,
+      ratingDeviation: 350,
+      volatility: 0.06,
+      equippedFrame: null,
+      equippedEffect: null,
+      isGuest: true,
+    };
+  }
+  const u = await db.findUserById(userId);
+  if (!u) return buildSocketPlayerInfo(null, guestName);
+  const items = await db.listShopItems(true);
+  const map = new Map(items.map((i) => [i.id, i]));
+  return {
+    userId: u.id,
+    username: u.username,
+    displayName: u.displayName,
+    avatarUrl: u.avatarUrl,
+    rating: Math.round(u.rating),
+    ratingDeviation: u.ratingDeviation,
+    volatility: u.volatility,
+    equippedFrame: u.equippedFrameId ? map.get(u.equippedFrameId) || null : null,
+    equippedEffect: u.equippedEffectId ? map.get(u.equippedEffectId) || null : null,
+    isGuest: false,
+  };
+}
+
+function serializeLiveGame(g) {
+  const now = Date.now();
+  let whiteMs = g.whiteMs;
+  let blackMs = g.blackMs;
+  if (g.status === 'active' && g.moves.length >= 2) {
+    const elapsed = Math.max(0, now - g.lastMoveAt);
+    if (g.turn === 'w') whiteMs = Math.max(0, whiteMs - elapsed);
+    else blackMs = Math.max(0, blackMs - elapsed);
+  }
+  return {
+    id: g.id,
+    mode: g.mode,
+    timeControl: g.timeControl,
+    rated: g.rated,
+    status: g.status,
+    result: g.result,
+    termination: g.termination,
+    fen: g.fen,
+    pgn: g.pgn,
+    turn: g.turn,
+    moves: g.moves.map((m) => ({
+      san: m.san,
+      from: m.from,
+      to: m.to,
+      promotion: m.promotion,
+      color: m.color,
+      thinkMs: m.thinkMs,
+      fenAfter: m.fenAfter,
+    })),
+    white: g.white,
+    black: g.black,
+    whiteMs,
+    blackMs,
+    drawOfferBy: g.drawOfferBy,
+    rematchOfferBy: g.rematchOfferBy,
+    spectatorCount: g.spectators.size,
+    whiteDisconnected: Boolean(g.whiteDisconnectedAt),
+    blackDisconnected: Boolean(g.blackDisconnectedAt),
+    chat: g.chat.slice(-60),
+    createdAt: g.createdAt,
+    endedAt: g.endedAt,
+  };
+}
+
+async function mirrorLiveGameToRedis(g) {
+  try {
+    await redisClient.set(`game:${g.id}`, JSON.stringify(serializeLiveGame(g)), 'EX', 7200);
+  } catch {
+    // non-fatal cache mirror
+  }
+}
+
+function listLiveGamesSummary() {
+  const list = [];
+  for (const g of liveGames.values()) {
+    if (g.status !== 'active') continue;
+    list.push({
+      id: g.id,
+      timeControl: g.timeControl,
+      rated: g.rated,
+      moveCount: g.moves.length,
+      spectatorCount: g.spectators.size,
+      fen: g.fen,
+      white: {
+        username: g.white.username,
+        displayName: g.white.displayName,
+        rating: g.white.rating,
+        avatarUrl: g.white.avatarUrl,
+        equippedFrame: g.white.equippedFrame,
+        equippedEffect: g.white.equippedEffect,
+      },
+      black: {
+        username: g.black.username,
+        displayName: g.black.displayName,
+        rating: g.black.rating,
+        avatarUrl: g.black.avatarUrl,
+        equippedFrame: g.black.equippedFrame,
+        equippedEffect: g.black.equippedEffect,
+      },
+    });
+  }
+  return list.slice(0, 30);
+}
+
+app.get('/api/games/live', (_req, res) => {
+  res.json({ games: listLiveGamesSummary() });
+});
+
+app.get('/api/games/live/:id', (req, res) => {
+  const g = liveGames.get(req.params.id);
+  if (!g) return res.status(404).json({ error: 'LIVE_GAME_NOT_FOUND' });
+  res.json({ game: serializeLiveGame(g) });
+});
+
+async function createAndStartLiveGame({ whitePlayer, blackPlayer, mode, timeControl, rated }) {
+  const tc = TIME_CONTROLS[timeControl] || TIME_CONTROLS['5+0'];
+  const chess = new Chess();
+  const id = crypto.randomUUID();
+  const game = {
+    id,
+    mode,
+    timeControl: TIME_CONTROLS[timeControl] ? timeControl : '5+0',
+    rated: Boolean(rated && !whitePlayer.isGuest && !blackPlayer.isGuest),
+    status: 'active',
+    result: '*',
+    termination: 'normal',
+    chess,
+    fen: chess.fen(),
+    pgn: '',
+    turn: 'w',
+    moves: [],
+    white: whitePlayer,
+    black: blackPlayer,
+    whiteSocketId: null,
+    blackSocketId: null,
+    whiteDisconnectedAt: null,
+    blackDisconnectedAt: null,
+    whiteMs: tc.baseMs,
+    blackMs: tc.baseMs,
+    incMs: tc.incMs,
+    lastMoveAt: Date.now(),
+    drawOfferBy: null,
+    rematchOfferBy: null,
+    spectators: new Set(),
+    chat: [],
+    createdAt: new Date().toISOString(),
+    endedAt: null,
+  };
+  liveGames.set(id, game);
+  await mirrorLiveGameToRedis(game);
+  io.emit('lobby:live_games', listLiveGamesSummary());
+  return game;
+}
+
+async function finalizeLiveGame(g, result, termination) {
+  if (g.status !== 'active') return;
+  g.status = g.moves.length < 2 && termination === 'abandoned' ? 'aborted' : 'completed';
+  g.result = g.status === 'aborted' ? '*' : result;
+  g.termination = termination;
+  g.endedAt = new Date().toISOString();
+
+  // Compute Glicko-2 updates + coin rewards on completed rated games
+  let whiteRatingBefore = g.white.rating;
+  let blackRatingBefore = g.black.rating;
+  let whiteRatingAfter = whiteRatingBefore;
+  let blackRatingAfter = blackRatingBefore;
+  let coinRewards = { white: 0, black: 0 };
+
+  if (g.status === 'completed' && !g.white.isGuest && !g.black.isGuest) {
+    const wUser = await db.findUserById(g.white.userId);
+    const bUser = await db.findUserById(g.black.userId);
+    if (wUser && bUser) {
+      whiteRatingBefore = wUser.rating;
+      blackRatingBefore = bUser.rating;
+
+      const wScore = result === '1-0' ? 1 : result === '0-1' ? 0 : 0.5;
+      const bScore = 1 - wScore;
+
+      if (g.rated) {
+        const wNext = computeGlicko2Single(wUser, bUser, wScore);
+        const bNext = computeGlicko2Single(bUser, wUser, bScore);
+        whiteRatingAfter = wNext.rating;
+        blackRatingAfter = bNext.rating;
+
+        await db.updateUser(wUser.id, {
+          rating: wNext.rating,
+          ratingDeviation: wNext.ratingDeviation,
+          volatility: wNext.volatility,
+          gamesPlayed: wUser.gamesPlayed + 1,
+          gamesWon: wUser.gamesWon + (wScore === 1 ? 1 : 0),
+          gamesDrawn: wUser.gamesDrawn + (wScore === 0.5 ? 1 : 0),
+          gamesLost: wUser.gamesLost + (wScore === 0 ? 1 : 0),
+        });
+        await db.updateUser(bUser.id, {
+          rating: bNext.rating,
+          ratingDeviation: bNext.ratingDeviation,
+          volatility: bNext.volatility,
+          gamesPlayed: bUser.gamesPlayed + 1,
+          gamesWon: bUser.gamesWon + (bScore === 1 ? 1 : 0),
+          gamesDrawn: bUser.gamesDrawn + (bScore === 0.5 ? 1 : 0),
+          gamesLost: bUser.gamesLost + (bScore === 0 ? 1 : 0),
+        });
+      }
+
+      // Coin economy (only if at least 6 half-moves played so instant quits don't farm)
+      if (g.moves.length >= 6) {
+        const wCoins = wScore === 1 ? 15 : wScore === 0.5 ? 6 : 3;
+        const bCoins = bScore === 1 ? 15 : bScore === 0.5 ? 6 : 3;
+        coinRewards = { white: wCoins, black: bCoins };
+        await db.recordCoinTx(
+          wUser.id,
+          wCoins,
+          wScore === 1 ? 'match_win' : wScore === 0.5 ? 'match_draw' : 'match_participation',
+          { gameId: g.id }
+        );
+        await db.recordCoinTx(
+          bUser.id,
+          bCoins,
+          bScore === 1 ? 'match_win' : bScore === 0.5 ? 'match_draw' : 'match_participation',
+          { gameId: g.id }
+        );
+      }
+    }
+  }
+
+  // Anti-cheat analysis on completed games
+  const wCheat = analyzeSideAntiCheat(g.moves, 'w');
+  const bCheat = analyzeSideAntiCheat(g.moves, 'b');
+  const maxCheatScore = Math.max(wCheat.score, bCheat.score);
+  const cheatFlagged = wCheat.flagged || bCheat.flagged;
+
+  await db.saveCompletedGame({
+    id: g.id,
+    whiteId: g.white.userId,
+    blackId: g.black.userId,
+    whiteName: g.white.displayName,
+    blackName: g.black.displayName,
+    mode: g.mode,
+    timeControl: g.timeControl,
+    rated: g.rated,
+    status: g.status,
+    result: g.result,
+    termination: g.termination,
+    fen: g.fen,
+    pgn: g.pgn,
+    moves: g.moves.map(({ san, from, to, color, thinkMs }) => ({ san, from, to, color, thinkMs })),
+    whiteRatingBefore: Math.round(whiteRatingBefore),
+    blackRatingBefore: Math.round(blackRatingBefore),
+    whiteRatingAfter: Math.round(whiteRatingAfter),
+    blackRatingAfter: Math.round(blackRatingAfter),
+    cheatScore: maxCheatScore,
+    cheatFlagged,
+    createdAt: g.createdAt,
+    endedAt: g.endedAt,
+  });
+
+  if (cheatFlagged) {
+    const suspectId = wCheat.flagged ? g.white.userId : g.black.userId;
+    const suspectDetails = wCheat.flagged ? wCheat.details : bCheat.details;
+    if (suspectId) {
+      await db.createReport({
+        reporterId: null,
+        reportedUserId: suspectId,
+        gameId: g.id,
+        category: 'cheating',
+        details: `Auto-flagged engine/bot telemetry (score=${maxCheatScore}): ${suspectDetails}`,
+      });
+    }
+  }
+
+  const snapshot = serializeLiveGame(g);
+  io.to(`game:${g.id}`).emit('game:over', {
+    game: snapshot,
+    ratingDelta: {
+      white: Math.round(whiteRatingAfter - whiteRatingBefore),
+      black: Math.round(blackRatingAfter - blackRatingBefore),
+    },
+    coinRewards,
+  });
+  io.emit('lobby:live_games', listLiveGamesSummary());
+  await mirrorLiveGameToRedis(g);
+
+  // Retain completed snapshot in memory briefly for post-game rematch offers, then clean up
+  setTimeout(() => {
+    const cur = liveGames.get(g.id);
+    if (cur && cur.status !== 'active') liveGames.delete(g.id);
+  }, 10 * 60 * 1000);
+}
+
+// Socket authentication middleware (allows authenticated users + seamless guest spectators/friend-play)
+io.use(async (socket, next) => {
+  try {
+    const token = socket.handshake.auth?.token;
+    const guestId = String(socket.handshake.auth?.guestId || crypto.randomUUID()).slice(0, 48);
+    const guestName = String(socket.handshake.auth?.guestName || 'Guest').slice(0, 24);
+    socket.data.guestId = guestId;
+    socket.data.guestName = guestName;
+
+    if (token) {
+      const decoded = jwt.verify(token, JWT_ACCESS_SECRET);
+      if (decoded.typ === 'access') {
+        const user = await db.findUserById(decoded.sub);
+        if (user && !user.isBanned) {
+          socket.data.userId = user.id;
+          socket.data.username = user.username;
+          return next();
+        }
+      }
+    }
+    socket.data.userId = null;
+    socket.data.username = null;
+    return next();
+  } catch {
+    socket.data.userId = null;
+    socket.data.username = null;
+    return next();
+  }
+});
+
+function getSocketIdentityKey(socket) {
+  return socket.data.userId ? `u:${socket.data.userId}` : `g:${socket.data.guestId}`;
+}
+
+function removeSocketFromQueues(socketId) {
+  for (const [tc, queue] of matchmakingQueues.entries()) {
+    const filtered = queue.filter((e) => e.socketId !== socketId);
+    matchmakingQueues.set(tc, filtered);
+  }
+}
+
+io.on('connection', async (socket) => {
+  const idKey = getSocketIdentityKey(socket);
+  await redisClient.sadd('presence:online', idKey);
+
+  socket.emit('lobby:live_games', listLiveGamesSummary());
+
+  // Re-authenticate socket seamlessly after token refresh
+  socket.on('auth:refresh_socket', async ({ token }) => {
+    try {
+      if (!token) return;
+      const decoded = jwt.verify(token, JWT_ACCESS_SECRET);
+      const user = await db.findUserById(decoded.sub);
+      if (user && !user.isBanned) {
+        socket.data.userId = user.id;
+        socket.data.username = user.username;
+        socket.emit('auth:socket_ok', { userId: user.id });
+      }
+    } catch {
+      // ignore invalid
+    }
+  });
+
+  // Matchmaking Queue
+  socket.on('matchmaking:join', async ({ timeControl = '5+0', rated = true } = {}) => {
+    if (!(await allowSocketEvent(`mm:${socket.id}`, 8, 20))) {
+      return socket.emit('error:toast', { code: 'RATE_LIMITED' });
+    }
+    if (!TIME_CONTROLS[timeControl]) timeControl = '5+0';
+    if (rated && !socket.data.userId) {
+      return socket.emit('error:toast', { code: 'LOGIN_REQUIRED_FOR_RATED' });
+    }
+    removeSocketFromQueues(socket.id);
+
+    const player = await buildSocketPlayerInfo(socket.data.userId, socket.data.guestName);
+    const queue = matchmakingQueues.get(timeControl) || [];
+    queue.push({
+      socketId: socket.id,
+      identityKey: idKey,
+      player,
+      rated: Boolean(rated && socket.data.userId),
+      joinedAt: Date.now(),
+    });
+    matchmakingQueues.set(timeControl, queue);
+    await redisClient.zadd(`matchmaking:queue:${timeControl}`, player.rating, socket.id);
+    socket.emit('matchmaking:waiting', { timeControl, queueSize: queue.length });
+  });
+
+  socket.on('matchmaking:leave', async () => {
+    removeSocketFromQueues(socket.id);
+    for (const tc of Object.keys(TIME_CONTROLS)) {
+      await redisClient.zrem(`matchmaking:queue:${tc}`, socket.id);
+    }
+    socket.emit('matchmaking:left');
+  });
+
+  // Custom Friend Challenge Room
+  socket.on('challenge:create', async ({ timeControl = '5+0', color = 'random', rated = false } = {}) => {
+    if (!(await allowSocketEvent(`ch:${socket.id}`, 10, 60))) {
+      return socket.emit('error:toast', { code: 'RATE_LIMITED' });
+    }
+    const code = crypto.randomBytes(3).toString('hex').toUpperCase();
+    const creator = await buildSocketPlayerInfo(socket.data.userId, socket.data.guestName);
+    challengeRooms.set(code, {
+      code,
+      creatorSocketId: socket.id,
+      creatorIdentityKey: idKey,
+      creator,
+      timeControl: TIME_CONTROLS[timeControl] ? timeControl : '5+0',
+      color: ['white', 'black', 'random'].includes(color) ? color : 'random',
+      rated: Boolean(rated && socket.data.userId),
+      createdAt: Date.now(),
+    });
+    socket.join(`challenge:${code}`);
+    socket.emit('challenge:created', { code, timeControl, color });
+  });
+
+  socket.on('challenge:accept', async ({ code } = {}) => {
+    const cleanCode = String(code || '').trim().toUpperCase();
+    const room = challengeRooms.get(cleanCode);
+    if (!room) return socket.emit('error:toast', { code: 'CHALLENGE_NOT_FOUND' });
+    if (room.creatorIdentityKey === idKey) {
+      return socket.emit('error:toast', { code: 'CANNOT_PLAY_SELF' });
+    }
+    const creatorSock = io.sockets.sockets.get(room.creatorSocketId);
+    if (!creatorSock) {
+      challengeRooms.delete(cleanCode);
+      return socket.emit('error:toast', { code: 'CHALLENGE_CREATOR_OFFLINE' });
+    }
+    challengeRooms.delete(cleanCode);
+
+    const acceptor = await buildSocketPlayerInfo(socket.data.userId, socket.data.guestName);
+    let creatorIsWhite = room.color === 'white' ? true : room.color === 'black' ? false : Math.random() < 0.5;
+    const whitePlayer = creatorIsWhite ? room.creator : acceptor;
+    const blackPlayer = creatorIsWhite ? acceptor : room.creator;
+
+    const game = await createAndStartLiveGame({
+      whitePlayer,
+      blackPlayer,
+      mode: 'challenge',
+      timeControl: room.timeControl,
+      rated: room.rated && !whitePlayer.isGuest && !blackPlayer.isGuest,
+    });
+
+    game.whiteSocketId = creatorIsWhite ? creatorSock.id : socket.id;
+    game.blackSocketId = creatorIsWhite ? socket.id : creatorSock.id;
+
+    creatorSock.join(`game:${game.id}`);
+    socket.join(`game:${game.id}`);
+    const payload = serializeLiveGame(game);
+    creatorSock.emit('match:found', { gameId: game.id, game: payload });
+    socket.emit('match:found', { gameId: game.id, game: payload });
+  });
+
+  // Join / Reconnect / Spectate a Live Game
+  socket.on('game:join', async ({ gameId } = {}) => {
+    const g = liveGames.get(gameId);
+    if (!g) {
+      const archived = await db.getGameById(gameId);
+      if (archived) {
+        return socket.emit('game:state', { game: { ...archived, archived: true } });
+      }
+      return socket.emit('error:toast', { code: 'GAME_NOT_FOUND' });
+    }
+    socket.join(`game:${g.id}`);
+
+    const uid = socket.data.userId;
+    if (uid && g.white.userId === uid) {
+      g.whiteSocketId = socket.id;
+      g.whiteDisconnectedAt = null;
+      io.to(`game:${g.id}`).emit('game:opponent_status', { side: 'w', connected: true });
+    } else if (uid && g.black.userId === uid) {
+      g.blackSocketId = socket.id;
+      g.blackDisconnectedAt = null;
+      io.to(`game:${g.id}`).emit('game:opponent_status', { side: 'b', connected: true });
+    } else if (socket.id !== g.whiteSocketId && socket.id !== g.blackSocketId) {
+      g.spectators.add(socket.id);
+    }
+
+    socket.emit('game:state', { game: serializeLiveGame(g) });
+    io.to(`game:${g.id}`).emit('game:spectators', { count: g.spectators.size });
+  });
+
+  // Authoritative Server-Side Move Execution
+  socket.on('game:move', async ({ gameId, from, to, promotion } = {}) => {
+    if (!(await allowSocketEvent(`mv:${socket.id}`, 12, 5))) {
+      return socket.emit('error:toast', { code: 'RATE_LIMITED' });
+    }
+    const g = liveGames.get(gameId);
+    if (!g || g.status !== 'active') return;
+
+    const playerSide =
+      socket.id === g.whiteSocketId || (socket.data.userId && g.white.userId === socket.data.userId)
+        ? 'w'
+        : socket.id === g.blackSocketId || (socket.data.userId && g.black.userId === socket.data.userId)
+        ? 'b'
+        : null;
+
+    if (!playerSide || playerSide !== g.turn) {
+      return socket.emit('game:invalid_move', { fen: g.fen, reason: 'NOT_YOUR_TURN' });
+    }
+
+    const now = Date.now();
+    const thinkMs = g.moves.length >= 2 ? Math.max(0, now - g.lastMoveAt) : 0;
+
+    // Clock deduction & increment
+    if (g.moves.length >= 2) {
+      if (playerSide === 'w') {
+        g.whiteMs = Math.max(0, g.whiteMs - thinkMs);
+        if (g.whiteMs === 0) return finalizeLiveGame(g, '0-1', 'timeout');
+      } else {
+        g.blackMs = Math.max(0, g.blackMs - thinkMs);
+        if (g.blackMs === 0) return finalizeLiveGame(g, '1-0', 'timeout');
+      }
+    }
+
+    const preFen = g.fen;
+    let moveObj;
+    try {
+      moveObj = g.chess.move({ from, to, promotion: promotion || 'q' });
+    } catch {
+      return socket.emit('game:invalid_move', { fen: g.fen, reason: 'ILLEGAL_MOVE' });
+    }
+    if (!moveObj) {
+      return socket.emit('game:invalid_move', { fen: g.fen, reason: 'ILLEGAL_MOVE' });
+    }
+
+    if (g.moves.length >= 2) {
+      if (playerSide === 'w') g.whiteMs += g.incMs;
+      else g.blackMs += g.incMs;
+    }
+
+    const uci = `${moveObj.from}${moveObj.to}${moveObj.promotion || ''}`;
+    const telemetry = g.moves.length >= 6 ? evaluateMoveTelemetry(preFen, uci) : { legalCount: 20, matchedTopHeuristic: false };
+
+    g.fen = g.chess.fen();
+    g.pgn = g.chess.pgn();
+    g.turn = g.chess.turn();
+    g.lastMoveAt = now;
+    g.drawOfferBy = null;
+    g.moves.push({
+      ply: g.moves.length + 1,
+      san: moveObj.san,
+      from: moveObj.from,
+      to: moveObj.to,
+      promotion: moveObj.promotion || null,
+      color: moveObj.color,
+      thinkMs,
+      legalCount: telemetry.legalCount,
+      matchedTopHeuristic: telemetry.matchedTopHeuristic,
+      fenAfter: g.fen,
+    });
+
+    io.to(`game:${g.id}`).emit('game:state', { game: serializeLiveGame(g) });
+
+    // Check termination conditions strictly on server
+    if (g.chess.isCheckmate()) {
+      const winnerResult = playerSide === 'w' ? '1-0' : '0-1';
+      await finalizeLiveGame(g, winnerResult, 'checkmate');
+    } else if (g.chess.isStalemate()) {
+      await finalizeLiveGame(g, '1/2-1/2', 'stalemate');
+    } else if (g.chess.isThreefoldRepetition()) {
+      await finalizeLiveGame(g, '1/2-1/2', 'repetition');
+    } else if (g.chess.isInsufficientMaterial()) {
+      await finalizeLiveGame(g, '1/2-1/2', 'insufficient');
+    } else if (g.chess.isDrawByFiftyMoves() || g.chess.isDraw()) {
+      await finalizeLiveGame(g, '1/2-1/2', 'fifty_moves');
+    } else {
+      await mirrorLiveGameToRedis(g);
+    }
+  });
+
+  socket.on('game:resign', async ({ gameId } = {}) => {
+    const g = liveGames.get(gameId);
+    if (!g || g.status !== 'active') return;
+    const side =
+      socket.id === g.whiteSocketId || (socket.data.userId && g.white.userId === socket.data.userId)
+        ? 'w'
+        : socket.id === g.blackSocketId || (socket.data.userId && g.black.userId === socket.data.userId)
+        ? 'b'
+        : null;
+    if (!side) return;
+    await finalizeLiveGame(g, side === 'w' ? '0-1' : '1-0', 'resignation');
+  });
+
+  socket.on('game:draw_offer', async ({ gameId } = {}) => {
+    const g = liveGames.get(gameId);
+    if (!g || g.status !== 'active') return;
+    const side = socket.id === g.whiteSocketId ? 'w' : socket.id === g.blackSocketId ? 'b' : null;
+    if (!side) return;
+    g.drawOfferBy = side;
+    io.to(`game:${g.id}`).emit('game:state', { game: serializeLiveGame(g) });
+  });
+
+  socket.on('game:draw_respond', async ({ gameId, accept } = {}) => {
+    const g = liveGames.get(gameId);
+    if (!g || g.status !== 'active' || !g.drawOfferBy) return;
+    const side = socket.id === g.whiteSocketId ? 'w' : socket.id === g.blackSocketId ? 'b' : null;
+    if (!side || side === g.drawOfferBy) return;
+    if (accept) {
+      await finalizeLiveGame(g, '1/2-1/2', 'agreement');
+    } else {
+      g.drawOfferBy = null;
+      io.to(`game:${g.id}`).emit('game:state', { game: serializeLiveGame(g) });
+    }
+  });
+
+  socket.on('game:rematch', async ({ gameId } = {}) => {
+    const g = liveGames.get(gameId);
+    if (!g || g.status === 'active') return;
+    const side =
+      socket.id === g.whiteSocketId || (socket.data.userId && g.white.userId === socket.data.userId)
+        ? 'w'
+        : socket.id === g.blackSocketId || (socket.data.userId && g.black.userId === socket.data.userId)
+        ? 'b'
+        : null;
+    if (!side) return;
+    if (g.rematchOfferBy && g.rematchOfferBy !== side) {
+      // Swap colors on rematch
+      const nextGame = await createAndStartLiveGame({
+        whitePlayer: g.black,
+        blackPlayer: g.white,
+        mode: g.mode,
+        timeControl: g.timeControl,
+        rated: g.rated,
+      });
+      nextGame.whiteSocketId = g.blackSocketId;
+      nextGame.blackSocketId = g.whiteSocketId;
+      const wSock = io.sockets.sockets.get(nextGame.whiteSocketId);
+      const bSock = io.sockets.sockets.get(nextGame.blackSocketId);
+      wSock?.join(`game:${nextGame.id}`);
+      bSock?.join(`game:${nextGame.id}`);
+      const payload = serializeLiveGame(nextGame);
+      io.to(`game:${g.id}`).emit('game:rematch_started', { gameId: nextGame.id, game: payload });
+    } else {
+      g.rematchOfferBy = side;
+      io.to(`game:${g.id}`).emit('game:state', { game: serializeLiveGame(g) });
+    }
+  });
+
+  // In-Game Chat (only players & spectators, sanitized, rate-limited)
+  socket.on('game:chat', async ({ gameId, text } = {}) => {
+    if (!(await allowSocketEvent(`chat:${socket.id}`, 8, 10))) {
+      return socket.emit('error:toast', { code: 'CHAT_RATE_LIMITED' });
+    }
+    const g = liveGames.get(gameId);
+    if (!g) return;
+    const clean = String(text || '').trim().replace(/[<>]/g, '').slice(0, 240);
+    if (!clean) return;
+    const senderSide =
+      socket.id === g.whiteSocketId ? 'w' : socket.id === g.blackSocketId ? 'b' : 'spectator';
+    const senderName =
+      senderSide === 'w'
+        ? g.white.displayName
+        : senderSide === 'b'
+        ? g.black.displayName
+        : socket.data.username || socket.data.guestName || 'Spectator';
+    const msg = {
+      id: crypto.randomUUID(),
+      senderSide,
+      senderName,
+      text: clean,
+      ts: Date.now(),
+    };
+    g.chat.push(msg);
+    if (g.chat.length > 100) g.chat.shift();
+    io.to(`game:${g.id}`).emit('game:chat_message', msg);
+  });
+
+  socket.on('disconnect', async () => {
+    removeSocketFromQueues(socket.id);
+    await redisClient.srem('presence:online', idKey);
+
+    for (const g of liveGames.values()) {
+      g.spectators.delete(socket.id);
+      if (g.status !== 'active') continue;
+      if (g.whiteSocketId === socket.id) {
+        g.whiteDisconnectedAt = Date.now();
+        io.to(`game:${g.id}`).emit('game:opponent_status', { side: 'w', connected: false, graceSec: 45 });
+      } else if (g.blackSocketId === socket.id) {
+        g.blackDisconnectedAt = Date.now();
+        io.to(`game:${g.id}`).emit('game:opponent_status', { side: 'b', connected: false, graceSec: 45 });
+      }
+    }
+  });
+});
+
+// Matchmaking Pairing Loop (runs every 800ms)
+const matchmakingTimer = setInterval(async () => {
+  const now = Date.now();
+  for (const [tc, queue] of matchmakingQueues.entries()) {
+    if (queue.length < 2) continue;
+    const matchedIndices = new Set();
+    for (let i = 0; i < queue.length; i++) {
+      if (matchedIndices.has(i)) continue;
+      const a = queue[i];
+      const waitSecA = (now - a.joinedAt) / 1000;
+      const maxDiffA = 150 + waitSecA * 20;
+
+      for (let j = i + 1; j < queue.length; j++) {
+        if (matchedIndices.has(j)) continue;
+        const b = queue[j];
+        if (a.identityKey === b.identityKey) continue;
+        if (a.rated !== b.rated) continue;
+
+        const waitSecB = (now - b.joinedAt) / 1000;
+        const allowedDiff = Math.max(maxDiffA, 150 + waitSecB * 20);
+        if (Math.abs(a.player.rating - b.player.rating) <= allowedDiff) {
+          matchedIndices.add(i);
+          matchedIndices.add(j);
+
+          const sockA = io.sockets.sockets.get(a.socketId);
+          const sockB = io.sockets.sockets.get(b.socketId);
+          if (!sockA || !sockB) continue;
+
+          const aIsWhite = Math.random() < 0.5;
+          const game = await createAndStartLiveGame({
+            whitePlayer: aIsWhite ? a.player : b.player,
+            blackPlayer: aIsWhite ? b.player : a.player,
+            mode: 'online',
+            timeControl: tc,
+            rated: a.rated && b.rated,
+          });
+          game.whiteSocketId = aIsWhite ? sockA.id : sockB.id;
+          game.blackSocketId = aIsWhite ? sockB.id : sockA.id;
+          sockA.join(`game:${game.id}`);
+          sockB.join(`game:${game.id}`);
+          const payload = serializeLiveGame(game);
+          sockA.emit('match:found', { gameId: game.id, game: payload });
+          sockB.emit('match:found', { gameId: game.id, game: payload });
+          break;
+        }
+      }
+    }
+    if (matchedIndices.size > 0) {
+      matchmakingQueues.set(
+        tc,
+        queue.filter((_, idx) => !matchedIndices.has(idx))
+      );
+    }
+  }
+}, 800);
+
+// Clock Timeout & Mobile Disconnect Abandonment Sweeper (every 500ms)
+const clockSweeperTimer = setInterval(async () => {
+  const now = Date.now();
+  for (const g of liveGames.values()) {
+    if (g.status !== 'active') continue;
+
+    // 45-second mobile reconnect grace window
+    if (g.whiteDisconnectedAt && now - g.whiteDisconnectedAt > 45_000) {
+      await finalizeLiveGame(g, '0-1', 'abandoned');
+      continue;
+    }
+    if (g.blackDisconnectedAt && now - g.blackDisconnectedAt > 45_000) {
+      await finalizeLiveGame(g, '1-0', 'abandoned');
+      continue;
+    }
+
+    // Active turn clock timeout check (after both players made move 1)
+    if (g.moves.length >= 2) {
+      const elapsed = now - g.lastMoveAt;
+      if (g.turn === 'w' && g.whiteMs - elapsed <= 0) {
+        g.whiteMs = 0;
+        await finalizeLiveGame(g, '0-1', 'timeout');
+      } else if (g.turn === 'b' && g.blackMs - elapsed <= 0) {
+        g.blackMs = 0;
+        await finalizeLiveGame(g, '1-0', 'timeout');
+      }
+    }
+  }
+}, 500);
+
+// ============================================================================
+// SECTION 9: BOOTSTRAP & GRACEFUL SHUTDOWN
+// ============================================================================
+
+async function start() {
+  await initDatabase();
+  await initRedis();
+  server.listen(PORT, '0.0.0.0', () => {
+    console.log(`[FARZIN SERVER] Listening on http://0.0.0.0:${PORT} (db=${dbMode}, redis=${redisMode})`);
+  });
+}
+
+function shutdown(sig) {
+  console.log(`[FARZIN SERVER] Received ${sig}, shutting down cleanly...`);
+  clearInterval(matchmakingTimer);
+  clearInterval(clockSweeperTimer);
+  io.close();
+  server.close(() => {
+    process.exit(0);
+  });
+  setTimeout(() => process.exit(1), 5000).unref();
+}
+
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));
+
+start().catch((err) => {
+  console.error('[FATAL STARTUP]', err);
+  process.exit(1);
+});

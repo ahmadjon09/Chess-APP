@@ -1,0 +1,109 @@
+import React, { useEffect } from 'react';
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { ToastProvider } from './context/ToastContext';
+import { SettingsProvider, useSettings } from './context/SettingsContext';
+import { AuthProvider } from './context/AuthContext';
+import { SocketProvider, useSocket } from './context/SocketContext';
+import { AppShell } from './components/layout/AppShell';
+import { HomePage } from './pages/HomePage';
+import { GameScreen } from './pages/GameScreen';
+import { WatchPage } from './pages/WatchPage';
+import { LeaderboardPage } from './pages/LeaderboardPage';
+import { PlayersPage } from './pages/PlayersPage';
+import { ShopPage } from './pages/ShopPage';
+import { ProfilePage } from './pages/ProfilePage';
+import { AdminPage } from './pages/AdminPage';
+import { AboutPage } from './pages/AboutPage';
+import { OnlineMatchmakingModal } from './components/modals/OnlineMatchmakingModal';
+import { BotSetupModal } from './components/modals/BotSetupModal';
+import { LocalP2PModal } from './components/modals/LocalP2PModal';
+import { SettingsModal } from './components/modals/SettingsModal';
+import { AuthModal } from './components/modals/AuthModal';
+import { AvatarCropModal } from './components/modals/AvatarCropModal';
+import { ShopItemModal } from './components/modals/ShopItemModal';
+
+const SeoLangSync: React.FC<{ forceLang: 'uz' | 'ru' }> = ({ forceLang }) => {
+  const { updateSettings } = useSettings();
+  useEffect(() => {
+    updateSettings({ lang: forceLang });
+  }, [forceLang, updateSettings]);
+  return <HomePage />;
+};
+
+const AppRoutes: React.FC = () => {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const { matchedGame, clearMatchedGame } = useSocket();
+
+  useEffect(() => {
+    if (matchedGame) {
+      const targetId = matchedGame.id;
+      clearMatchedGame();
+      navigate(`/game/${targetId}`, { replace: true });
+    }
+  }, [matchedGame, clearMatchedGame, navigate]);
+
+  const isModalRoute =
+    location.pathname.startsWith('/play/') ||
+    location.pathname === '/settings' ||
+    location.pathname.startsWith('/auth/') ||
+    location.pathname === '/profile/avatar' ||
+    (location.pathname.startsWith('/shop/') && location.pathname !== '/shop');
+
+  return (
+    <AppShell>
+      <Routes>
+        <Route path="/" element={<HomePage />} />
+        <Route path="/uz" element={<SeoLangSync forceLang="uz" />} />
+        <Route path="/ru" element={<SeoLangSync forceLang="ru" />} />
+        <Route path="/play/*" element={<HomePage />} />
+        <Route path="/settings" element={<HomePage />} />
+        <Route path="/auth/*" element={<ProfilePage />} />
+        <Route path="/game/:roomId" element={<GameScreen />} />
+        <Route path="/watch" element={<WatchPage />} />
+        <Route path="/leaderboard" element={<LeaderboardPage />} />
+        <Route path="/players" element={<PlayersPage />} />
+        <Route path="/players/:username" element={<PlayersPage />} />
+        <Route path="/shop" element={<ShopPage />} />
+        <Route path="/shop/:itemId" element={<ShopPage />} />
+        <Route path="/profile" element={<ProfilePage />} />
+        <Route path="/profile/avatar" element={<ProfilePage />} />
+        <Route path="/admin" element={<AdminPage />} />
+        <Route path="/about" element={<AboutPage />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+
+      {isModalRoute && (
+        <Routes>
+          <Route path="/play/new" element={<OnlineMatchmakingModal initialTab="queue" />} />
+          <Route path="/play/friend" element={<OnlineMatchmakingModal initialTab="friend" />} />
+          <Route path="/play/bot" element={<BotSetupModal />} />
+          <Route path="/play/local" element={<LocalP2PModal />} />
+          <Route path="/settings" element={<SettingsModal />} />
+          <Route path="/auth/login" element={<AuthModal initialMode="login" />} />
+          <Route path="/auth/register" element={<AuthModal initialMode="register" />} />
+          <Route path="/profile/avatar" element={<AvatarCropModal />} />
+          <Route path="/shop/:itemId" element={<ShopItemModal />} />
+        </Routes>
+      )}
+    </AppShell>
+  );
+};
+
+export const App: React.FC = () => {
+  return (
+    <BrowserRouter>
+      <ToastProvider>
+        <SettingsProvider>
+          <AuthProvider>
+            <SocketProvider>
+              <AppRoutes />
+            </SocketProvider>
+          </AuthProvider>
+        </SettingsProvider>
+      </ToastProvider>
+    </BrowserRouter>
+  );
+};
+
+export default App;
