@@ -258,7 +258,7 @@ export const AdminPage: React.FC = () => {
     setUploadingFrame(true);
     setBusyId(itemId ? `shop:${itemId}` : 'new-frame');
     try {
-      // Send the original file bytes unchanged; the server enforces GIF/150x150 for shop avatars.
+      // Send original bytes unchanged; shop avatars must be animated GIFs.
       const form = new FormData();
       form.append(isAvatarUpload ? 'avatar' : 'frame', file, file.name || (isAvatarUpload ? 'avatar.gif' : 'frame'));
       const uploadPath = isAvatarUpload ? '/api/admin/shop/upload-avatar' : '/api/admin/shop/upload';

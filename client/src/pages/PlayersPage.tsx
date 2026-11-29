@@ -18,6 +18,7 @@ import {
   RatingTrajectoryChart,
 } from '../components/charts/PortfolioCharts';
 import { UserIdentity } from '../components/common/UserIdentity';
+import { RatingBadge } from '../components/common/RatingBadge';
 
 export const PlayersPage: React.FC = () => {
   const { username } = useParams<{ username?: string }>();
@@ -186,7 +187,7 @@ export const PlayersPage: React.FC = () => {
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
             <div className="rounded-lg apk-elevated p-3">
               <div className="text-[11px] font-bold txt-muted">{t.status.rating}</div>
-              <div className="font-mono text-xl font-black text-[#81B64C] mt-0.5">{p.rating}</div>
+              <div className="mt-1"><RatingBadge rating={p.rating} large /></div>
             </div>
             <div className="rounded-lg apk-elevated p-3">
               <div className="text-[11px] font-bold txt-muted">{t.players.onlineStats}</div>

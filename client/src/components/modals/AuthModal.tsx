@@ -1,10 +1,13 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import QRCode from 'qrcode';
 import { useNavigate } from 'react-router-dom';
 import { GoogleLogin, GoogleOAuthProvider } from '@react-oauth/google';
 import { RiLockPasswordLine, RiMailLine, RiUserLine } from 'react-icons/ri';
 import { useAuth } from '../../context/AuthContext';
 import { useSettings } from '../../context/SettingsContext';
 import { useToast } from '../../context/ToastContext';
+import { apiFetch } from '../../utils/api';
+import type { UserProfile } from '../../types';
 import { RouteModal } from '../layout/RouteModal';
 
 const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID || '';
@@ -20,10 +23,44 @@ export const AuthModal: React.FC<{ initialMode?: 'login' | 'register' }> = ({
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const { login, register, loginWithGoogle } = useAuth();
+  const { login, register, loginWithGoogle, applySession } = useAuth();
+  const [qrMode, setQrMode] = useState(false);
+  const [qr, setQr] = useState<{ id: string; poll: string; expiresAt: number; image: string } | null>(null);
+  const [qrError, setQrError] = useState(false);
   const { t, lang, theme } = useSettings();
   const { pushToast } = useToast();
   const navigate = useNavigate();
+
+  const startQr = async () => {
+    setQrError(false); setQr(null); setBusy(true);
+    try {
+      const request = await apiFetch<{ id: string; approval: string; poll: string; expiresAt: number }>('/api/auth/qr/start', { method: 'POST', skipAuth: true });
+      const url = `${window.location.origin}/qr/approve#${new URLSearchParams({ id: request.id, approval: request.approval })}`;
+      setQr({ id: request.id, poll: request.poll, expiresAt: request.expiresAt, image: await QRCode.toDataURL(url, { margin: 2, width: 280 }) });
+    } catch { setQrError(true); }
+    finally { setBusy(false); }
+  };
+
+  useEffect(() => {
+    if (!qr || !qrMode) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const poll = async () => {
+      if (Date.now() >= qr.expiresAt) { if (!stopped) { setQr(null); setQrError(true); } return; }
+      try {
+        const result = await apiFetch<{ status: 'pending' | 'approved'; accessToken?: string; refreshToken?: string; user?: UserProfile }>('/api/auth/qr/poll', { method: 'POST', skipAuth: true, body: JSON.stringify({ id: qr.id, poll: qr.poll }) });
+        if (stopped) return;
+        if (result.status === 'approved' && result.accessToken && result.user) {
+          applySession({ accessToken: result.accessToken, refreshToken: result.refreshToken, user: result.user });
+          navigate('/profile', { replace: true });
+          return;
+        }
+        timer = setTimeout(poll, 2000);
+      } catch { if (!stopped) { setQr(null); setQrError(true); } }
+    };
+    timer = setTimeout(poll, 2000);
+    return () => { stopped = true; clearTimeout(timer); };
+  }, [qr, qrMode, applySession, navigate]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -61,7 +98,13 @@ export const AuthModal: React.FC<{ initialMode?: 'login' | 'register' }> = ({
 
   return (
     <RouteModal title={mode === 'login' ? t.auth.loginTitle : t.auth.registerTitle}>
-      <form onSubmit={handleSubmit} className="space-y-3.5">
+      {qrMode ? <div className="space-y-4 text-center">
+        <p className="text-sm txt-muted">{t.profile.qrInstructions}</p>
+        {qr && <img src={qr.image} width={280} height={280} className="mx-auto w-full max-w-[280px] rounded-xl bg-white" alt={t.profile.qrLogin} />}
+        {qrError && <p className="text-sm text-rose-500">{t.profile.qrExpired}</p>}
+        {!qr && <button type="button" disabled={busy} onClick={startQr} className="btn-chess-primary w-full rounded-lg py-3 font-bold">{busy ? t.common.loading : t.profile.qrRefresh}</button>}
+        <button type="button" onClick={() => { setQrMode(false); setQr(null); }} className="btn-chess-secondary w-full rounded-lg py-3">{t.common.cancel}</button>
+      </div> : <form onSubmit={handleSubmit} className="space-y-3.5">
         {mode === 'login' ? (
           <div>
             <label className="block text-xs font-bold txt-muted mb-1">
@@ -162,6 +205,7 @@ export const AuthModal: React.FC<{ initialMode?: 'login' | 'register' }> = ({
           {busy ? t.common.loading : mode === 'login' ? t.auth.submitLogin : t.auth.submitRegister}
         </button>
 
+        {mode === 'login' && <button type="button" onClick={() => { setQrMode(true); void startQr(); }} className="btn-chess-secondary w-full rounded-lg py-3 text-sm font-bold">{t.profile.qrLogin}</button>}
         {GOOGLE_CLIENT_ID && (
           <>
             <div className="relative flex items-center py-2">
@@ -198,7 +242,7 @@ export const AuthModal: React.FC<{ initialMode?: 'login' | 'register' }> = ({
         >
           {mode === 'login' ? t.auth.switchRegister : t.auth.switchLogin}
         </button>
-      </form>
+      </form>}
     </RouteModal>
   );
 };

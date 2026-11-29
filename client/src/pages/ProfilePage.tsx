@@ -6,6 +6,8 @@ import {
   RiCheckDoubleLine,
   RiCloudLine,
   RiDownload2Line,
+  RiEditLine,
+  RiArrowLeftLine,
   RiLogoutBoxRLine,
   RiRefreshLine,
   RiShieldKeyholeLine,
@@ -25,6 +27,7 @@ import {
   RatingTrajectoryChart,
 } from '../components/charts/PortfolioCharts';
 import { UserIdentity } from '../components/common/UserIdentity';
+import { RatingBadge } from '../components/common/RatingBadge';
 
 const EMPTY_BREAKDOWN: ModeBreakdown = {
   bullet: { games: 0, wins: 0, draws: 0, losses: 0 },
@@ -40,6 +43,7 @@ export const ProfilePage: React.FC = () => {
   const {
     user,
     setUserState,
+    applySession,
     logout,
     syncOfflineGames,
     syncingOffline,
@@ -55,6 +59,9 @@ export const ProfilePage: React.FC = () => {
   const [displayName, setDisplayName] = useState(user?.displayName || '');
   const [bio, setBio] = useState(user?.bio || '');
   const [saving, setSaving] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [passwordSaving, setPasswordSaving] = useState(false);
   const [localOffline, setLocalOffline] = useState<OfflineGameRecord[]>([]);
   const [historyTab, setHistoryTab] = useState<'online' | 'offline'>('online');
 
@@ -213,6 +220,7 @@ export const ProfilePage: React.FC = () => {
       });
       setUserState(res.user);
       pushToast(t.profile.save, 'success');
+      navigate('/profile');
     } catch (err: any) {
       const message =
         err?.message === 'USERNAME_EXISTS'
@@ -226,6 +234,21 @@ export const ProfilePage: React.FC = () => {
     }
   };
 
+  const changePassword = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setPasswordSaving(true);
+    try {
+      const session = await apiFetch<{ accessToken: string; refreshToken?: string; user: UserProfile }>('/api/auth/change-password', {
+        method: 'POST', body: JSON.stringify({ currentPassword, newPassword }),
+      });
+      applySession(session);
+      setCurrentPassword(''); setNewPassword('');
+      pushToast(t.profile.passwordChanged, 'success');
+    } catch (err: any) {
+      pushToast(err?.message === 'INVALID_CURRENT_PASSWORD' ? t.profile.wrongPassword : err?.message === 'PASSWORD_NOT_SET' ? t.profile.passwordNotSet : t.common.error, 'error');
+    } finally { setPasswordSaving(false); }
+  };
+
   const downloadPgn = (pgn: string, id: string) => {
     const blob = new Blob([pgn], { type: 'application/x-chess-pgn' });
     const a = document.createElement('a');
@@ -233,6 +256,91 @@ export const ProfilePage: React.FC = () => {
     a.download = `farzin-${id}.pgn`;
     a.click();
   };
+
+  if (location.pathname === '/profile/edit') {
+    return (
+      <div className="mx-auto w-full max-w-2xl space-y-4">
+        <div className="flex items-center gap-3">
+          <button type="button" onClick={() => navigate('/profile')} className="btn-chess-secondary rounded-lg p-2" aria-label={t.common.cancel}><RiArrowLeftLine className="h-5 w-5" /></button>
+          <h1 className="text-xl font-black txt-primary">{t.profile.editProfile}</h1>
+        </div>
+        <button type="button" onClick={() => navigate('/profile/avatar', { state: { backgroundLocation: location } })} className="btn-chess-secondary inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-bold"><RiCameraLine />{t.profile.uploadAvatar}</button>
+        <form onSubmit={saveProfile} className="rounded-xl apk-surface p-4 space-y-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <label className="space-y-1">
+              <span className="block text-[11px] font-bold txt-muted">{t.profile.username}</span>
+              <input
+                type="text"
+                required
+                minLength={3}
+                maxLength={20}
+                pattern="[a-zA-Z0-9_]+"
+                autoComplete="username"
+                value={username}
+                onChange={(event) => setUsername(event.target.value)}
+                disabled={!isOnline || saving}
+                className="w-full rounded-lg apk-input px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#81B64C]/50 disabled:opacity-60"
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="block text-[11px] font-bold txt-muted">{t.profile.email}</span>
+              <input
+                type="email"
+                required
+                maxLength={255}
+                autoComplete="email"
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+                disabled={!isOnline || saving}
+                className="w-full rounded-lg apk-input px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#81B64C]/50 disabled:opacity-60"
+              />
+            </label>
+            <label className="space-y-1 sm:col-span-2">
+              <span className="block text-[11px] font-bold txt-muted">{t.profile.editName}</span>
+              <input
+                type="text"
+                required
+                minLength={2}
+                maxLength={40}
+                autoComplete="name"
+                value={displayName}
+                onChange={(event) => setDisplayName(event.target.value)}
+                disabled={!isOnline || saving}
+                className="w-full rounded-lg apk-input px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#81B64C]/50 disabled:opacity-60"
+              />
+            </label>
+            <label className="space-y-1 sm:col-span-2">
+              <span className="block text-[11px] font-bold txt-muted">{t.profile.bio}</span>
+              <textarea
+                rows={3}
+                maxLength={280}
+                value={bio}
+                onChange={(event) => setBio(event.target.value)}
+                disabled={!isOnline || saving}
+                placeholder={t.profile.bioPlaceholder}
+                className="w-full resize-y rounded-lg apk-input px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#81B64C]/50 disabled:opacity-60"
+              />
+              <span className="block text-right text-[10px] txt-muted">{bio.length}/280</span>
+            </label>
+          </div>
+          {!isOnline && <p className="text-xs font-semibold text-amber-500">{t.profile.offlineReadOnly}</p>}
+          <button
+            type="submit"
+            disabled={!isOnline || saving}
+            className="btn-chess-primary rounded-lg px-5 py-2.5 text-xs font-extrabold disabled:opacity-50"
+          >
+            {saving ? t.common.loading : t.profile.save}
+          </button>
+        </form>
+        <form onSubmit={changePassword} className="rounded-xl apk-surface p-4 space-y-3">
+          <h2 className="font-bold txt-primary">{t.profile.changePassword}</h2>
+          <label className="block text-xs font-bold txt-muted">{t.profile.currentPassword}<input type="password" required maxLength={128} autoComplete="current-password" value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} className="mt-1 w-full rounded-lg apk-input px-3.5 py-2.5 text-sm" /></label>
+          <label className="block text-xs font-bold txt-muted">{t.profile.newPassword}<input type="password" required minLength={8} maxLength={128} autoComplete="new-password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} className="mt-1 w-full rounded-lg apk-input px-3.5 py-2.5 text-sm" /></label>
+          <button type="submit" disabled={!isOnline || passwordSaving} className="btn-chess-secondary rounded-lg px-5 py-2.5 text-xs font-bold disabled:opacity-50">{passwordSaving ? t.common.loading : t.profile.changePassword}</button>
+        </form>
+      </div>
+    );
+  }
 
   return (
     <div className="w-full space-y-4">
@@ -250,6 +358,7 @@ export const ProfilePage: React.FC = () => {
             onClick={() => navigate('/profile/avatar', { state: { backgroundLocation: location } })}
           />
           <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={() => navigate('/profile/edit')} className="btn-chess-secondary inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold"><RiEditLine className="h-4 w-4" />{t.profile.editProfile}</button>
             <button
               type="button"
               onClick={() => navigate('/profile/avatar', { state: { backgroundLocation: location } })}
@@ -282,7 +391,7 @@ export const ProfilePage: React.FC = () => {
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
           <div className="rounded-lg apk-elevated p-3 text-center">
             <div className="text-[11px] txt-muted">{t.status.rating}</div>
-            <div className="font-mono text-lg font-black text-[#81B64C]">{user.rating}</div>
+            <div className="mt-1"><RatingBadge rating={user.rating} large /></div>
           </div>
           <div className="rounded-lg apk-elevated p-3 text-center">
             <div className="text-[11px] txt-muted">{t.status.coins}</div>
@@ -399,75 +508,9 @@ export const ProfilePage: React.FC = () => {
 
       {/* Edit Profile & Inventory */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        <form onSubmit={saveProfile} className="lg:col-span-8 rounded-xl apk-surface p-4 space-y-3">
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <label className="space-y-1">
-              <span className="block text-[11px] font-bold txt-muted">{t.profile.username}</span>
-              <input
-                type="text"
-                required
-                minLength={3}
-                maxLength={20}
-                pattern="[a-zA-Z0-9_]+"
-                autoComplete="username"
-                value={username}
-                onChange={(event) => setUsername(event.target.value)}
-                disabled={!isOnline || saving}
-                className="w-full rounded-lg apk-input px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#81B64C]/50 disabled:opacity-60"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="block text-[11px] font-bold txt-muted">{t.profile.email}</span>
-              <input
-                type="email"
-                required
-                maxLength={255}
-                autoComplete="email"
-                value={email}
-                onChange={(event) => setEmail(event.target.value)}
-                disabled={!isOnline || saving}
-                className="w-full rounded-lg apk-input px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#81B64C]/50 disabled:opacity-60"
-              />
-            </label>
-            <label className="space-y-1 sm:col-span-2">
-              <span className="block text-[11px] font-bold txt-muted">{t.profile.editName}</span>
-              <input
-                type="text"
-                required
-                minLength={2}
-                maxLength={40}
-                autoComplete="name"
-                value={displayName}
-                onChange={(event) => setDisplayName(event.target.value)}
-                disabled={!isOnline || saving}
-                className="w-full rounded-lg apk-input px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#81B64C]/50 disabled:opacity-60"
-              />
-            </label>
-            <label className="space-y-1 sm:col-span-2">
-              <span className="block text-[11px] font-bold txt-muted">{t.profile.bio}</span>
-              <textarea
-                rows={3}
-                maxLength={280}
-                value={bio}
-                onChange={(event) => setBio(event.target.value)}
-                disabled={!isOnline || saving}
-                placeholder={t.profile.bioPlaceholder}
-                className="w-full resize-y rounded-lg apk-input px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#81B64C]/50 disabled:opacity-60"
-              />
-              <span className="block text-right text-[10px] txt-muted">{bio.length}/280</span>
-            </label>
-          </div>
-          {!isOnline && <p className="text-xs font-semibold text-amber-500">{t.profile.offlineReadOnly}</p>}
-          <button
-            type="submit"
-            disabled={!isOnline || saving}
-            className="btn-chess-primary rounded-lg px-5 py-2.5 text-xs font-extrabold disabled:opacity-50"
-          >
-            {saving ? t.common.loading : t.profile.save}
-          </button>
-        </form>
 
-        <div className="lg:col-span-4 rounded-xl apk-surface p-4 flex items-center justify-between">
+
+        <div className="lg:col-span-12 rounded-xl apk-surface p-4 flex items-center justify-between">
           <div>
             <h2 className="font-bold text-sm txt-primary">{t.profile.inventory}</h2>
             <p className="text-xs txt-muted">{user.ownedItemIds.length} items</p>

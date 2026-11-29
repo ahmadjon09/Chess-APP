@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import ReactCrop, { centerCrop, makeAspectCrop, type PixelCrop, type Crop } from 'react-image-crop';
 import 'react-image-crop/dist/ReactCrop.css';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { RiImageAddLine, RiUploadCloud2Line } from 'react-icons/ri';
 import { useAuth } from '../../context/AuthContext';
 import { useSettings } from '../../context/SettingsContext';
@@ -25,6 +25,7 @@ export const AvatarCropModal: React.FC = () => {
   const { user, setUserState } = useAuth();
   const { pushToast } = useToast();
   const navigate = useNavigate();
+  const location = useLocation();
 
   const objectUrlRef = useRef('');
   const [src, setSrc] = useState('');
@@ -99,7 +100,7 @@ export const AvatarCropModal: React.FC = () => {
       setUserState(res.user);
       cacheImageAssets([res.user.avatarUrl, res.avatarUrl]);
       pushToast(t.profile.save, 'success');
-      navigate('/profile', { replace: true });
+      navigate(location.state?.backgroundLocation?.pathname === '/profile/edit' ? '/profile/edit' : '/profile', { replace: true });
     } catch (err: any) {
       if (err?.status === 401) {
         pushToast(t.auth.loginTitle, 'error');

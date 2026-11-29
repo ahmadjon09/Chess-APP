@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { FaChessPawn } from 'react-icons/fa6';
 import { useSettings } from '../../context/SettingsContext';
 import type { ModeBreakdown, RatingHistoryPoint } from '../../types';
 
@@ -383,7 +384,7 @@ export const ModeAndColorChart: React.FC<{ breakdown: ModeBreakdown }> = ({ brea
       <div className="grid grid-cols-2 gap-2.5 pt-1">
         <div className="rounded-lg apk-elevated p-3 flex items-center justify-between">
           <div>
-            <div className="text-[11px] font-bold txt-muted">⬜ {t.players.whiteSide}</div>
+            <div className="text-[11px] font-bold txt-muted"><FaChessPawn aria-hidden="true" className="mr-1 inline text-neutral-300" /> {t.players.whiteSide}</div>
             <div className="font-mono text-sm font-black txt-primary">
               {breakdown.asWhite.wins}/{breakdown.asWhite.games}
             </div>
@@ -392,7 +393,7 @@ export const ModeAndColorChart: React.FC<{ breakdown: ModeBreakdown }> = ({ brea
         </div>
         <div className="rounded-lg apk-elevated p-3 flex items-center justify-between">
           <div>
-            <div className="text-[11px] font-bold txt-muted">⬛ {t.players.blackSide}</div>
+            <div className="text-[11px] font-bold txt-muted"><FaChessPawn aria-hidden="true" className="mr-1 inline txt-primary" /> {t.players.blackSide}</div>
             <div className="font-mono text-sm font-black txt-primary">
               {breakdown.asBlack.wins}/{breakdown.asBlack.games}
             </div>

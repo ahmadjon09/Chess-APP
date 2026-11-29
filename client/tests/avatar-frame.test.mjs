@@ -13,6 +13,7 @@ test('equipped frame renders as an image overlay without adding a default border
     const withFrame = renderToStaticMarkup(React.createElement(AvatarWithFrame, { displayName: 'Player', avatarUrl: '/avatar.png', frame }));
     assert.match(withFrame, /src="\/frames\/registan-gold\.png"/);
     assert.match(withFrame, /pointer-events-none absolute inset-0/);
+    assert.match(withFrame, /inset-\[1px\]/);
     assert.match(withFrame, /src="\/avatar\.png"/);
     const withoutFrame = renderToStaticMarkup(React.createElement(AvatarWithFrame, { displayName: 'Player', avatarUrl: '/avatar.png' }));
     assert.doesNotMatch(withoutFrame, /registan-gold|border-2/);

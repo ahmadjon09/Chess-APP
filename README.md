@@ -8,7 +8,7 @@ A mobile-first chess platform PWA built in **O'zbekcha**, **Русский**, an
 
 - **Online Multiplayer & Live Spectating:** Authoritative server-side `chess.js` rules, Glicko-2 rating engine, 45s disconnect grace period, live game spectator feed (`/watch`), and anti-cheat telemetry.
 - **Player Search & Portfolios (`/players`, `/players/:username`):** Live username/display-name search, rank lookup, combined online & offline win/draw/loss statistics, SVG rating trajectory chart, outcome stacked bar breakdown, time-control & color distribution charts, and downloadable PGNs.
-- **Persistent Offline Auth & Image Cache:** Login session, user profile, leaderboard avatars, and custom `≤150×150` frames are cached locally (`IndexedDB` + Service Worker `farzin-images-v1` CacheStorage) so signed-in players remain authenticated and see their avatars/frames offline.
+- **Persistent Offline Auth & Image Cache:** Login session, user profile, leaderboard avatars, and custom frames are cached locally (`IndexedDB` + Service Worker `farzin-images-v1` CacheStorage) so signed-in players remain authenticated and see their avatars/frames offline.
 - **Automatic Offline Game Sync:** Offline Bot, Wi-Fi QR P2P, Bluetooth P2P, and Pass & Play games are stored in `IndexedDB` and automatically synced (`POST /api/users/me/sync-offline`) with deduplication once connectivity returns.
 - **Local Two-Device P2P:**
   - **Wi-Fi / Hotspot QR (WebRTC `RTCDataChannel`):** Serverless two-device play across iOS and Android over local Wi-Fi or hotspot using QR codes (`qrcode` + `BarcodeDetector` / `jsQR`).
@@ -182,3 +182,21 @@ locking/fencing, a Socket.IO adapter, transactional game finalization and
 multi-node fault tests are required before running more than one writer.
 Regression testing with an isolated Redis server: `cd server &&
 REDIS_TEST_URL=redis://127.0.0.1:6379 node --test tests/redis-recovery.test.cjs`.
+
+### QR sign-in and password changes
+
+On the new device choose QR sign-in. Scan with the camera of a device that is
+already signed in to this site, review the warning and explicitly approve it.
+The QR expires after two minutes and can be used only once; the requesting
+device holds a separate secret. Only approve a code generated on a device you
+are signing in to. Requests are kept in one server process: a restart invalidates
+them, and multi-instance deployments need shared atomic storage and routing.
+Test QR login on two real devices over HTTPS before deployment.
+
+Profile editing is at `/profile/edit`. Password changes require the current
+password, revoke existing refresh tokens, and create a new session. Existing
+access tokens may remain valid until they expire (15 minutes); already-connected
+sockets are not immediately disconnected. Accounts created only with Google
+have no local password to change and should continue to use Google sign-in.
+Admin frame and animated GIF uploads retain the 5 MB limit and format checks,
+but no longer require a particular image width or height.

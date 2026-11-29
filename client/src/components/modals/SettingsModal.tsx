@@ -209,7 +209,7 @@ export const SettingsModal: React.FC = () => {
           </button>
         ) : isInstalledPwa ? (
           <div className="text-center text-xs font-bold text-[#81B64C] py-1">
-            ✓ {t.status.installed}
+            <RiCheckLine className="mr-1 inline h-4 w-4" /> {t.status.installed}
           </div>
         ) : null}
       </div>

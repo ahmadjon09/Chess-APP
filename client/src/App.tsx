@@ -14,6 +14,7 @@ const LeaderboardPage = lazy(() => import('./pages/LeaderboardPage').then((m) =>
 import { PlayersPage } from './pages/PlayersPage';
 import { ShopPage } from './pages/ShopPage';
 import { ProfilePage } from './pages/ProfilePage';
+import { QrApprovePage } from './pages/QrApprovePage';
 import { AdminPage } from './pages/AdminPage';
 import { AboutPage } from './pages/AboutPage';
 import { OnlineMatchmakingModal } from './components/modals/OnlineMatchmakingModal';
@@ -73,7 +74,9 @@ const AppRoutes: React.FC = () => {
         <Route path="/players/:username/games/:gameId/review" element={<Suspense fallback={null}><ReplayPage /></Suspense>} />
         <Route path="/shop" element={<ShopPage />} />
         <Route path="/shop/:itemId" element={<ShopPage />} />
+        <Route path="/qr/approve" element={<QrApprovePage />} />
         <Route path="/profile" element={<ProfilePage />} />
+        <Route path="/profile/edit" element={<ProfilePage />} />
         <Route path="/profile/avatar" element={<ProfilePage />} />
         <Route path="/admin" element={<AdminPage />} />
         <Route path="/admin/:section" element={<AdminPage />} />
