@@ -111,8 +111,5 @@ with gr.Blocks(title='FARZIN Chess') as ui:
 app = gr.mount_gradio_app(app, ui, path='/', ssr_mode=False)
 
 if __name__ == '__main__':
-    # spaces 0.51.3 normally reports startup from Blocks.launch(), but this
-    # application mounts Gradio on FastAPI and starts Uvicorn directly.
-    if os.environ.get('SPACES_ZERO_GPU', '').lower() in ('1', 't', 'true'):
-        spaces.zero.startup()
+    # spaces attaches startup reporting when Gradio is mounted.
     uvicorn.run(app, host='0.0.0.0', port=int(os.environ.get('GRADIO_SERVER_PORT', '7860')))
