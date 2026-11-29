@@ -6,7 +6,7 @@ export type TimeControlKey = '1+0' | '3+2' | '5+0' | '10+0' | '15+10';
 export interface ShopItem {
   id: string;
   slug: string;
-  type: 'frame' | 'effect';
+  type: 'frame' | 'effect' | 'avatar';
   nameUz: string;
   nameRu: string;
   nameEn: string;
@@ -33,6 +33,7 @@ export interface UserProfile {
   username: string;
   email: string;
   displayName: string;
+  bio: string;
   avatarUrl: string | null;
   role: 'user' | 'admin';
   coins: number;
@@ -49,9 +50,12 @@ export interface UserProfile {
   preferredLang: Language;
   equippedFrameId: string | null;
   equippedEffectId: string | null;
+  equippedAvatarId: string | null;
   equippedFrame: ShopItem | null;
   equippedEffect: ShopItem | null;
+  equippedAvatar: ShopItem | null;
   ownedItemIds: string[];
+  ownedItems: ShopItem[];
   canClaimDailyBonus?: boolean;
   createdAt: string;
 }
@@ -72,6 +76,7 @@ export interface PlayerSearchResult {
   lastSeenAt?: string;
   equippedFrame: ShopItem | null;
   equippedEffect: ShopItem | null;
+  equippedAvatar?: ShopItem | null;
 }
 
 export interface RatingHistoryPoint {
@@ -124,6 +129,7 @@ export interface PlayerPortfolioResponse {
     rank: number | null;
     username: string;
     displayName: string;
+    bio: string;
     avatarUrl: string | null;
     rating: number;
     ratingDeviation: number;
@@ -137,6 +143,7 @@ export interface PlayerPortfolioResponse {
     offlineLosses: number;
     equippedFrame: ShopItem | null;
     equippedEffect: ShopItem | null;
+    equippedAvatar?: ShopItem | null;
     lastSeenAt?: string;
     createdAt: string;
   };
@@ -154,6 +161,7 @@ export interface GamePlayerMeta {
   rating: number;
   equippedFrame: ShopItem | null;
   equippedEffect: ShopItem | null;
+  equippedAvatar?: ShopItem | null;
   isGuest?: boolean;
 }
 
@@ -227,6 +235,7 @@ export interface LeaderboardEntry {
   score: number;
   equippedFrame: ShopItem | null;
   equippedEffect: ShopItem | null;
+  equippedAvatar?: ShopItem | null;
 }
 
 export interface AdminReport {

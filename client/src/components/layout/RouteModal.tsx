@@ -43,13 +43,13 @@ export const RouteModal: React.FC<RouteModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/65 p-0 sm:p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-3 sm:p-4"
       onClick={handleClose}
       role="dialog"
       aria-modal="true"
     >
       <div
-        className={`apk-surface w-full ${maxWidth} max-h-[90dvh] flex flex-col rounded-t-2xl sm:rounded-xl shadow-apk overflow-hidden`}
+        className={`apk-surface w-full ${maxWidth} max-h-[90dvh] min-h-0 flex flex-col rounded-xl shadow-apk overflow-hidden`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-3 border-b border-[var(--border-hairline)] px-5 py-3.5 shrink-0">
@@ -66,7 +66,7 @@ export const RouteModal: React.FC<RouteModalProps> = ({
             <RiCloseLine className="h-5 w-5" />
           </button>
         </div>
-        <div className="overflow-y-auto px-5 py-4 safe-bottom">{children}</div>
+        <div className="min-h-0 overflow-y-auto overscroll-contain px-5 py-4 safe-bottom">{children}</div>
       </div>
     </div>
   );

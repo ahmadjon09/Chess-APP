@@ -168,6 +168,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             >
               <AvatarWithFrame
                 avatarUrl={user.avatarUrl}
+                avatarItem={user.equippedAvatar}
                 displayName={user.displayName}
                 frame={user.equippedFrame}
                 size="xs"

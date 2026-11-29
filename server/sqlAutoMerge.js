@@ -66,6 +66,18 @@ const INCREMENTAL_SQL_MIGRATIONS = [
       END $$;
     `,
   },
+  {
+    id: '20261129_04_profile_bio_avatar_shop_items',
+    sql: `
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS bio TEXT NOT NULL DEFAULT '';
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS equipped_avatar_id UUID;
+
+      ALTER TABLE shop_items DROP CONSTRAINT IF EXISTS shop_items_type_check;
+      ALTER TABLE shop_items
+        ADD CONSTRAINT shop_items_type_check
+        CHECK (type IN ('frame', 'effect', 'avatar'));
+    `,
+  },
 ];
 
 async function autoMergeSqlSchema(pool) {

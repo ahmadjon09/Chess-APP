@@ -43,7 +43,17 @@ export const AuthModal: React.FC<{ initialMode?: 'login' | 'register' }> = ({
       pushToast(mode === 'login' ? t.auth.loginTitle : t.auth.registerTitle, 'success');
       navigate('/profile', { replace: true });
     } catch (err: any) {
-      pushToast(err?.message || t.common.error, 'error');
+      const message =
+        err?.message === 'EMAIL_EXISTS'
+          ? t.auth.emailExists
+          : err?.message === 'USERNAME_EXISTS'
+            ? t.auth.usernameExists
+            : err?.message === 'VALIDATION_ERROR'
+              ? t.auth.invalidForm
+              : err?.message === 'AUTH_RATE_LIMITED'
+                ? t.auth.tooManyAttempts
+                : err?.message || t.common.error;
+      pushToast(message, 'error');
     } finally {
       setBusy(false);
     }
@@ -84,6 +94,7 @@ export const AuthModal: React.FC<{ initialMode?: 'login' | 'register' }> = ({
                     minLength={3}
                     maxLength={20}
                     pattern="[a-zA-Z0-9_]+"
+                    autoComplete="username"
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
                     placeholder="shaxmatchi_uz"
@@ -114,6 +125,7 @@ export const AuthModal: React.FC<{ initialMode?: 'login' | 'register' }> = ({
                 <input
                   type="email"
                   required
+                  autoComplete="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="you@example.uz"
@@ -133,6 +145,7 @@ export const AuthModal: React.FC<{ initialMode?: 'login' | 'register' }> = ({
             <input
               type="password"
               required
+              autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
               minLength={mode === 'register' ? 8 : 1}
               value={password}
               onChange={(e) => setPassword(e.target.value)}

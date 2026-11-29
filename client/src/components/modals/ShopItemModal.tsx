@@ -6,43 +6,72 @@ import { useSettings } from '../../context/SettingsContext';
 import { useToast } from '../../context/ToastContext';
 import { getShopItemDesc, getShopItemName } from '../../i18n';
 import type { ShopItem, UserProfile } from '../../types';
+import useSWR from 'swr';
 import { apiFetch } from '../../utils/api';
+import { getOfflineCache, setOfflineCache } from '../../utils/offlineDb';
+import { LoadingState } from '../common/LoadingState';
 import { UserIdentity } from '../common/UserIdentity';
 import { RouteModal } from '../layout/RouteModal';
 
 export const ShopItemModal: React.FC = () => {
   const { itemId } = useParams<{ itemId: string }>();
   const { user, setUserState } = useAuth();
-  const { t, lang } = useSettings();
+  const { t, lang, isOnline } = useSettings();
   const { pushToast } = useToast();
   const navigate = useNavigate();
 
-  const [item, setItem] = useState<ShopItem | null>(null);
   const [busy, setBusy] = useState(false);
+  const [cachedItems, setCachedItems] = useState<ShopItem[]>([]);
+  const { data: shopData, error, isLoading, mutate } = useSWR<{ items: ShopItem[] }>('/api/shop');
+  const items = shopData?.items || (cachedItems.length > 0 ? cachedItems : user?.ownedItems || []);
+  const item = items.find((shopItem) => shopItem.id === itemId) || null;
 
   useEffect(() => {
-    apiFetch<{ items: ShopItem[] }>('/api/shop', { skipAuth: true })
-      .then((res) => {
-        setItem(res.items.find((i) => i.id === itemId) || null);
-      })
-      .catch(() => {});
-  }, [itemId]);
+    getOfflineCache<ShopItem[]>('shop_items').then((cached) => {
+      if (Array.isArray(cached)) setCachedItems(cached);
+    });
+  }, []);
+
+  useEffect(() => {
+    if (shopData?.items) {
+      setCachedItems(shopData.items);
+      setOfflineCache('shop_items', shopData.items);
+    }
+  }, [shopData]);
 
   if (!item) {
     return (
       <RouteModal title={t.shop.title} fallbackPath="/shop">
-        <p className="text-sm txt-muted py-8 text-center">{t.common.loading}</p>
+        {isLoading && !shopData && items.length === 0 ? (
+          <LoadingState label={t.common.loading} />
+        ) : error && items.length === 0 ? (
+          <button
+            type="button"
+            onClick={() => mutate()}
+            className="w-full py-8 text-center text-sm txt-muted"
+          >
+            {t.common.error} · {t.common.retry}
+          </button>
+        ) : (
+          <p className="py-8 text-center text-sm txt-muted">{t.shop.empty}</p>
+        )}
       </RouteModal>
     );
   }
 
   const isOwned = Boolean(user?.ownedItemIds.includes(item.id));
   const isEquipped =
-    user?.equippedFrameId === item.id || user?.equippedEffectId === item.id;
+    user?.equippedFrameId === item.id ||
+    user?.equippedEffectId === item.id ||
+    user?.equippedAvatarId === item.id;
 
   const handleBuy = async () => {
     if (!user) {
       navigate('/auth/login');
+      return;
+    }
+    if (!isOnline) {
+      pushToast(t.shop.offlineReadOnly, 'error');
       return;
     }
     setBusy(true);
@@ -63,7 +92,7 @@ export const ShopItemModal: React.FC = () => {
   };
 
   const handleEquip = async (equip: boolean) => {
-    if (!user) return;
+    if (!user || !isOnline) return;
     setBusy(true);
     try {
       const res = await apiFetch<{ user: UserProfile }>('/api/users/me/equip', {
@@ -92,7 +121,8 @@ export const ShopItemModal: React.FC = () => {
           <UserIdentity
             displayName={user?.displayName || 'Farzin Grandmaster'}
             username={user?.username || 'farzin_pro'}
-            avatarUrl={user?.avatarUrl}
+            avatarUrl={item.type === 'avatar' ? item.imageUrl : user?.avatarUrl}
+            avatarItem={item.type === 'avatar' ? null : user?.equippedAvatar}
             rating={user?.rating || 1850}
             frame={item.type === 'frame' ? item : user?.equippedFrame}
             effect={item.type === 'effect' ? item : user?.equippedEffect}
@@ -102,7 +132,7 @@ export const ShopItemModal: React.FC = () => {
 
         <div className="flex items-center justify-between rounded-lg apk-elevated px-4 py-3">
           <span className="text-xs font-bold txt-muted">
-            {item.type === 'frame' ? t.shop.frames : t.shop.effects}
+            {item.type === 'frame' ? t.shop.frames : item.type === 'avatar' ? t.shop.avatars : t.shop.effects}
           </span>
           <span className="inline-flex items-center gap-1.5 font-mono text-base font-extrabold text-amber-500">
             <FaCoins className="h-4 w-4" />
@@ -121,29 +151,33 @@ export const ShopItemModal: React.FC = () => {
         ) : isEquipped ? (
           <button
             type="button"
-            disabled={busy}
+            disabled={busy || !isOnline}
             onClick={() => handleEquip(false)}
             className="w-full btn-chess-secondary rounded-lg py-3 text-sm font-bold"
           >
-            {t.shop.unequip}
+            {isOnline ? t.shop.unequip : t.shop.offlineReadOnly}
           </button>
         ) : isOwned ? (
           <button
             type="button"
-            disabled={busy}
+            disabled={busy || !isOnline}
             onClick={() => handleEquip(true)}
             className="w-full btn-chess-primary rounded-lg py-3 text-sm font-extrabold"
           >
-            {t.shop.equip}
+            {isOnline ? t.shop.equip : t.shop.offlineReadOnly}
           </button>
         ) : (
           <button
             type="button"
-            disabled={busy || user.coins < item.priceCoins}
+            disabled={busy || !isOnline || user.coins < item.priceCoins}
             onClick={handleBuy}
             className="w-full rounded-lg bg-amber-400 hover:bg-amber-300 border-b-[3px] border-amber-600 disabled:opacity-45 py-3 text-sm font-extrabold text-neutral-950"
           >
-            {user.coins < item.priceCoins ? t.shop.insufficientCoins : `${t.shop.buy} (${item.priceCoins})`}
+            {!isOnline
+              ? t.shop.offlineReadOnly
+              : user.coins < item.priceCoins
+                ? t.shop.insufficientCoins
+                : `${t.shop.buy} (${item.priceCoins})`}
           </button>
         )}
       </div>

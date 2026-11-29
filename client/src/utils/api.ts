@@ -12,6 +12,16 @@ export function getAccessToken(): string | null {
 
 export function setAccessToken(token: string | null) {
   memoryAccessToken = token;
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event('farzin:access-token-changed'));
+  }
+}
+
+/** Shared SWR fetcher; tuple keys may include an identity scope without changing the URL. */
+export async function apiSWRFetcher<T = unknown>(key: string | readonly unknown[]): Promise<T> {
+  const path = Array.isArray(key) ? key[0] : key;
+  if (typeof path !== 'string') throw new Error('INVALID_API_CACHE_KEY');
+  return apiFetch<T>(path);
 }
 
 export function setHybridRefreshToken(token: string | null) {

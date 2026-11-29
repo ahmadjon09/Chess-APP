@@ -9,8 +9,9 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { useSettings } from '../context/SettingsContext';
 import type { PlayerPortfolioResponse, PlayerSearchResult } from '../types';
-import { apiFetch } from '../utils/api';
+import useSWR from 'swr';
 import { cacheImageAssets } from '../utils/offlineDb';
+import { LoadingSkeleton } from '../components/common/LoadingState';
 import {
   ModeAndColorChart,
   OutcomeBreakdownChart,
@@ -25,71 +26,46 @@ export const PlayersPage: React.FC = () => {
   const navigate = useNavigate();
 
   const [query, setQuery] = useState('');
-  const [results, setResults] = useState<PlayerSearchResult[]>([]);
-  const [loadingList, setLoadingList] = useState(false);
-
-  const [portfolio, setPortfolio] = useState<PlayerPortfolioResponse | null>(null);
-  const [loadingPortfolio, setLoadingPortfolio] = useState(false);
+  const [debouncedQuery, setDebouncedQuery] = useState('');
   const [historyTab, setHistoryTab] = useState<'online' | 'offline'>('online');
 
-  // Search players list
   useEffect(() => {
-    if (username || !user) return;
-    let active = true;
-    setLoadingList(true);
-    const timer = window.setTimeout(async () => {
-      try {
-        const res = await apiFetch<{ players: PlayerSearchResult[] }>(
-          `/api/players?q=${encodeURIComponent(query.trim())}&limit=30`,
-          { skipAuth: true }
-        );
-        if (!active) return;
-        const list = res.players || [];
-        setResults(list);
-        cacheImageAssets(
-          list.flatMap((p) => [p.avatarUrl, p.equippedFrame?.imageUrl])
-        );
-      } catch {
-        if (active) setResults([]);
-      } finally {
-        if (active) setLoadingList(false);
-      }
-    }, 180);
-    return () => {
-      active = false;
-      window.clearTimeout(timer);
-    };
-  }, [query, username, user]);
+    const timer = window.setTimeout(() => setDebouncedQuery(query), 180);
+    return () => window.clearTimeout(timer);
+  }, [query]);
 
-  // Load individual player portfolio
+  const playerSearchKey =
+    !username && user
+      ? `/api/players?q=${encodeURIComponent(debouncedQuery.trim())}&limit=30`
+      : null;
+  const {
+    data: playersData,
+    error: playersError,
+    isLoading: loadingList,
+    mutate: mutatePlayers,
+  } = useSWR<{ players: PlayerSearchResult[] }>(playerSearchKey);
+  const portfolioKey = username ? `/api/players/${encodeURIComponent(username)}` : null;
+  const {
+    data: portfolioData,
+    error: portfolioError,
+    isLoading: loadingPortfolio,
+    mutate: mutatePortfolio,
+  } = useSWR<PlayerPortfolioResponse>(portfolioKey);
+
+  const results = playersData?.players || [];
+  const portfolio = portfolioData || null;
+
   useEffect(() => {
-    if (!username) {
-      setPortfolio(null);
-      return;
+    if (playersData?.players) {
+      cacheImageAssets(playersData.players.flatMap((p) => [p.avatarUrl, p.equippedAvatar?.imageUrl, p.equippedFrame?.imageUrl, p.equippedEffect?.imageUrl]));
     }
-    let active = true;
-    setLoadingPortfolio(true);
-    apiFetch<PlayerPortfolioResponse>(`/api/players/${encodeURIComponent(username)}`, {
-      skipAuth: true,
-    })
-      .then((res) => {
-        if (!active) return;
-        setPortfolio(res);
-        cacheImageAssets([
-          res.player.avatarUrl,
-          res.player.equippedFrame?.imageUrl,
-        ]);
-      })
-      .catch(() => {
-        if (active) setPortfolio(null);
-      })
-      .finally(() => {
-        if (active) setLoadingPortfolio(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [username]);
+  }, [playersData]);
+
+  useEffect(() => {
+    if (portfolioData) {
+      cacheImageAssets([portfolioData.player.avatarUrl, portfolioData.player.equippedAvatar?.imageUrl, portfolioData.player.equippedFrame?.imageUrl, portfolioData.player.equippedEffect?.imageUrl]);
+    }
+  }, [portfolioData]);
 
   const downloadPgn = (pgn: string, id: string) => {
     const blob = new Blob([pgn], { type: 'application/x-chess-pgn' });
@@ -127,25 +103,34 @@ export const PlayersPage: React.FC = () => {
 
   // Portfolio Detail View
   if (username) {
-    if (loadingPortfolio) {
-      return (
-        <div className="rounded-xl apk-surface p-10 text-center text-sm txt-muted">
-          {t.common.loading}
-        </div>
-      );
+    if (loadingPortfolio && !portfolio) {
+      return <LoadingSkeleton count={4} />;
     }
 
     if (!portfolio) {
       return (
         <div className="max-w-md mx-auto rounded-xl apk-surface p-6 text-center space-y-3">
-          <p className="text-sm txt-muted">{t.players.noResults}</p>
-          <button
-            type="button"
-            onClick={() => navigate('/players')}
-            className="btn-chess-secondary rounded-lg px-4 py-2 text-xs font-bold"
-          >
-            ← {t.players.backToSearch}
-          </button>
+          <p className="text-sm txt-muted">
+            {portfolioError ? t.common.error : t.players.noResults}
+          </p>
+          <div className="flex items-center justify-center gap-2">
+            {portfolioError && (
+              <button
+                type="button"
+                onClick={() => mutatePortfolio()}
+                className="btn-chess-primary rounded-lg px-4 py-2 text-xs font-bold"
+              >
+                {t.common.retry}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => navigate('/players')}
+              className="btn-chess-secondary rounded-lg px-4 py-2 text-xs font-bold"
+            >
+              ← {t.players.backToSearch}
+            </button>
+          </div>
         </div>
       );
     }
@@ -154,7 +139,7 @@ export const PlayersPage: React.FC = () => {
     const totalCombinedWins = p.gamesWon + (p.offlineWins || 0);
 
     return (
-      <div className="space-y-4 max-w-4xl mx-auto">
+      <div className="w-full space-y-4">
         <div className="flex items-center justify-between gap-2">
           <button
             type="button"
@@ -179,6 +164,7 @@ export const PlayersPage: React.FC = () => {
               displayName={p.displayName}
               username={p.username}
               avatarUrl={p.avatarUrl}
+              avatarItem={p.equippedAvatar}
               rating={p.rating}
               frame={p.equippedFrame}
               effect={p.equippedEffect}
@@ -194,6 +180,7 @@ export const PlayersPage: React.FC = () => {
               </button>
             </div>
           </div>
+          {p.bio && <p className="text-sm leading-relaxed txt-secondary whitespace-pre-wrap break-words">{p.bio}</p>}
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
             <div className="rounded-lg apk-elevated p-3">
@@ -373,7 +360,7 @@ export const PlayersPage: React.FC = () => {
 
   // Player Search Directory View
   return (
-    <div className="space-y-4 max-w-4xl mx-auto">
+    <div className="w-full space-y-4">
       <div>
         <h1 className="text-2xl font-black flex items-center gap-2 txt-primary">
           <RiUserSearchFill className="text-[#81B64C]" />
@@ -394,8 +381,16 @@ export const PlayersPage: React.FC = () => {
       </div>
 
       <div className="rounded-xl apk-surface overflow-hidden">
-        {loadingList ? (
-          <div className="p-8 text-center text-sm txt-muted">{t.common.loading}</div>
+        {loadingList && !playersData ? (
+          <div className="p-4"><LoadingSkeleton count={5} /></div>
+        ) : playersError && !playersData ? (
+          <button
+            type="button"
+            onClick={() => mutatePlayers()}
+            className="w-full p-8 text-center text-sm txt-muted"
+          >
+            {t.common.error} · {t.common.retry}
+          </button>
         ) : results.length === 0 ? (
           <div className="p-8 text-center text-sm txt-muted">{t.players.noResults}</div>
         ) : (
@@ -415,6 +410,7 @@ export const PlayersPage: React.FC = () => {
                     displayName={p.displayName}
                     username={p.username}
                     avatarUrl={p.avatarUrl}
+                    avatarItem={p.equippedAvatar}
                     rating={p.rating}
                     frame={p.equippedFrame}
                     effect={p.equippedEffect}

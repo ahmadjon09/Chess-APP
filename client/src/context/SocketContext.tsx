@@ -1,7 +1,8 @@
-import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { io, type Socket } from 'socket.io-client';
 import type { LiveGameState, LiveGameSummary } from '../types';
 import { API_BASE, getAccessToken } from '../utils/api';
+import { getActiveOnlineGameId, setActiveOnlineGameId } from '../utils/onlineGameSession';
 import { useAuth } from './AuthContext';
 import { useSettings } from './SettingsContext';
 import { useToast } from './ToastContext';
@@ -18,42 +19,58 @@ interface SocketContextValue {
 
 const SocketContext = createContext<SocketContextValue | null>(null);
 
+let ephemeralGuestId: string | null = null;
+
 function getGuestId(): string {
   try {
     let id = localStorage.getItem('farzin_guest_id');
     if (!id) {
-      id = `g_${Math.random().toString(36).slice(2, 10)}`;
+      id = `g_${Math.random().toString(36).slice(2, 10)}_${Date.now().toString(36)}`;
       localStorage.setItem('farzin_guest_id', id);
     }
     return id;
   } catch {
-    return 'g_anon';
+    // Use a per-runtime identity if storage is blocked; never share a global guest ID.
+    if (!ephemeralGuestId) {
+      ephemeralGuestId = `g_${Math.random().toString(36).slice(2, 10)}_${Date.now().toString(36)}`;
+    }
+    return ephemeralGuestId;
   }
 }
 
 export function SocketProvider({ children }: { children: React.ReactNode }) {
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const { isOnline, t } = useSettings();
   const { pushToast } = useToast();
 
   const socketRef = useRef<Socket | null>(null);
+  const stringsRef = useRef({ guest: t.status.guest, loginNeeded: t.playModal.loginNeededRated });
+  stringsRef.current = { guest: t.status.guest, loginNeeded: t.playModal.loginNeededRated };
+
+  const [socket, setSocket] = useState<Socket | null>(null);
   const [connected, setConnected] = useState(false);
   const [liveGames, setLiveGames] = useState<LiveGameSummary[]>([]);
   const [searchingTc, setSearchingTc] = useState<string | null>(null);
   const [matchedGame, setMatchedGame] = useState<LiveGameState | null>(null);
 
+  const clearMatchedGame = useCallback(() => setMatchedGame(null), []);
+
   useEffect(() => {
-    if (!isOnline) {
+    if (!isOnline || authLoading) {
       socketRef.current?.disconnect();
+      socketRef.current = null;
+      setSocket(null);
       setConnected(false);
       return;
     }
-    const token = getAccessToken();
+
     const s = io(API_BASE || window.location.origin, {
-      auth: {
-        token: token || undefined,
-        guestId: getGuestId(),
-        guestName: user?.displayName || t.status.guest,
+      auth: (callback) => {
+        callback({
+          token: getAccessToken() || undefined,
+          guestId: getGuestId(),
+          guestName: stringsRef.current.guest,
+        });
       },
       transports: ['websocket', 'polling'],
       reconnection: true,
@@ -62,15 +79,40 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
       reconnectionDelayMax: 6000,
     });
     socketRef.current = s;
+    setSocket(s);
 
-    s.on('connect', () => setConnected(true));
-    s.on('disconnect', () => setConnected(false));
+    const announceResume = () => {
+      setConnected(true);
+      s.emit('game:resume', { gameId: getActiveOnlineGameId() });
+    };
+    const handleDisconnect = () => setConnected(false);
+    const handleMatchFound = ({ game }: { gameId: string; game: LiveGameState }) => {
+      if (!game) return;
+      setSearchingTc(null);
+      setActiveOnlineGameId(game.id);
+      setMatchedGame(game);
+    };
+    const handleResumeFound = ({ game }: { game: LiveGameState }) => {
+      if (!game) return;
+      setSearchingTc(null);
+      setActiveOnlineGameId(game.id);
+      setMatchedGame(game);
+    };
+    const handleTokenRefresh = () => {
+      const token = getAccessToken();
+      if (token && s.connected) s.emit('auth:refresh_socket', { token });
+    };
+
+    s.on('connect', announceResume);
+    s.on('disconnect', handleDisconnect);
     s.on('lobby:live_games', (games: LiveGameSummary[]) => {
       setLiveGames(Array.isArray(games) ? games : []);
     });
-    s.on('match:found', ({ game }: { gameId: string; game: LiveGameState }) => {
-      setSearchingTc(null);
-      setMatchedGame(game);
+    s.on('match:found', handleMatchFound);
+    s.on('game:resume_found', handleResumeFound);
+    s.on('game:resume_none', () => setActiveOnlineGameId(null));
+    s.on('auth:socket_ok', () => {
+      s.emit('game:resume', { gameId: getActiveOnlineGameId() });
     });
     s.on('matchmaking:waiting', ({ timeControl }: { timeControl: string }) => {
       setSearchingTc(timeControl);
@@ -79,28 +121,32 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
     s.on('error:toast', ({ code }: { code: string }) => {
       if (code === 'LOGIN_REQUIRED_FOR_RATED') {
         setSearchingTc(null);
-        pushToast(t.playModal.loginNeededRated, 'error');
+        pushToast(stringsRef.current.loginNeeded, 'error');
       } else {
         pushToast(code, 'error');
       }
     });
 
+    window.addEventListener('farzin:access-token-changed', handleTokenRefresh);
+
     return () => {
+      window.removeEventListener('farzin:access-token-changed', handleTokenRefresh);
       s.disconnect();
-      socketRef.current = null;
+      if (socketRef.current === s) socketRef.current = null;
+      setSocket((current) => (current === s ? null : current));
       setConnected(false);
     };
-  }, [isOnline, user?.id, pushToast, t.playModal.loginNeededRated, t.status.guest]);
+  }, [isOnline, authLoading, user?.id, pushToast]);
 
   return (
     <SocketContext.Provider
       value={{
-        socket: socketRef.current,
+        socket,
         connected,
         liveGames,
         searchingTc,
         matchedGame,
-        clearMatchedGame: () => setMatchedGame(null),
+        clearMatchedGame,
         setSearchingTc,
       }}
     >

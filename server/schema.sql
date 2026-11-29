@@ -64,7 +64,7 @@ CREATE INDEX IF NOT EXISTS idx_refresh_tokens_user ON refresh_tokens (user_id);
 CREATE TABLE IF NOT EXISTS shop_items (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   slug VARCHAR(64) NOT NULL UNIQUE,
-  type VARCHAR(16) NOT NULL CHECK (type IN ('frame', 'effect')),
+  type VARCHAR(16) NOT NULL CHECK (type IN ('frame', 'effect', 'avatar')),
   name_uz VARCHAR(80) NOT NULL,
   name_ru VARCHAR(80) NOT NULL,
   name_en VARCHAR(80) NOT NULL,

@@ -21,20 +21,94 @@ import { useAuth } from '../context/AuthContext';
 import { useSettings } from '../context/SettingsContext';
 import { useSocket } from '../context/SocketContext';
 import { useToast } from '../context/ToastContext';
-import type { ChatMessage, GamePlayerMeta, LiveGameState } from '../types';
+import type { ChatMessage, GamePlayerMeta, LiveGameState, ShopItem } from '../types';
 import { apiFetch } from '../utils/api';
+import { getActiveOnlineGameId, setActiveOnlineGameId } from '../utils/onlineGameSession';
 import { activeBluetoothP2P } from '../utils/bluetoothP2p';
 import { saveOfflineGame } from '../utils/offlineDb';
 import { activeLocalP2P } from '../utils/p2pWebRtc';
 import { soundEngine, triggerHaptic } from '../utils/sound';
 import { ChessBoard } from '../components/chess/ChessBoard';
 import { PlayerBar } from '../components/chess/PlayerBar';
+import { LoadingState } from '../components/common/LoadingState';
 import { GameOverModal } from '../components/modals/GameOverModal';
 
 function parseTc(tc: string): { baseMs: number; incMs: number; untimed: boolean } {
   if (!tc || tc === 'untimed') return { baseMs: 0, incMs: 0, untimed: true };
   const [m, i] = tc.split('+').map(Number);
   return { baseMs: (m || 5) * 60_000, incMs: (i || 0) * 1000, untimed: false };
+}
+
+function safePeerAssetUrl(value: unknown): string | null {
+  if (typeof value !== 'string' || value.length > 2_048) return null;
+  if (/^https?:\/\/[^\s"'<>]+$/i.test(value)) return value;
+  if (/^\/(api\/uploads|frames)\/[a-zA-Z0-9._/-]+$/.test(value)) return value;
+  if (/^data:image\/(png|gif|jpeg|webp);base64,[a-zA-Z0-9+/=]+$/i.test(value) && value.length <= 100_000) {
+    return value;
+  }
+  return null;
+}
+
+function sanitizePeerShopItem(value: unknown, expectedType: ShopItem['type']): ShopItem | null {
+  if (!value || typeof value !== 'object') return null;
+  const item = value as Record<string, unknown>;
+  if (item.type !== expectedType || typeof item.id !== 'string' || item.id.length > 64) return null;
+  const safeText = (entry: unknown, max: number) =>
+    typeof entry === 'string' ? entry.slice(0, max) : '';
+  const rawConfig = item.cssConfig && typeof item.cssConfig === 'object'
+    ? item.cssConfig as Record<string, unknown>
+    : {};
+  const safeCss = (entry: unknown, max: number, pattern = /^[^{};<>]*$/) =>
+    typeof entry === 'string' && entry.length <= max && pattern.test(entry) ? entry : undefined;
+  const animation = ['shimmer', 'pulse', 'rainbow', 'none'].includes(String(rawConfig.animation))
+    ? rawConfig.animation as NonNullable<ShopItem['cssConfig']['animation']>
+    : undefined;
+  const frameShape = ['rectangular', 'chamfered', 'ornate', 'pixel'].includes(String(item.frameShape))
+    ? item.frameShape as NonNullable<ShopItem['frameShape']>
+    : null;
+  return {
+    id: item.id,
+    slug: safeText(item.slug, 64),
+    type: expectedType,
+    nameUz: safeText(item.nameUz, 80),
+    nameRu: safeText(item.nameRu, 80),
+    nameEn: safeText(item.nameEn, 80),
+    descriptionUz: safeText(item.descriptionUz, 300),
+    descriptionRu: safeText(item.descriptionRu, 300),
+    descriptionEn: safeText(item.descriptionEn, 300),
+    priceCoins: typeof item.priceCoins === 'number' && Number.isFinite(item.priceCoins) ? item.priceCoins : 0,
+    imageUrl: safePeerAssetUrl(item.imageUrl),
+    frameShape: expectedType === 'frame' ? frameShape : null,
+    cssClass: safeCss(item.cssClass, 64, /^[a-zA-Z0-9 _-]*$/) || null,
+    cssConfig: {
+      gradient: safeCss(rawConfig.gradient, 300, /^(linear|radial|conic)-gradient\([a-zA-Z0-9\s,#.%()+\-/]*\)$/i),
+      glow: safeCss(rawConfig.glow, 200),
+      animation,
+      borderColor: safeCss(rawConfig.borderColor, 40),
+      accentColor: safeCss(rawConfig.accentColor, 40),
+    },
+    isActive: true,
+    sortOrder: 0,
+  };
+}
+
+function sanitizePeerProfile(value: unknown): Partial<GamePlayerMeta> | null {
+  if (!value || typeof value !== 'object') return null;
+  const profile = value as Record<string, unknown>;
+  const displayName = typeof profile.displayName === 'string' ? profile.displayName.trim().slice(0, 48) : '';
+  if (!displayName) return null;
+  const rating = typeof profile.rating === 'number' && Number.isFinite(profile.rating)
+    ? Math.max(0, Math.min(4_000, Math.round(profile.rating)))
+    : 1_200;
+  return {
+    username: typeof profile.username === 'string' ? profile.username.slice(0, 24) : 'peer',
+    displayName,
+    avatarUrl: safePeerAssetUrl(profile.avatarUrl),
+    rating,
+    equippedFrame: sanitizePeerShopItem(profile.equippedFrame, 'frame'),
+    equippedEffect: sanitizePeerShopItem(profile.equippedEffect, 'effect'),
+    equippedAvatar: sanitizePeerShopItem(profile.equippedAvatar, 'avatar'),
+  };
 }
 
 export const GameScreen: React.FC = () => {
@@ -86,12 +160,36 @@ export const GameScreen: React.FC = () => {
 
   // Online State
   const [onlineState, setOnlineState] = useState<LiveGameState | null>(null);
+  const [onlineSide, setOnlineSide] = useState<'w' | 'b' | null>(null);
+  const onlineSideRef = useRef<'w' | 'b' | null>(null);
   const [displayClocks, setDisplayClocks] = useState<{ w: number; b: number }>({
     w: 300_000,
     b: 300_000,
   });
   const [chatMsgs, setChatMsgs] = useState<ChatMessage[]>([]);
   const [chatInput, setChatInput] = useState('');
+  const [remotePeerMeta, setRemotePeerMeta] = useState<Partial<GamePlayerMeta> | null>(null);
+  const localPeerProfileRef = useRef<Pick<
+    GamePlayerMeta,
+    'username' | 'displayName' | 'avatarUrl' | 'rating' | 'equippedFrame' | 'equippedEffect' | 'equippedAvatar'
+  >>({
+    username: user?.username || 'guest',
+    displayName: user?.displayName || 'Guest Player',
+    avatarUrl: user?.avatarUrl || null,
+    rating: user?.rating || 1_200,
+    equippedFrame: user?.equippedFrame || null,
+    equippedEffect: user?.equippedEffect || null,
+    equippedAvatar: user?.equippedAvatar || null,
+  });
+  localPeerProfileRef.current = {
+    username: user?.username || 'guest',
+    displayName: user?.displayName || 'Guest Player',
+    avatarUrl: user?.avatarUrl || null,
+    rating: user?.rating || 1_200,
+    equippedFrame: user?.equippedFrame || null,
+    equippedEffect: user?.equippedEffect || null,
+    equippedAvatar: user?.equippedAvatar || null,
+  };
   const [ratingDelta, setRatingDelta] = useState<{ white: number; black: number } | null>(null);
   const [coinRewards, setCoinRewards] = useState<{ white: number; black: number } | null>(null);
   const [confirmResign, setConfirmResign] = useState(false);
@@ -129,6 +227,19 @@ export const GameScreen: React.FC = () => {
     setResultModalOpen(false);
     shownOnlineResultRef.current = null;
   }, [roomId, soundEnabled]);
+
+  useEffect(() => {
+    setOnlineState(null);
+    setOnlineSide(null);
+    onlineSideRef.current = null;
+    setDisplayClocks({ w: 300_000, b: 300_000 });
+    setChatMsgs([]);
+    setChatInput('');
+    setRemotePeerMeta(null);
+    setRatingDelta(null);
+    setCoinRewards(null);
+    setConfirmResign(false);
+  }, [roomId]);
 
   const checkLocalTermination = useCallback(
     async (reasonOverride?: string, resultOverride?: string) => {
@@ -283,7 +394,7 @@ export const GameScreen: React.FC = () => {
     };
   }, [isBot, botLevel, paramSide, tcCfg.baseMs, tcCfg.incMs, tcCfg.untimed, fireMoveFeedback, checkLocalTermination, requestBotMove]);
 
-  // Local P2P & Web Bluetooth Receiver
+  // Initialize the local board once per local match; profile changes must not restart it.
   useEffect(() => {
     if (!isLocalPeer) return;
     localChessRef.current = new Chess();
@@ -293,9 +404,45 @@ export const GameScreen: React.FC = () => {
     setLocalResult('*');
     setLocalReason('');
     setViewPly(null);
+    setLocalClocks({ w: tcCfg.baseMs, b: tcCfg.baseMs });
+  }, [roomId, isLocalPeer, paramSide, tcCfg.baseMs]);
+
+  // Refresh peer cosmetics whenever the local account profile changes.
+  useEffect(() => {
+    if (!isLocalPeer) return;
+    const message = { type: 'profile' as const, payload: localPeerProfileRef.current };
+    if (isP2P) activeLocalP2P.send(message);
+    else if (isBle) void activeBluetoothP2P.send(message);
+  }, [
+    isLocalPeer,
+    isP2P,
+    isBle,
+    user?.username,
+    user?.displayName,
+    user?.avatarUrl,
+    user?.rating,
+    user?.equippedFrame,
+    user?.equippedEffect,
+    user?.equippedAvatar,
+  ]);
+
+  // Local P2P & Web Bluetooth Receiver
+  useEffect(() => {
+    if (!isLocalPeer) return;
+
+    const sendProfile = () => {
+      const message = { type: 'profile' as const, payload: localPeerProfileRef.current };
+      if (isP2P) activeLocalP2P.send(message);
+      else activeBluetoothP2P.send(message);
+    };
 
     const handlePeerMsg = (msg: { type: string; payload?: Record<string, unknown> }) => {
-      if (msg.type === 'move' && msg.payload) {
+      if (msg.type === 'profile') {
+        const profile = sanitizePeerProfile(msg.payload);
+        if (profile) setRemotePeerMeta(profile);
+      } else if (msg.type === 'profile_request') {
+        sendProfile();
+      } else if (msg.type === 'move' && msg.payload) {
         try {
           const mv = localChessRef.current.move({
             from: String(msg.payload.from),
@@ -354,7 +501,41 @@ export const GameScreen: React.FC = () => {
         pushToast('Bluetooth peer disconnected', 'error');
       };
     }
-  }, [isLocalPeer, isP2P, isBle, paramSide, peerName, fireMoveFeedback, checkLocalTermination, pushToast]);
+
+    let attempts = 0;
+    let sentAttempts = 0;
+    const handshakeTimer = window.setInterval(() => {
+      attempts += 1;
+      const ready = isP2P
+        ? activeLocalP2P.dc?.readyState === 'open' || Boolean(activeLocalP2P.broadcast)
+        : activeBluetoothP2P.isConnected();
+      if (ready) {
+        sendProfile();
+        const request = { type: 'profile_request' as const };
+        if (isP2P) activeLocalP2P.send(request);
+        else activeBluetoothP2P.send(request);
+        sentAttempts += 1;
+      }
+      if (sentAttempts >= 4 || attempts >= 20) window.clearInterval(handshakeTimer);
+    }, 300);
+
+    return () => {
+      window.clearInterval(handshakeTimer);
+      if (isP2P && activeLocalP2P.onMessage === handlePeerMsg) activeLocalP2P.onMessage = null;
+      if (isBle && activeBluetoothP2P.onMessage === handlePeerMsg) activeBluetoothP2P.onMessage = null;
+      if (isP2P) activeLocalP2P.onDisconnected = null;
+      if (isBle) activeBluetoothP2P.onDisconnected = null;
+    };
+  }, [
+    isLocalPeer,
+    isP2P,
+    isBle,
+    paramSide,
+    peerName,
+    fireMoveFeedback,
+    checkLocalTermination,
+    pushToast,
+  ]);
 
   // Offline Clock Tick
   useEffect(() => {
@@ -383,22 +564,36 @@ export const GameScreen: React.FC = () => {
       if (onlineState.white.userId === user.id) return 'w';
       if (onlineState.black.userId === user.id) return 'b';
     }
-    return null;
-  }, [isOnlineRoom, onlineState, user]);
+    return onlineSide;
+  }, [isOnlineRoom, onlineState, onlineSide, user]);
 
-  // Online Socket Room Subscription
+  // Online Socket Room Subscription: join on first mount and on every transport reconnect.
   useEffect(() => {
     if (!isOnlineRoom || !socket) return;
 
-    socket.emit('game:join', { gameId: roomId });
+    const joinCurrentGame = () => {
+      if (socket.connected) socket.emit('game:join', { gameId: roomId });
+    };
 
-    const onState = ({ game }: { game: LiveGameState }) => {
+    const onState = ({
+      game,
+      playerSide,
+    }: {
+      game: LiveGameState;
+      playerSide?: 'w' | 'b' | null;
+    }) => {
       if (!game || game.id !== roomId) return;
+      if (playerSide) {
+        onlineSideRef.current = playerSide;
+        setOnlineSide(playerSide);
+        setActiveOnlineGameId(game.id);
+      }
+
       setOnlineState((prev) => {
-        if (prev && game.moves.length > prev.moves.length) {
+        if (prev?.id === game.id && game.moves.length > prev.moves.length) {
           const last = game.moves[game.moves.length - 1];
           const ch = new Chess(game.fen);
-          const isSelf = myOnlineSide ? last.color === myOnlineSide : true;
+          const isSelf = onlineSideRef.current ? last.color === onlineSideRef.current : true;
           fireMoveFeedback({
             san: last.san,
             captured: last.san.includes('x'),
@@ -413,10 +608,33 @@ export const GameScreen: React.FC = () => {
       });
       setDisplayClocks({ w: game.whiteMs, b: game.blackMs });
       if (game.chat) setChatMsgs(game.chat);
+      if (game.status !== 'active' && getActiveOnlineGameId() === game.id) {
+        setActiveOnlineGameId(null);
+      }
       if (game.status === 'completed' && shownOnlineResultRef.current !== game.id) {
         shownOnlineResultRef.current = game.id;
         setResultModalOpen(true);
       }
+    };
+
+    const onOpponentStatus = ({ side, connected: playerConnected }: {
+      side: 'w' | 'b';
+      connected: boolean;
+    }) => {
+      setOnlineState((prev) =>
+        prev
+          ? {
+              ...prev,
+              ...(side === 'w'
+                ? { whiteDisconnected: !playerConnected }
+                : { blackDisconnected: !playerConnected }),
+            }
+          : prev
+      );
+    };
+
+    const onSpectators = ({ count }: { count: number }) => {
+      setOnlineState((prev) => (prev ? { ...prev, spectatorCount: count } : prev));
     };
 
     const onChatMsg = (msg: ChatMessage) => {
@@ -430,6 +648,7 @@ export const GameScreen: React.FC = () => {
     }) => {
       if (payload.game?.id !== roomId) return;
       setOnlineState(payload.game);
+      if (getActiveOnlineGameId() === payload.game.id) setActiveOnlineGameId(null);
       if (payload.ratingDelta) setRatingDelta(payload.ratingDelta);
       if (payload.coinRewards) setCoinRewards(payload.coinRewards);
       shownOnlineResultRef.current = payload.game.id;
@@ -440,26 +659,36 @@ export const GameScreen: React.FC = () => {
     };
 
     const onRematchStarted = ({ gameId }: { gameId: string }) => {
+      setActiveOnlineGameId(gameId);
       navigate(`/game/${gameId}`, { replace: true });
     };
 
     socket.on('game:state', onState);
+    socket.on('game:opponent_status', onOpponentStatus);
+    socket.on('game:spectators', onSpectators);
     socket.on('game:chat_message', onChatMsg);
     socket.on('game:over', onGameOver);
     socket.on('game:rematch_started', onRematchStarted);
+    socket.on('connect', joinCurrentGame);
+
+    if (socket.connected) joinCurrentGame();
 
     return () => {
       socket.off('game:state', onState);
+      socket.off('game:opponent_status', onOpponentStatus);
+      socket.off('game:spectators', onSpectators);
       socket.off('game:chat_message', onChatMsg);
       socket.off('game:over', onGameOver);
       socket.off('game:rematch_started', onRematchStarted);
+      socket.off('connect', joinCurrentGame);
     };
-  }, [isOnlineRoom, roomId, socket, fireMoveFeedback, hapticsEnabled, soundEnabled, refreshProfile, navigate, myOnlineSide]);
+  }, [isOnlineRoom, roomId, socket, fireMoveFeedback, hapticsEnabled, soundEnabled, refreshProfile, navigate]);
 
   // Smooth local clock countdown for Online Room
   useEffect(() => {
-    if (!isOnlineRoom || !onlineState || onlineState.status !== 'active') return;
+    if (!isOnlineRoom || !connected || !onlineState || onlineState.status !== 'active') return;
     if (onlineState.moves.length < 2) return;
+    if (onlineState.turn === 'w' ? onlineState.whiteDisconnected : onlineState.blackDisconnected) return;
     const timer = window.setInterval(() => {
       setDisplayClocks((prev) => {
         const nextVal = Math.max(0, prev[onlineState.turn] - 100);
@@ -477,7 +706,7 @@ export const GameScreen: React.FC = () => {
       });
     }, 100);
     return () => window.clearInterval(timer);
-  }, [isOnlineRoom, onlineState, myOnlineSide, soundEnabled]);
+  }, [isOnlineRoom, connected, onlineState, myOnlineSide, soundEnabled]);
 
   const baseOrientation: 'w' | 'b' = useMemo(() => {
     if (isBot || isLocalPeer) return paramSide;
@@ -719,45 +948,74 @@ export const GameScreen: React.FC = () => {
     a.click();
   };
 
+  const localPeerPlayerForSide = (side: 'w' | 'b'): GamePlayerMeta => {
+    if (side === paramSide) {
+      return {
+        userId: user?.id || null,
+        username: user?.username || 'guest',
+        displayName: user?.displayName || 'Guest Player',
+        rating: user?.rating || 1_200,
+        avatarUrl: user?.avatarUrl || null,
+        equippedFrame: user?.equippedFrame || null,
+        equippedEffect: user?.equippedEffect || null,
+        equippedAvatar: user?.equippedAvatar || null,
+        isGuest: !user,
+      };
+    }
+    return {
+      userId: null,
+      username: remotePeerMeta?.username || 'local_peer',
+      displayName: remotePeerMeta?.displayName || peerName,
+      rating: remotePeerMeta?.rating || 1_200,
+      avatarUrl: remotePeerMeta?.avatarUrl || null,
+      equippedFrame: remotePeerMeta?.equippedFrame || null,
+      equippedEffect: remotePeerMeta?.equippedEffect || null,
+      equippedAvatar: remotePeerMeta?.equippedAvatar || null,
+    };
+  };
+
   const whiteMeta: GamePlayerMeta =
     isOnlineRoom && onlineState
       ? onlineState.white
-      : {
-          userId: null,
-          username: 'white',
-          displayName:
-            isBot && paramSide === 'b'
-              ? t.botModal.levels[botLevel as 1 | 2 | 3 | 4 | 5]
-              : isLocalPeer && paramSide === 'b'
-              ? peerName
-              : user?.displayName || t.playModal.sideWhite,
-          rating: isBot && paramSide === 'b' ? 700 + botLevel * 250 : user?.rating || 1200,
-          avatarUrl: isBot && paramSide === 'b' ? null : user?.avatarUrl || null,
-          equippedFrame: isBot && paramSide === 'b' ? null : user?.equippedFrame || null,
-          equippedEffect: isBot && paramSide === 'b' ? null : user?.equippedEffect || null,
-        };
+      : isLocalPeer
+        ? localPeerPlayerForSide('w')
+        : {
+            userId: null,
+            username: 'white',
+            displayName:
+              isBot && paramSide === 'b'
+                ? t.botModal.levels[botLevel as 1 | 2 | 3 | 4 | 5]
+                : user?.displayName || t.playModal.sideWhite,
+            rating: isBot && paramSide === 'b' ? 700 + botLevel * 250 : user?.rating || 1_200,
+            avatarUrl: isBot && paramSide === 'b' ? null : user?.avatarUrl || null,
+            equippedFrame: isBot && paramSide === 'b' ? null : user?.equippedFrame || null,
+            equippedEffect: isBot && paramSide === 'b' ? null : user?.equippedEffect || null,
+            equippedAvatar: isBot && paramSide === 'b' ? null : user?.equippedAvatar || null,
+          };
 
   const blackMeta: GamePlayerMeta =
     isOnlineRoom && onlineState
       ? onlineState.black
-      : {
-          userId: null,
-          username: 'black',
-          displayName:
-            isBot && paramSide === 'w'
-              ? t.botModal.levels[botLevel as 1 | 2 | 3 | 4 | 5]
-              : isLocalPeer && paramSide === 'w'
-              ? peerName
-              : isPassPlay
-              ? t.playModal.sideBlack
-              : user?.displayName || t.playModal.sideBlack,
-          rating: isBot && paramSide === 'w' ? 700 + botLevel * 250 : 1200,
-          avatarUrl: isBot && paramSide === 'w' ? null : isPassPlay ? null : user?.avatarUrl || null,
-          equippedFrame:
-            isBot && paramSide === 'w' ? null : isPassPlay ? null : user?.equippedFrame || null,
-          equippedEffect:
-            isBot && paramSide === 'w' ? null : isPassPlay ? null : user?.equippedEffect || null,
-        };
+      : isLocalPeer
+        ? localPeerPlayerForSide('b')
+        : {
+            userId: null,
+            username: 'black',
+            displayName:
+              isBot && paramSide === 'w'
+                ? t.botModal.levels[botLevel as 1 | 2 | 3 | 4 | 5]
+                : isPassPlay
+                  ? t.playModal.sideBlack
+                  : user?.displayName || t.playModal.sideBlack,
+            rating: isBot && paramSide === 'w' ? 700 + botLevel * 250 : 1_200,
+            avatarUrl: isBot && paramSide === 'w' ? null : isPassPlay ? null : user?.avatarUrl || null,
+            equippedFrame:
+              isBot && paramSide === 'w' ? null : isPassPlay ? null : user?.equippedFrame || null,
+            equippedEffect:
+              isBot && paramSide === 'w' ? null : isPassPlay ? null : user?.equippedEffect || null,
+            equippedAvatar:
+              isBot && paramSide === 'w' ? null : isPassPlay ? null : user?.equippedAvatar || null,
+          };
 
   const topColor: 'w' | 'b' = orientation === 'w' ? 'b' : 'w';
   const bottomColor: 'w' | 'b' = orientation;
@@ -779,6 +1037,12 @@ export const GameScreen: React.FC = () => {
   const bottomDisconnected =
     isOnlineRoom &&
     (bottomColor === 'w' ? onlineState?.whiteDisconnected : onlineState?.blackDisconnected);
+  const opponentDisconnected = Boolean(
+    isOnlineRoom &&
+      onlineState &&
+      myOnlineSide &&
+      (myOnlineSide === 'w' ? onlineState.blackDisconnected : onlineState.whiteDisconnected)
+  );
 
   const incomingDrawOffer =
     isOnlineRoom &&
@@ -793,9 +1057,18 @@ export const GameScreen: React.FC = () => {
       {/* Board Column */}
       <div className="lg:col-span-7 xl:col-span-8 space-y-2 max-w-[580px] w-full mx-auto">
         {isOnlineRoom && !connected && (
-          <div className="rounded-lg bg-amber-500/20 border border-amber-500/40 px-3 py-2 text-xs font-bold text-amber-500 flex items-center gap-2">
-            <RiWifiOffLine className="h-4 w-4 shrink-0" />
+          <div role="status" className="rounded-lg bg-amber-500/20 border border-amber-500/40 px-3 py-2 text-xs font-bold text-amber-500 flex items-center gap-2">
+            <RiWifiOffLine className="h-4 w-4 shrink-0 animate-pulse" />
             {t.status.reconnecting}
+          </div>
+        )}
+        {isOnlineRoom && connected && !onlineState && (
+          <LoadingState label={t.common.loading} className="min-h-16 rounded-lg apk-surface py-3" />
+        )}
+        {opponentDisconnected && (
+          <div role="status" className="flex items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/15 px-3 py-2 text-xs font-bold text-amber-500">
+            <RiWifiOffLine className="h-4 w-4 shrink-0" />
+            {t.game.opponentDisconnected}
           </div>
         )}
 
@@ -807,6 +1080,7 @@ export const GameScreen: React.FC = () => {
           isGameActive={isGameActive}
           untimed={!isOnlineRoom && tcCfg.untimed}
           disconnected={Boolean(topDisconnected)}
+          disconnectLabel={t.status.offline}
           fen={displayedFen}
           pieceTheme={pieceTheme}
         />
@@ -856,6 +1130,7 @@ export const GameScreen: React.FC = () => {
           isGameActive={isGameActive}
           untimed={!isOnlineRoom && tcCfg.untimed}
           disconnected={Boolean(bottomDisconnected)}
+          disconnectLabel={t.status.offline}
           fen={displayedFen}
           pieceTheme={pieceTheme}
         />

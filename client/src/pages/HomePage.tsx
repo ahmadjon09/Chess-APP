@@ -19,6 +19,7 @@ import { useAuth } from '../context/AuthContext';
 import { useSettings } from '../context/SettingsContext';
 import { useSocket } from '../context/SocketContext';
 import { useToast } from '../context/ToastContext';
+import useSWR from 'swr';
 import { apiFetch } from '../utils/api';
 import {
   cacheImageAssets,
@@ -33,6 +34,7 @@ import type {
   UserProfile,
 } from '../types';
 import { ChessBoard } from '../components/chess/ChessBoard';
+import { LoadingState } from '../components/common/LoadingState';
 import { UserIdentity } from '../components/common/UserIdentity';
 
 export const HomePage: React.FC = () => {
@@ -43,13 +45,12 @@ export const HomePage: React.FC = () => {
   const navigate = useNavigate();
 
   const [selectedTc, setSelectedTc] = useState<TimeControlKey>('5+0');
-  const [topPlayers, setTopPlayers] = useState<LeaderboardEntry[]>([]);
   const [offlineGames, setOfflineGames] = useState<OfflineGameRecord[]>([]);
   const [claimingBonus, setClaimingBonus] = useState(false);
 
   // Quick Player Search when logged in
   const [playerQuery, setPlayerQuery] = useState('');
-  const [playerHits, setPlayerHits] = useState<PlayerSearchResult[]>([]);
+  const [debouncedPlayerQuery, setDebouncedPlayerQuery] = useState('');
 
   // Interactive Sandbox Board
   const [demoChess] = useState(() => new Chess());
@@ -57,48 +58,47 @@ export const HomePage: React.FC = () => {
   const [demoLastMove, setDemoLastMove] = useState<{ from: string; to: string } | null>(null);
   const [demoOrientation, setDemoOrientation] = useState<'w' | 'b'>('w');
 
-  useEffect(() => {
-    apiFetch<{ entries: LeaderboardEntry[] }>('/api/leaderboard?period=alltime', {
-      skipAuth: true,
-    })
-      .then((res) => {
-        const list = (res.entries || []).slice(0, 5);
-        setTopPlayers(list);
-        cacheImageAssets(list.flatMap((p) => [p.avatarUrl, p.equippedFrame?.imageUrl]));
-      })
-      .catch(() => {});
+  const {
+    data: leaderboardData,
+    error: leaderboardError,
+    isLoading: leaderboardLoading,
+    mutate: mutateLeaderboard,
+  } = useSWR<{ entries: LeaderboardEntry[] }>('/api/leaderboard?period=alltime');
+  const topPlayers = leaderboardData?.entries.slice(0, 5) || [];
 
+  const playerSearchKey =
+    user && debouncedPlayerQuery.trim()
+      ? `/api/players?q=${encodeURIComponent(debouncedPlayerQuery.trim())}&limit=5`
+      : null;
+  const {
+    data: playerSearchData,
+    error: playerSearchError,
+    mutate: mutatePlayerSearch,
+  } = useSWR<{ players: PlayerSearchResult[] }>(playerSearchKey);
+  const playerHits = playerSearchData?.players || [];
+
+  useEffect(() => {
     listOfflineGames(4)
       .then((list) => setOfflineGames(list))
       .catch(() => {});
   }, []);
 
   useEffect(() => {
-    if (!user || !playerQuery.trim()) {
-      setPlayerHits([]);
-      return;
+    const timer = window.setTimeout(() => setDebouncedPlayerQuery(playerQuery), 180);
+    return () => window.clearTimeout(timer);
+  }, [playerQuery]);
+
+  useEffect(() => {
+    if (leaderboardData?.entries) {
+      cacheImageAssets(leaderboardData.entries.slice(0, 5).flatMap((p) => [p.avatarUrl, p.equippedAvatar?.imageUrl, p.equippedFrame?.imageUrl, p.equippedEffect?.imageUrl]));
     }
-    let active = true;
-    const timer = window.setTimeout(() => {
-      apiFetch<{ players: PlayerSearchResult[] }>(
-        `/api/players?q=${encodeURIComponent(playerQuery.trim())}&limit=5`,
-        { skipAuth: true }
-      )
-        .then((res) => {
-          if (!active) return;
-          const hits = res.players || [];
-          setPlayerHits(hits);
-          cacheImageAssets(hits.flatMap((p) => [p.avatarUrl, p.equippedFrame?.imageUrl]));
-        })
-        .catch(() => {
-          if (active) setPlayerHits([]);
-        });
-    }, 180);
-    return () => {
-      active = false;
-      window.clearTimeout(timer);
-    };
-  }, [playerQuery, user]);
+  }, [leaderboardData]);
+
+  useEffect(() => {
+    if (playerSearchData?.players) {
+      cacheImageAssets(playerSearchData.players.flatMap((p) => [p.avatarUrl, p.equippedAvatar?.imageUrl, p.equippedFrame?.imageUrl, p.equippedEffect?.imageUrl]));
+    }
+  }, [playerSearchData]);
 
   const handleDemoMove = useCallback(
     (move: { from: string; to: string; promotion?: 'q' | 'r' | 'b' | 'n' }) => {
@@ -217,7 +217,7 @@ export const HomePage: React.FC = () => {
                 className="w-full rounded-xl apk-input pl-10 pr-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#81B64C]/50"
               />
               {playerHits.length > 0 && (
-                <div className="absolute inset-x-0 top-12 z-30 rounded-xl apk-surface shadow-xl border border-[var(--border-strong)] divide-y divide-[var(--border-hairline)] overflow-hidden">
+                <div className="absolute inset-x-0 top-12 z-30 overflow-hidden rounded-xl border border-[var(--border-strong)] apk-surface shadow-xl divide-y divide-[var(--border-hairline)]">
                   {playerHits.map((hit) => (
                     <button
                       key={hit.id}
@@ -232,6 +232,7 @@ export const HomePage: React.FC = () => {
                         displayName={hit.displayName}
                         username={hit.username}
                         avatarUrl={hit.avatarUrl}
+                        avatarItem={hit.equippedAvatar}
                         rating={hit.rating}
                         frame={hit.equippedFrame}
                         effect={hit.equippedEffect}
@@ -243,6 +244,15 @@ export const HomePage: React.FC = () => {
                     </button>
                   ))}
                 </div>
+              )}
+              {playerSearchError && debouncedPlayerQuery.trim() && playerHits.length === 0 && (
+                <button
+                  type="button"
+                  onClick={() => mutatePlayerSearch()}
+                  className="absolute inset-x-0 top-12 z-30 rounded-xl border border-[var(--border-strong)] apk-surface p-3 text-xs txt-muted shadow-xl"
+                >
+                  {t.common.error} · {t.common.retry}
+                </button>
               )}
             </div>
           )}
@@ -395,8 +405,18 @@ export const HomePage: React.FC = () => {
               {t.nav.ranks} →
             </button>
           </div>
-          {topPlayers.length === 0 ? (
-            <p className="text-xs txt-muted py-4 text-center">{t.common.loading}</p>
+          {leaderboardLoading && !leaderboardData ? (
+            <LoadingState label={t.common.loading} className="min-h-16 py-4 text-xs" />
+          ) : leaderboardError && !leaderboardData ? (
+            <button
+              type="button"
+              onClick={() => mutateLeaderboard()}
+              className="w-full py-4 text-center text-xs txt-muted"
+            >
+              {t.common.error} · {t.common.retry}
+            </button>
+          ) : topPlayers.length === 0 ? (
+            <p className="text-xs txt-muted py-4 text-center">{t.leaderboard.empty}</p>
           ) : (
             <div className="divide-y divide-[var(--border-hairline)]">
               {topPlayers.map((p) => (
@@ -414,6 +434,7 @@ export const HomePage: React.FC = () => {
                       displayName={p.displayName}
                       username={p.username}
                       avatarUrl={p.avatarUrl}
+                      avatarItem={p.equippedAvatar}
                       rating={p.rating}
                       frame={p.equippedFrame}
                       effect={p.equippedEffect}
