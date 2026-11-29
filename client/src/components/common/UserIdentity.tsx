@@ -33,6 +33,7 @@ export const AvatarWithFrame: React.FC<{
 }> = ({ avatarUrl, avatarItem, displayName, frame, size = 'sm' }) => {
   const s = SIZE_MAP[size];
   const imgSrc = resolveAssetUrl(avatarItem?.imageUrl || avatarUrl);
+  const frameSrc = resolveAssetUrl(frame?.imageUrl);
   const srcSet = imgSrc && /\/avatars\/[0-9a-f-]{36}\/original\.webp$/i.test(imgSrc)
     ? `${imgSrc.replace(/original\.webp$/, 'thumb.webp')} 96w, ${imgSrc.replace(/original\.webp$/, 'medium.webp')} 256w, ${imgSrc} 512w`
     : undefined;
@@ -45,7 +46,7 @@ export const AvatarWithFrame: React.FC<{
       : frame?.frameShape === 'pixel'
       ? 'rounded-none'
       : 'rounded-md';
-  const avatarInset = 'inset-0';
+  const avatarInset = frameSrc ? 'inset-[0.667%]' : 'inset-0';
 
   return (
     <div className={`relative shrink-0 select-none ${s.box}`}>
@@ -60,8 +61,14 @@ export const AvatarWithFrame: React.FC<{
           </span>
         )}
       </div>
-
-
+      {frameSrc && (
+        <img
+          src={frameSrc}
+          alt=""
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 h-full w-full object-fill"
+        />
+      )}
     </div>
   );
 };
