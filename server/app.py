@@ -24,7 +24,7 @@ async def lifespan(app):
     # Node dependencies before launching the backend on a private port.
     subprocess.run(["npm", "ci", "--omit=dev"], cwd=ROOT, check=True)
     env = os.environ.copy()
-    env.update(PORT=str(BACKEND_PORT), NODE_ENV="production")
+    env.update(PORT=str(BACKEND_PORT), HOST="127.0.0.1", NODE_ENV="production")
     backend = subprocess.Popen(["node", "server.js"], cwd=ROOT, env=env)
     app.state.http = httpx.AsyncClient(timeout=30.0, follow_redirects=False)
     try:
@@ -67,7 +67,7 @@ async def proxy_websocket(client: WebSocket):
     url = f'ws://127.0.0.1:{BACKEND_PORT}/socket.io/' + (f'?{query}' if query else '')
     headers = {k: v for k, v in client.headers.items() if k.lower() in {'cookie', 'authorization'}}
     try:
-        async with websockets.connect(url, origin=client.headers.get('origin'), additional_headers=headers) as upstream:
+        async with websockets.connect(url, origin=client.headers.get('origin'), extra_headers=headers) as upstream:
             await client.accept()
 
             async def to_backend():
@@ -100,7 +100,7 @@ async def proxy_websocket(client: WebSocket):
 with gr.Blocks(title='FARZIN Chess') as ui:
     gr.Markdown('# FARZIN Chess\n\n## In deployment')
 
-app = gr.mount_gradio_app(app, ui, path='/')
+app = gr.mount_gradio_app(app, ui, path='/', ssr_mode=False)
 
 if __name__ == '__main__':
-    uvicorn.run(app, host='0.0.0.0', port=int(os.environ.get('PORT', '7860')))
+    uvicorn.run(app, host='0.0.0.0', port=int(os.environ.get('GRADIO_SERVER_PORT', '7860')))

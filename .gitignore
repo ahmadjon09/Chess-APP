@@ -4,6 +4,8 @@ dist/
 build/
 coverage/
 .vite/
+.wrangler/
+.dev.vars*
 
 # Local environment and runtime data
 .env
