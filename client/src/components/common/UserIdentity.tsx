@@ -8,6 +8,7 @@ interface UserIdentityProps {
   username?: string;
   displayName: string;
   avatarUrl?: string | null;
+  avatarItem?: ShopItem | null;
   rating?: number;
   frame?: ShopItem | null;
   effect?: ShopItem | null;
@@ -25,12 +26,13 @@ const SIZE_MAP = {
 
 export const AvatarWithFrame: React.FC<{
   avatarUrl?: string | null;
+  avatarItem?: ShopItem | null;
   displayName: string;
   frame?: ShopItem | null;
   size?: 'xs' | 'sm' | 'md' | 'lg';
-}> = ({ avatarUrl, displayName, frame, size = 'sm' }) => {
+}> = ({ avatarUrl, avatarItem, displayName, frame, size = 'sm' }) => {
   const s = SIZE_MAP[size];
-  const imgSrc = resolveAssetUrl(avatarUrl);
+  const imgSrc = resolveAssetUrl(avatarItem?.imageUrl || avatarUrl);
   const frameSrc = resolveAssetUrl(frame?.imageUrl);
   const initials = (displayName || 'F').slice(0, 2).toUpperCase();
 
@@ -40,11 +42,12 @@ export const AvatarWithFrame: React.FC<{
       : frame?.frameShape === 'pixel'
       ? 'rounded-none'
       : 'rounded-md';
+  const avatarInset = frameSrc ? 'inset-[0.667%]' : frame ? 'inset-[1px]' : 'inset-0';
 
   return (
     <div className={`relative shrink-0 select-none ${s.box}`}>
       <div
-        className={`h-full w-full overflow-hidden ${shapeRadius} apk-elevated flex items-center justify-center`}
+        className={`absolute ${avatarInset} overflow-hidden ${shapeRadius} apk-elevated flex items-center justify-center`}
       >
         {imgSrc ? (
           <img src={imgSrc} alt={displayName} className="h-full w-full object-cover" loading="lazy" />
@@ -59,7 +62,7 @@ export const AvatarWithFrame: React.FC<{
         <img
           src={frameSrc}
           alt=""
-          className={`pointer-events-none absolute -inset-[5%] h-[110%] w-[110%] object-fill ${shapeRadius}`}
+          className={`pointer-events-none absolute inset-0 h-full w-full object-fill ${shapeRadius}`}
           aria-hidden="true"
         />
       )}
@@ -93,6 +96,7 @@ export const UserIdentity: React.FC<UserIdentityProps> = ({
   username,
   displayName,
   avatarUrl,
+  avatarItem,
   rating,
   frame,
   effect,
@@ -108,7 +112,7 @@ export const UserIdentity: React.FC<UserIdentityProps> = ({
       onClick={onClick}
       className={`flex items-center gap-2.5 min-w-0 text-left ${onClick ? 'hover:opacity-90 active:scale-[0.99] transition' : ''}`}
     >
-      <AvatarWithFrame avatarUrl={avatarUrl} displayName={displayName} frame={frame} size={size} />
+      <AvatarWithFrame avatarUrl={avatarUrl} avatarItem={avatarItem} displayName={displayName} frame={frame} size={size} />
       <div className="min-w-0 flex flex-col">
         <div className="flex items-center gap-1.5 min-w-0">
           <UsernameStyled displayName={displayName} effect={effect} className={s.text} />

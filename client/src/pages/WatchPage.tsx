@@ -1,36 +1,21 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { RiBroadcastLine, RiEyeLine, RiRefreshLine } from 'react-icons/ri';
 import { useSettings } from '../context/SettingsContext';
 import type { LiveGameSummary } from '../types';
-import { apiFetch } from '../utils/api';
+import useSWR from 'swr';
+import { LoadingSkeleton } from '../components/common/LoadingState';
 
 export const WatchPage: React.FC = () => {
   const { t } = useSettings();
   const navigate = useNavigate();
 
-  const [games, setGames] = useState<LiveGameSummary[]>([]);
-  const [loading, setLoading] = useState(true);
-
-  const load = async () => {
-    setLoading(true);
-    try {
-      const res = await apiFetch<{ games: LiveGameSummary[] }>('/api/games/live', {
-        skipAuth: true,
-      });
-      setGames(res.games || []);
-    } catch {
-      // ignore offline
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    load();
-    const timer = window.setInterval(load, 8000);
-    return () => window.clearInterval(timer);
-  }, []);
+  const { data, error, isLoading, isValidating, mutate } = useSWR<{ games: LiveGameSummary[] }>(
+    '/api/games/live',
+    { refreshInterval: 8_000, revalidateOnFocus: true }
+  );
+  const games = data?.games || [];
+  const loading = isLoading || isValidating;
 
   return (
     <div className="space-y-4">
@@ -44,7 +29,7 @@ export const WatchPage: React.FC = () => {
         </div>
         <button
           type="button"
-          onClick={load}
+          onClick={() => mutate()}
           className="btn-chess-secondary rounded-lg px-3 py-2 text-xs font-bold flex items-center gap-1.5"
         >
           <RiRefreshLine className={loading ? 'animate-spin' : ''} />
@@ -52,7 +37,11 @@ export const WatchPage: React.FC = () => {
         </button>
       </div>
 
-      {games.length === 0 ? (
+      {isLoading && !data ? (
+        <LoadingSkeleton count={4} variant="cards" />
+      ) : error && !data ? (
+        <div className="rounded-xl apk-surface p-8 text-center text-sm txt-muted">{t.common.error}</div>
+      ) : games.length === 0 ? (
         <div className="rounded-xl apk-surface p-8 text-center space-y-3">
           <p className="text-sm txt-muted">{t.home.noLiveGames}</p>
           <button

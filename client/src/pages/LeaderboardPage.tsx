@@ -3,31 +3,27 @@ import { useNavigate } from 'react-router-dom';
 import { RiSearchLine, RiTrophyFill } from 'react-icons/ri';
 import { useSettings } from '../context/SettingsContext';
 import type { LeaderboardEntry } from '../types';
-import { apiFetch } from '../utils/api';
+import useSWR from 'swr';
 import { cacheImageAssets } from '../utils/offlineDb';
+import { LoadingSkeleton } from '../components/common/LoadingState';
 import { UserIdentity } from '../components/common/UserIdentity';
 
 export const LeaderboardPage: React.FC = () => {
   const { t } = useSettings();
   const navigate = useNavigate();
   const [period, setPeriod] = useState<'weekly' | 'monthly' | 'alltime'>('alltime');
-  const [entries, setEntries] = useState<LeaderboardEntry[]>([]);
   const [search, setSearch] = useState('');
-  const [loading, setLoading] = useState(true);
+  const { data, error, isLoading, mutate } = useSWR<{ entries: LeaderboardEntry[] }>(
+    `/api/leaderboard?period=${period}`
+  );
+  const entries = data?.entries || [];
+  const loading = isLoading && !data;
 
   useEffect(() => {
-    setLoading(true);
-    apiFetch<{ entries: LeaderboardEntry[] }>(`/api/leaderboard?period=${period}`, {
-      skipAuth: true,
-    })
-      .then((res) => {
-        const list = res.entries || [];
-        setEntries(list);
-        cacheImageAssets(list.flatMap((e) => [e.avatarUrl, e.equippedFrame?.imageUrl]));
-      })
-      .catch(() => setEntries([]))
-      .finally(() => setLoading(false));
-  }, [period]);
+    if (data?.entries) {
+      cacheImageAssets(data.entries.flatMap((e) => [e.avatarUrl, e.equippedAvatar?.imageUrl, e.equippedFrame?.imageUrl, e.equippedEffect?.imageUrl]));
+    }
+  }, [data]);
 
   const filtered = entries.filter(
     (e) =>
@@ -76,7 +72,11 @@ export const LeaderboardPage: React.FC = () => {
 
       <div className="rounded-xl apk-surface overflow-hidden">
         {loading ? (
-          <div className="p-8 text-center text-sm txt-muted">{t.common.loading}</div>
+          <div className="p-4"><LoadingSkeleton count={5} /></div>
+        ) : error && !data ? (
+          <button type="button" onClick={() => mutate()} className="w-full p-8 text-center text-sm txt-muted hover:txt-primary">
+            {t.common.error} · {t.common.retry}
+          </button>
         ) : filtered.length === 0 ? (
           <div className="p-8 text-center text-sm txt-muted">{t.leaderboard.empty}</div>
         ) : (
@@ -106,6 +106,7 @@ export const LeaderboardPage: React.FC = () => {
                     displayName={item.displayName}
                     username={item.username}
                     avatarUrl={item.avatarUrl}
+                    avatarItem={item.equippedAvatar}
                     rating={item.rating}
                     frame={item.equippedFrame}
                     effect={item.equippedEffect}

@@ -21,6 +21,8 @@ import { SettingsModal } from './components/modals/SettingsModal';
 import { AuthModal } from './components/modals/AuthModal';
 import { AvatarCropModal } from './components/modals/AvatarCropModal';
 import { ShopItemModal } from './components/modals/ShopItemModal';
+import { apiSWRFetcher } from './utils/api';
+import { SWRConfig } from 'swr';
 
 const SeoLangSync: React.FC<{ forceLang: 'uz' | 'ru' }> = ({ forceLang }) => {
   const { updateSettings } = useSettings();
@@ -39,9 +41,10 @@ const AppRoutes: React.FC = () => {
     if (matchedGame) {
       const targetId = matchedGame.id;
       clearMatchedGame();
-      navigate(`/game/${targetId}`, { replace: true });
+      const targetPath = `/game/${targetId}`;
+      if (location.pathname !== targetPath) navigate(targetPath, { replace: true });
     }
-  }, [matchedGame, clearMatchedGame, navigate]);
+  }, [matchedGame, clearMatchedGame, navigate, location.pathname]);
 
   const isModalRoute =
     location.pathname.startsWith('/play/') ||
@@ -92,17 +95,29 @@ const AppRoutes: React.FC = () => {
 
 export const App: React.FC = () => {
   return (
-    <BrowserRouter>
-      <ToastProvider>
-        <SettingsProvider>
-          <AuthProvider>
-            <SocketProvider>
-              <AppRoutes />
-            </SocketProvider>
-          </AuthProvider>
-        </SettingsProvider>
-      </ToastProvider>
-    </BrowserRouter>
+    <SWRConfig
+      value={{
+        fetcher: apiSWRFetcher,
+        dedupingInterval: 5_000,
+        focusThrottleInterval: 30_000,
+        keepPreviousData: true,
+        revalidateOnFocus: true,
+        revalidateOnReconnect: true,
+        shouldRetryOnError: false,
+      }}
+    >
+      <BrowserRouter>
+        <ToastProvider>
+          <SettingsProvider>
+            <AuthProvider>
+              <SocketProvider>
+                <AppRoutes />
+              </SocketProvider>
+            </AuthProvider>
+          </SettingsProvider>
+        </ToastProvider>
+      </BrowserRouter>
+    </SWRConfig>
   );
 };
 

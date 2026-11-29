@@ -112,7 +112,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto p-3 sm:p-4 bg-black/70 backdrop-blur-[2px]"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -120,7 +120,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
       aria-modal="true"
       aria-label={headline}
     >
-      <div className="w-full max-w-sm rounded-2xl apk-surface overflow-hidden shadow-2xl border border-[var(--border-strong)]">
+      <div className="w-full max-w-sm max-h-[90dvh] overflow-y-auto overscroll-contain rounded-2xl apk-surface shadow-2xl border border-[var(--border-strong)]">
         {/* Chess.com-style Colored Result Banner */}
         <div className={`relative px-5 pt-5 pb-4 text-center ${headerBg}`}>
           <button
@@ -167,6 +167,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
                 )}
                 <AvatarWithFrame
                   avatarUrl={white.avatarUrl}
+                  avatarItem={white.equippedAvatar}
                   displayName={white.displayName}
                   frame={white.equippedFrame}
                   size="md"
@@ -230,6 +231,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
                 )}
                 <AvatarWithFrame
                   avatarUrl={black.avatarUrl}
+                  avatarItem={black.equippedAvatar}
                   displayName={black.displayName}
                   frame={black.equippedFrame}
                   size="md"

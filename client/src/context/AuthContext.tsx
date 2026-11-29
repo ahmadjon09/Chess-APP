@@ -82,7 +82,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     writeCachedUserSync(u);
     setOfflineCache('cached_user_profile', u);
     if (u) {
-      cacheImageAssets([u.avatarUrl, u.equippedFrame?.imageUrl]);
+      cacheImageAssets([
+        u.avatarUrl,
+        u.equippedAvatar?.imageUrl,
+        u.equippedFrame?.imageUrl,
+        u.equippedEffect?.imageUrl,
+        ...(u.ownedItems || []).map((item) => item.imageUrl),
+      ]);
     }
   }, []);
 

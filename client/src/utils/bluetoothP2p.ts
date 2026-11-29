@@ -5,7 +5,7 @@
  */
 
 export interface BleChessMessage {
-  type: 'move' | 'resign' | 'chat' | 'rematch';
+  type: 'move' | 'resign' | 'chat' | 'rematch' | 'profile' | 'profile_request';
   payload?: Record<string, unknown>;
 }
 

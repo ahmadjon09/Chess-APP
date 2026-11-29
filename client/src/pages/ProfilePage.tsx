@@ -16,6 +16,8 @@ import { useSettings } from '../context/SettingsContext';
 import { useToast } from '../context/ToastContext';
 import { apiFetch } from '../utils/api';
 import { listOfflineGames, type OfflineGameRecord } from '../utils/offlineDb';
+import useSWR from 'swr';
+import { LoadingSkeleton } from '../components/common/LoadingState';
 import type { ModeBreakdown, RatingHistoryPoint, SyncedOfflineGame, UserProfile } from '../types';
 import {
   ModeAndColorChart,
@@ -47,37 +49,41 @@ export const ProfilePage: React.FC = () => {
   const { pushToast } = useToast();
   const navigate = useNavigate();
 
+  const [username, setUsername] = useState(user?.username || '');
+  const [email, setEmail] = useState(user?.email || '');
   const [displayName, setDisplayName] = useState(user?.displayName || '');
+  const [bio, setBio] = useState(user?.bio || '');
   const [saving, setSaving] = useState(false);
-  const [recentGames, setRecentGames] = useState<any[]>([]);
-  const [syncedOffline, setSyncedOffline] = useState<SyncedOfflineGame[]>([]);
   const [localOffline, setLocalOffline] = useState<OfflineGameRecord[]>([]);
-  const [ratingHistory, setRatingHistory] = useState<RatingHistoryPoint[]>([]);
-  const [modeBreakdown, setModeBreakdown] = useState<ModeBreakdown>(EMPTY_BREAKDOWN);
   const [historyTab, setHistoryTab] = useState<'online' | 'offline'>('online');
 
+  const profileGamesKey = user && isOnline ? (['/api/users/me/games', user.id] as const) : null;
+  const {
+    data: profileGames,
+    error: profileGamesError,
+    isLoading: profileGamesLoading,
+    mutate: mutateProfileGames,
+  } = useSWR<{
+    games: any[];
+    offlineGames: SyncedOfflineGame[];
+    ratingHistory: RatingHistoryPoint[];
+    modeBreakdown: ModeBreakdown;
+  }>(profileGamesKey);
+  const recentGames = profileGames?.games || [];
+  const syncedOffline = profileGames?.offlineGames || [];
+  const ratingHistory = profileGames?.ratingHistory || [];
+  const modeBreakdown = profileGames?.modeBreakdown || EMPTY_BREAKDOWN;
+
   useEffect(() => {
+    setUsername(user?.username || '');
+    setEmail(user?.email || '');
     setDisplayName(user?.displayName || '');
-  }, [user?.displayName]);
+    setBio(user?.bio || '');
+  }, [user?.username, user?.email, user?.displayName, user?.bio]);
 
   useEffect(() => {
     listOfflineGames(40).then(setLocalOffline).catch(() => {});
-    if (user && isOnline) {
-      apiFetch<{
-        games: any[];
-        offlineGames: SyncedOfflineGame[];
-        ratingHistory: RatingHistoryPoint[];
-        modeBreakdown: ModeBreakdown;
-      }>('/api/users/me/games')
-        .then((res) => {
-          setRecentGames(res.games || []);
-          setSyncedOffline(res.offlineGames || []);
-          if (res.ratingHistory) setRatingHistory(res.ratingHistory);
-          if (res.modeBreakdown) setModeBreakdown(res.modeBreakdown);
-        })
-        .catch(() => {});
-    }
-  }, [user, isOnline]);
+  }, []);
 
   // Combine server offline stats + any unsynced local IndexedDB games so offline view is always up to date
   const combinedOffline = useMemo(() => {
@@ -196,12 +202,24 @@ export const ProfilePage: React.FC = () => {
     try {
       const res = await apiFetch<{ user: UserProfile }>('/api/users/me', {
         method: 'PATCH',
-        body: JSON.stringify({ displayName, preferredLang: lang }),
+        body: JSON.stringify({
+          username: username.trim(),
+          email: email.trim(),
+          displayName: displayName.trim(),
+          bio: bio.trim(),
+          preferredLang: lang,
+        }),
       });
       setUserState(res.user);
       pushToast(t.profile.save, 'success');
     } catch (err: any) {
-      pushToast(err?.message || t.common.error, 'error');
+      const message =
+        err?.message === 'USERNAME_EXISTS'
+          ? t.profile.usernameExists
+          : err?.message === 'EMAIL_EXISTS'
+            ? t.profile.emailExists
+            : err?.message || t.common.error;
+      pushToast(message, 'error');
     } finally {
       setSaving(false);
     }
@@ -216,13 +234,14 @@ export const ProfilePage: React.FC = () => {
   };
 
   return (
-    <div className="space-y-4 max-w-4xl mx-auto">
+    <div className="w-full space-y-4">
       <section className="rounded-xl apk-surface p-5 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <UserIdentity
             displayName={user.displayName}
             username={user.username}
             avatarUrl={user.avatarUrl}
+            avatarItem={user.equippedAvatar}
             rating={user.rating}
             frame={user.equippedFrame}
             effect={user.equippedEffect}
@@ -313,7 +332,10 @@ export const ProfilePage: React.FC = () => {
             <button
               type="button"
               disabled={syncingOffline}
-              onClick={() => syncOfflineGames(false)}
+              onClick={async () => {
+                await syncOfflineGames(false);
+                await mutateProfileGames();
+              }}
               className="btn-chess-primary rounded-md px-3 py-1 text-[11px] font-extrabold inline-flex items-center gap-1"
             >
               <RiRefreshLine className={`h-3.5 w-3.5 ${syncingOffline ? 'animate-spin' : ''}`} />
@@ -324,58 +346,121 @@ export const ProfilePage: React.FC = () => {
       </section>
 
       {/* Portfolio Charts */}
-      <RatingTrajectoryChart
-        points={
-          ratingHistory.length > 0
-            ? ratingHistory
-            : [
-                {
-                  gameId: 'self',
-                  date: user.createdAt,
-                  rating: user.rating,
-                  delta: 0,
-                  result: '*',
-                  opponent: '-',
-                  timeControl: '5+0',
-                },
-              ]
-        }
-      />
+      {profileGamesLoading && !profileGames ? (
+        <LoadingSkeleton count={2} variant="cards" />
+      ) : profileGamesError && !profileGames ? (
+        <button
+          type="button"
+          onClick={() => mutateProfileGames()}
+          className="w-full rounded-xl apk-surface p-8 text-sm txt-muted"
+        >
+          {t.common.error}
+        </button>
+      ) : (
+        <>
+          <RatingTrajectoryChart
+            points={
+              ratingHistory.length > 0
+                ? ratingHistory
+                : [
+                    {
+                      gameId: 'self',
+                      date: user.createdAt,
+                      rating: user.rating,
+                      delta: 0,
+                      result: '*',
+                      opponent: '-',
+                      timeControl: '5+0',
+                    },
+                  ]
+            }
+          />
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <OutcomeBreakdownChart
-          online={{
-            games: user.gamesPlayed,
-            wins: user.gamesWon,
-            draws: user.gamesDrawn,
-            losses: user.gamesLost,
-          }}
-          offline={{
-            games: combinedOffline.games,
-            wins: combinedOffline.wins,
-            draws: combinedOffline.draws,
-            losses: combinedOffline.losses,
-          }}
-        />
-        <ModeAndColorChart breakdown={mergedBreakdown} />
-      </div>
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            <OutcomeBreakdownChart
+              online={{
+                games: user.gamesPlayed,
+                wins: user.gamesWon,
+                draws: user.gamesDrawn,
+                losses: user.gamesLost,
+              }}
+              offline={{
+                games: combinedOffline.games,
+                wins: combinedOffline.wins,
+                draws: combinedOffline.draws,
+                losses: combinedOffline.losses,
+              }}
+            />
+            <ModeAndColorChart breakdown={mergedBreakdown} />
+          </div>
+        </>
+      )}
 
       {/* Edit Profile & Inventory */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        <form onSubmit={saveProfile} className="lg:col-span-8 rounded-xl apk-surface p-4 flex flex-col sm:flex-row gap-3">
-          <input
-            type="text"
-            minLength={2}
-            maxLength={40}
-            value={displayName}
-            onChange={(e) => setDisplayName(e.target.value)}
-            placeholder={t.profile.editName}
-            className="flex-1 rounded-lg apk-input px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#81B64C]/50"
-          />
+        <form onSubmit={saveProfile} className="lg:col-span-8 rounded-xl apk-surface p-4 space-y-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <label className="space-y-1">
+              <span className="block text-[11px] font-bold txt-muted">{t.profile.username}</span>
+              <input
+                type="text"
+                required
+                minLength={3}
+                maxLength={20}
+                pattern="[a-zA-Z0-9_]+"
+                autoComplete="username"
+                value={username}
+                onChange={(event) => setUsername(event.target.value)}
+                disabled={!isOnline || saving}
+                className="w-full rounded-lg apk-input px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#81B64C]/50 disabled:opacity-60"
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="block text-[11px] font-bold txt-muted">{t.profile.email}</span>
+              <input
+                type="email"
+                required
+                maxLength={255}
+                autoComplete="email"
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+                disabled={!isOnline || saving}
+                className="w-full rounded-lg apk-input px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#81B64C]/50 disabled:opacity-60"
+              />
+            </label>
+            <label className="space-y-1 sm:col-span-2">
+              <span className="block text-[11px] font-bold txt-muted">{t.profile.editName}</span>
+              <input
+                type="text"
+                required
+                minLength={2}
+                maxLength={40}
+                autoComplete="name"
+                value={displayName}
+                onChange={(event) => setDisplayName(event.target.value)}
+                disabled={!isOnline || saving}
+                className="w-full rounded-lg apk-input px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#81B64C]/50 disabled:opacity-60"
+              />
+            </label>
+            <label className="space-y-1 sm:col-span-2">
+              <span className="block text-[11px] font-bold txt-muted">{t.profile.bio}</span>
+              <textarea
+                rows={3}
+                maxLength={280}
+                value={bio}
+                onChange={(event) => setBio(event.target.value)}
+                disabled={!isOnline || saving}
+                placeholder={t.profile.bioPlaceholder}
+                className="w-full resize-y rounded-lg apk-input px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#81B64C]/50 disabled:opacity-60"
+              />
+              <span className="block text-right text-[10px] txt-muted">{bio.length}/280</span>
+            </label>
+          </div>
+          {!isOnline && <p className="text-xs font-semibold text-amber-500">{t.profile.offlineReadOnly}</p>}
           <button
             type="submit"
-            disabled={saving}
-            className="btn-chess-primary rounded-lg px-5 py-2.5 text-xs font-extrabold"
+            disabled={!isOnline || saving}
+            className="btn-chess-primary rounded-lg px-5 py-2.5 text-xs font-extrabold disabled:opacity-50"
           >
             {saving ? t.common.loading : t.profile.save}
           </button>
@@ -423,7 +508,17 @@ export const ProfilePage: React.FC = () => {
           </div>
         </div>
 
-        {historyTab === 'online' ? (
+        {historyTab === 'online' && profileGamesLoading && !profileGames ? (
+          <div className="p-3"><LoadingSkeleton count={4} /></div>
+        ) : historyTab === 'online' && profileGamesError && !profileGames ? (
+          <button
+            type="button"
+            onClick={() => mutateProfileGames()}
+            className="w-full p-8 text-center text-sm txt-muted"
+          >
+            {t.common.error}
+          </button>
+        ) : historyTab === 'online' ? (
           recentGames.length === 0 ? (
             <p className="text-xs txt-muted p-6 text-center">{t.players.noGamesYet}</p>
           ) : (

@@ -38,6 +38,7 @@ const multer = require('multer');
 const { z } = require('zod');
 const { Chess } = require('chess.js');
 const { autoMergeSqlSchema } = require('./sqlAutoMerge');
+const { countGifFrames } = require('./gifUtils');
 
 // ============================================================================
 // SECTION 1: CONFIGURATION & ENVIRONMENT VALIDATION
@@ -77,7 +78,11 @@ const ALLOWED_ORIGINS = (
 
 function isOriginAllowed(origin) {
   if (!origin) return true; // non-browser tools / curl / same-origin
-  if (origin === 'https://chess.vebox.uz' || ALLOWED_ORIGINS.includes(origin)) return true;
+  if (
+    origin === 'https://chess.vebox.uz' ||
+    origin === 'https://chees.vebox.uz' ||
+    ALLOWED_ORIGINS.includes(origin)
+  ) return true;
   if (/^https?:\/\/localhost(:\d+)?$/.test(origin)) return true;
   if (/^https?:\/\/127\.0\.0\.1(:\d+)?$/.test(origin)) return true;
   if (/^https:\/\/[a-z0-9-]+\.pages\.dev$/.test(origin)) return true;
@@ -381,6 +386,7 @@ function mapPgUser(r) {
     passwordHash: r.password_hash,
     googleSub: r.google_sub,
     displayName: r.display_name,
+    bio: r.bio || '',
     avatarUrl: r.avatar_url,
     role: r.role,
     isBanned: r.is_banned,
@@ -399,6 +405,7 @@ function mapPgUser(r) {
     offlineLosses: Number(r.offline_losses || 0),
     equippedFrameId: r.equipped_frame_id,
     equippedEffectId: r.equipped_effect_id,
+    equippedAvatarId: r.equipped_avatar_id,
     preferredLang: r.preferred_lang || 'uz',
     lastDailyBonusAt: r.last_daily_bonus_at ? new Date(r.last_daily_bonus_at).toISOString() : null,
     lastSeenAt: r.last_seen_at ? new Date(r.last_seen_at).toISOString() : new Date().toISOString(),
@@ -750,6 +757,12 @@ class LocalJsonStore {
     return this.data.users.find((u) => u.googleSub === sub) || null;
   }
   async createUser(user) {
+    if (this.data.users.some((existing) => existing.username.toLowerCase() === user.username.toLowerCase())) {
+      throw Object.assign(new Error('duplicate username'), { code: '23505', constraint: 'users_username_lower_key' });
+    }
+    if (this.data.users.some((existing) => existing.email.toLowerCase() === user.email.toLowerCase())) {
+      throw Object.assign(new Error('duplicate email'), { code: '23505', constraint: 'users_email_key' });
+    }
     const u = {
       id: crypto.randomUUID(),
       username: user.username,
@@ -757,6 +770,7 @@ class LocalJsonStore {
       passwordHash: user.passwordHash || null,
       googleSub: user.googleSub || null,
       displayName: user.displayName || user.username,
+      bio: user.bio || '',
       avatarUrl: user.avatarUrl || null,
       role: user.role || 'user',
       isBanned: false,
@@ -775,6 +789,7 @@ class LocalJsonStore {
       offlineLosses: 0,
       equippedFrameId: null,
       equippedEffectId: null,
+      equippedAvatarId: null,
       preferredLang: user.preferredLang || 'uz',
       lastDailyBonusAt: null,
       lastSeenAt: new Date().toISOString(),
@@ -787,7 +802,26 @@ class LocalJsonStore {
   async updateUser(id, patch) {
     const idx = this.data.users.findIndex((u) => u.id === id);
     if (idx === -1) return null;
-    this.data.users[idx] = { ...this.data.users[idx], ...patch };
+    const normalized = { ...patch };
+    if (typeof normalized.username === 'string') {
+      normalized.username = normalized.username.trim();
+      const conflict = this.data.users.find(
+        (u) => u.id !== id && u.username.toLowerCase() === normalized.username.toLowerCase()
+      );
+      if (conflict) {
+        throw Object.assign(new Error('duplicate username'), { code: '23505', constraint: 'users_username_lower_key' });
+      }
+    }
+    if (typeof normalized.email === 'string') {
+      normalized.email = normalized.email.trim().toLowerCase();
+      const conflict = this.data.users.find(
+        (u) => u.id !== id && u.email.toLowerCase() === normalized.email
+      );
+      if (conflict) {
+        throw Object.assign(new Error('duplicate email'), { code: '23505', constraint: 'users_email_key' });
+      }
+    }
+    this.data.users[idx] = { ...this.data.users[idx], ...normalized };
     this._save();
     return this.data.users[idx];
   }
@@ -856,6 +890,7 @@ class LocalJsonStore {
     for (const u of this.data.users) {
       if (u.equippedFrameId === id) u.equippedFrameId = null;
       if (u.equippedEffectId === id) u.equippedEffectId = null;
+      if (u.equippedAvatarId === id) u.equippedAvatarId = null;
     }
     this._save();
     return this.data.shopItems.length < before;
@@ -946,6 +981,7 @@ class LocalJsonStore {
           score: Math.round(u.rating),
           equippedFrame: u.equippedFrameId ? itemsMap.get(u.equippedFrameId) || null : null,
           equippedEffect: u.equippedEffectId ? itemsMap.get(u.equippedEffectId) || null : null,
+          equippedAvatar: u.equippedAvatarId ? itemsMap.get(u.equippedAvatarId) || null : null,
         }));
     }
 
@@ -1001,6 +1037,7 @@ class LocalJsonStore {
         score: Math.round(x.composite),
         equippedFrame: x.user.equippedFrameId ? itemsMap.get(x.user.equippedFrameId) || null : null,
         equippedEffect: x.user.equippedEffectId ? itemsMap.get(x.user.equippedEffectId) || null : null,
+        equippedAvatar: x.user.equippedAvatarId ? itemsMap.get(x.user.equippedAvatarId) || null : null,
       }));
   }
   async createReport(report) {
@@ -1122,6 +1159,7 @@ class LocalJsonStore {
       lastSeenAt: u.lastSeenAt,
       equippedFrame: u.equippedFrameId ? itemsMap.get(u.equippedFrameId) || null : null,
       equippedEffect: u.equippedEffectId ? itemsMap.get(u.equippedEffectId) || null : null,
+      equippedAvatar: u.equippedAvatarId ? itemsMap.get(u.equippedAvatarId) || null : null,
     }));
   }
   async getUserRank(userId) {
@@ -1288,6 +1326,7 @@ class PostgresStore {
   }
   async updateUser(id, patch) {
     const colMap = {
+      bio: 'bio',
       displayName: 'display_name',
       avatarUrl: 'avatar_url',
       googleSub: 'google_sub',
@@ -1309,6 +1348,7 @@ class PostgresStore {
       offlineLosses: 'offline_losses',
       equippedFrameId: 'equipped_frame_id',
       equippedEffectId: 'equipped_effect_id',
+      equippedAvatarId: 'equipped_avatar_id',
       preferredLang: 'preferred_lang',
       lastDailyBonusAt: 'last_daily_bonus_at',
       lastSeenAt: 'last_seen_at',
@@ -1317,7 +1357,14 @@ class PostgresStore {
     const vals = [];
     let idx = 1;
     for (const [k, v] of Object.entries(patch)) {
-      if (colMap[k]) {
+      if (k === 'username') {
+        sets.push(`username = $${idx}`, `username_lower = LOWER($${idx})`);
+        vals.push(v);
+        idx += 1;
+      } else if (k === 'email') {
+        sets.push(`email = LOWER($${idx++})`);
+        vals.push(v);
+      } else if (colMap[k]) {
         sets.push(`${colMap[k]} = $${idx++}`);
         vals.push(v);
       }
@@ -1416,6 +1463,7 @@ class PostgresStore {
   async deleteShopItem(id) {
     await this.pool.query('UPDATE users SET equipped_frame_id = NULL WHERE equipped_frame_id = $1', [id]);
     await this.pool.query('UPDATE users SET equipped_effect_id = NULL WHERE equipped_effect_id = $1', [id]);
+    await this.pool.query('UPDATE users SET equipped_avatar_id = NULL WHERE equipped_avatar_id = $1', [id]);
     const res = await this.pool.query('DELETE FROM shop_items WHERE id = $1', [id]);
     return res.rowCount > 0;
   }
@@ -1521,6 +1569,7 @@ class PostgresStore {
           score: Math.round(u.rating),
           equippedFrame: u.equippedFrameId ? itemsMap.get(u.equippedFrameId) || null : null,
           equippedEffect: u.equippedEffectId ? itemsMap.get(u.equippedEffectId) || null : null,
+          equippedAvatar: u.equippedAvatarId ? itemsMap.get(u.equippedAvatarId) || null : null,
         };
       });
     }
@@ -1568,6 +1617,7 @@ class PostgresStore {
         score: Math.round(Number(r.composite || u.rating)),
         equippedFrame: u.equippedFrameId ? itemsMap.get(u.equippedFrameId) || null : null,
         equippedEffect: u.equippedEffectId ? itemsMap.get(u.equippedEffectId) || null : null,
+        equippedAvatar: u.equippedAvatarId ? itemsMap.get(u.equippedAvatarId) || null : null,
       };
     });
   }
@@ -1740,6 +1790,7 @@ class PostgresStore {
         lastSeenAt: u.lastSeenAt,
         equippedFrame: u.equippedFrameId ? itemsMap.get(u.equippedFrameId) || null : null,
         equippedEffect: u.equippedEffectId ? itemsMap.get(u.equippedEffectId) || null : null,
+        equippedAvatar: u.equippedAvatarId ? itemsMap.get(u.equippedAvatarId) || null : null,
       };
     });
   }
@@ -1948,7 +1999,7 @@ async function allowSocketEvent(scopeKey, maxEvents, windowSec) {
 
 // Parse PNG / GIF / JPEG / WEBP header bytes directly in pure Node without native deps
 function inspectImageBuffer(buf) {
-  if (!Buffer.isBuffer(buf) || buf.length < 16) return null;
+  if (!Buffer.isBuffer(buf) || buf.length < 24) return null;
   // PNG: 89 50 4E 47 0D 0A 1A 0A, IHDR width/height at offsets 16 and 20
   if (buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) {
     return { mime: 'image/png', width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
@@ -2018,7 +2069,8 @@ async function uploadImageToHost(buffer, info, ownerId, label) {
       const json = await resp.json();
       if (resp.ok && json?.success && json?.data?.url) {
         return {
-          url: json.data.display_url || json.data.url,
+          // Use ImgBB's original file URL, not its display/thumbnail variant (important for APNG).
+          url: json.data.url || json.data.display_url,
           provider: 'imgbb',
           width: info.width,
           height: info.height,
@@ -2108,6 +2160,7 @@ async function buildAuthUserPayload(user) {
     username: user.username,
     email: user.email,
     displayName: user.displayName,
+    bio: user.bio || '',
     avatarUrl: user.avatarUrl,
     role: user.role,
     coins: user.coins,
@@ -2122,11 +2175,14 @@ async function buildAuthUserPayload(user) {
     offlineDraws: user.offlineDraws || 0,
     offlineLosses: user.offlineLosses || 0,
     preferredLang: user.preferredLang,
-    equippedFrameId: user.equippedFrameId,
-    equippedEffectId: user.equippedEffectId,
+    equippedFrameId: user.equippedFrameId || null,
+    equippedEffectId: user.equippedEffectId || null,
+    equippedAvatarId: user.equippedAvatarId || null,
     equippedFrame: user.equippedFrameId ? map.get(user.equippedFrameId) || null : null,
     equippedEffect: user.equippedEffectId ? map.get(user.equippedEffectId) || null : null,
+    equippedAvatar: user.equippedAvatarId ? map.get(user.equippedAvatarId) || null : null,
     ownedItemIds: ownedIds,
+    ownedItems: ownedIds.map((id) => map.get(id)).filter(Boolean),
     canClaimDailyBonus:
       !user.lastDailyBonusAt ||
       Date.now() - new Date(user.lastDailyBonusAt).getTime() >= 20 * 60 * 60 * 1000,
@@ -2184,11 +2240,19 @@ function requireAdmin(req, res, next) {
 
 const registerSchema = z.object({
   username: z.string().trim().min(3).max(20).regex(/^[a-zA-Z0-9_]+$/),
-  email: z.string().trim().email().max(255),
+  email: z.string().trim().email().max(255).transform((value) => value.toLowerCase()),
   password: z.string().min(8).max(128),
   displayName: z.string().trim().min(2).max(40).optional(),
   preferredLang: z.enum(['uz', 'ru', 'en']).optional(),
 });
+
+function getUserUniqueConflict(err) {
+  if (err?.code !== '23505') return null;
+  const constraint = `${err.constraint || ''} ${err.detail || ''}`.toLowerCase();
+  if (constraint.includes('email')) return 'EMAIL_EXISTS';
+  if (constraint.includes('username')) return 'USERNAME_EXISTS';
+  return null;
+}
 
 app.post('/api/auth/register', authLimiter, async (req, res) => {
   try {
@@ -2215,6 +2279,8 @@ app.post('/api/auth/register', authLimiter, async (req, res) => {
     const session = await issueSession(req, res, user);
     return res.status(201).json(session);
   } catch (err) {
+    const conflict = getUserUniqueConflict(err);
+    if (conflict) return res.status(409).json({ error: conflict });
     console.error('[AUTH REGISTER]', err);
     return res.status(500).json({ error: 'INTERNAL_ERROR' });
   }
@@ -2564,7 +2630,7 @@ app.get('/api/shop', async (req, res) => {
   try {
     const type = req.query.type;
     const all = await db.listShopItems(false);
-    const items = type === 'frame' || type === 'effect' ? all.filter((i) => i.type === type) : all;
+    const items = ['frame', 'effect', 'avatar'].includes(type) ? all.filter((i) => i.type === type) : all;
     res.json({ items });
   } catch (err) {
     console.error('[SHOP LIST]', err);
@@ -2581,7 +2647,11 @@ app.post('/api/shop/buy/:itemId', requireAuth, async (req, res) => {
     const updatedUser = await db.purchaseItem(req.user.id, item);
     // Auto-equip newly purchased item for crisp mobile UX
     const equipPatch =
-      item.type === 'frame' ? { equippedFrameId: item.id } : { equippedEffectId: item.id };
+      item.type === 'frame'
+        ? { equippedFrameId: item.id }
+        : item.type === 'avatar'
+          ? { equippedAvatarId: item.id }
+          : { equippedEffectId: item.id };
     const finalUser = await db.updateUser(updatedUser.id, equipPatch);
     res.json({ user: await buildAuthUserPayload(finalUser), purchasedItem: item });
   } catch (err) {
@@ -2595,7 +2665,7 @@ app.post('/api/shop/buy/:itemId', requireAuth, async (req, res) => {
 app.post('/api/users/me/equip', requireAuth, async (req, res) => {
   try {
     const { type, itemId } = req.body || {};
-    if (type !== 'frame' && type !== 'effect') {
+    if (!['frame', 'effect', 'avatar'].includes(type)) {
       return res.status(400).json({ error: 'INVALID_TYPE' });
     }
     if (itemId !== null && itemId !== undefined) {
@@ -2609,7 +2679,11 @@ app.post('/api/users/me/equip', requireAuth, async (req, res) => {
       }
     }
     const patch =
-      type === 'frame' ? { equippedFrameId: itemId || null } : { equippedEffectId: itemId || null };
+      type === 'frame'
+        ? { equippedFrameId: itemId || null }
+        : type === 'avatar'
+          ? { equippedAvatarId: itemId || null }
+          : { equippedEffectId: itemId || null };
     const updated = await db.updateUser(req.user.id, patch);
     res.json({ user: await buildAuthUserPayload(updated) });
   } catch (err) {
@@ -2636,14 +2710,33 @@ app.post('/api/users/me/daily-bonus', requireAuth, async (req, res) => {
 app.patch('/api/users/me', requireAuth, async (req, res) => {
   try {
     const schema = z.object({
+      username: z.string().trim().min(3).max(20).regex(/^[a-zA-Z0-9_]+$/).optional(),
+      email: z.string().trim().email().max(255).transform((value) => value.toLowerCase()).optional(),
+      bio: z.string().trim().max(280).optional(),
       displayName: z.string().trim().min(2).max(40).optional(),
       preferredLang: z.enum(['uz', 'ru', 'en']).optional(),
     });
     const parsed = schema.safeParse(req.body);
-    if (!parsed.success) return res.status(400).json({ error: 'VALIDATION_ERROR' });
+    if (!parsed.success) return res.status(400).json({ error: 'VALIDATION_ERROR', details: parsed.error.flatten() });
+
+    if (parsed.data.username) {
+      const existing = await db.findUserByUsername(parsed.data.username);
+      if (existing && existing.id !== req.user.id) {
+        return res.status(409).json({ error: 'USERNAME_EXISTS' });
+      }
+    }
+    if (parsed.data.email) {
+      const existing = await db.findUserByEmail(parsed.data.email);
+      if (existing && existing.id !== req.user.id) {
+        return res.status(409).json({ error: 'EMAIL_EXISTS' });
+      }
+    }
+
     const updated = await db.updateUser(req.user.id, parsed.data);
     res.json({ user: await buildAuthUserPayload(updated) });
   } catch (err) {
+    const conflict = getUserUniqueConflict(err);
+    if (conflict) return res.status(409).json({ error: conflict });
     console.error('[PROFILE PATCH]', err);
     res.status(500).json({ error: 'INTERNAL_ERROR' });
   }
@@ -2670,7 +2763,7 @@ app.post('/api/users/me/avatar', requireAuth, uploadLimiter, uploadMemory.single
       return res.status(400).json({ error: 'AVATAR_DIMENSIONS_TOO_LARGE', maxWidth: 1024, maxHeight: 1024 });
     }
     const uploaded = await uploadImageToHost(buffer, info, req.user.id, `avatar-${req.user.username}`);
-    const updated = await db.updateUser(req.user.id, { avatarUrl: uploaded.url });
+    const updated = await db.updateUser(req.user.id, { avatarUrl: uploaded.url, equippedAvatarId: null });
     res.json({ avatarUrl: uploaded.url, provider: uploaded.provider, user: await buildAuthUserPayload(updated) });
   } catch (err) {
     console.error('[AVATAR UPLOAD]', err);
@@ -2850,6 +2943,7 @@ app.get('/api/players/:username', async (req, res) => {
         rank,
         username: user.username,
         displayName: user.displayName,
+        bio: user.bio || '',
         avatarUrl: user.avatarUrl,
         rating: Math.round(user.rating),
         ratingDeviation: Math.round(user.ratingDeviation),
@@ -2863,6 +2957,7 @@ app.get('/api/players/:username', async (req, res) => {
         offlineLosses: user.offlineLosses || 0,
         equippedFrame: user.equippedFrameId ? map.get(user.equippedFrameId) || null : null,
         equippedEffect: user.equippedEffectId ? map.get(user.equippedEffectId) || null : null,
+        equippedAvatar: user.equippedAvatarId ? map.get(user.equippedAvatarId) || null : null,
         lastSeenAt: user.lastSeenAt,
         createdAt: user.createdAt,
       },
@@ -2944,16 +3039,24 @@ app.get('/api/admin/analytics', requireAuth, requireAdmin, async (_req, res) => 
 
 app.get('/api/admin/users', requireAuth, requireAdmin, async (req, res) => {
   try {
-    const users = await db.listUsersAdmin(String(req.query.q || ''), 100);
+    const [users, shopItems] = await Promise.all([
+      db.listUsersAdmin(String(req.query.q || ''), 100),
+      db.listShopItems(true),
+    ]);
+    const shopItemsById = new Map(shopItems.map((item) => [item.id, item]));
     res.json({
       users: users.map((u) => ({
         id: u.id,
         username: u.username,
         email: u.email,
         displayName: u.displayName,
+        avatarUrl: u.avatarUrl || null,
+        equippedFrame: u.equippedFrameId ? shopItemsById.get(u.equippedFrameId) || null : null,
+        equippedEffect: u.equippedEffectId ? shopItemsById.get(u.equippedEffectId) || null : null,
+        equippedAvatar: u.equippedAvatarId ? shopItemsById.get(u.equippedAvatarId) || null : null,
         role: u.role,
         isBanned: u.isBanned,
-        banReason: u.banReason,
+        banReason: u.banReason || null,
         coins: u.coins,
         rating: Math.round(u.rating),
         gamesPlayed: u.gamesPlayed,
@@ -3024,11 +3127,11 @@ app.post('/api/admin/shop/upload', requireAuth, requireAdmin, uploadMemory.singl
     if (!buffer) return res.status(400).json({ error: 'MISSING_IMAGE' });
     const info = inspectImageBuffer(buffer);
     if (!info) return res.status(400).json({ error: 'UNSUPPORTED_IMAGE_FORMAT' });
-    // Strict spec requirement: shop avatar frames max 150x150
-    if (!info.width || !info.height || info.width > 150 || info.height > 150) {
+    // All avatar frames use the same exact 150x150 source canvas; bytes are forwarded unchanged.
+    if (info.width !== 150 || info.height !== 150) {
       return res.status(400).json({
-        error: 'FRAME_DIMENSIONS_EXCEEDED',
-        message: 'Avatar frames must be max 150x150 pixels.',
+        error: 'FRAME_DIMENSIONS_INVALID',
+        message: 'Avatar frames must be exactly 150x150 pixels.',
         detected: { width: info.width, height: info.height },
       });
     }
@@ -3040,9 +3143,39 @@ app.post('/api/admin/shop/upload', requireAuth, requireAdmin, uploadMemory.singl
   }
 });
 
+app.post('/api/admin/shop/upload-avatar', requireAuth, requireAdmin, uploadMemory.single('avatar'), async (req, res) => {
+  try {
+    let buffer = req.file?.buffer;
+    if (!buffer && typeof req.body?.imageData === 'string') {
+      const match = req.body.imageData.match(/^data:image\/gif;base64,(.+)$/i);
+      if (match) buffer = Buffer.from(match[1], 'base64');
+    }
+    if (!buffer || buffer.length === 0) return res.status(400).json({ error: 'MISSING_IMAGE' });
+    const info = inspectImageBuffer(buffer);
+    if (!info || info.mime !== 'image/gif') {
+      return res.status(400).json({ error: 'AVATAR_GIF_REQUIRED' });
+    }
+    if (countGifFrames(buffer) < 2) {
+      return res.status(400).json({ error: 'AVATAR_GIF_NOT_ANIMATED' });
+    }
+    if (info.width !== 150 || info.height !== 150) {
+      return res.status(400).json({
+        error: 'AVATAR_DIMENSIONS_INVALID',
+        message: 'Shop avatars must be animated GIFs exactly 150x150 pixels.',
+        detected: { width: info.width, height: info.height },
+      });
+    }
+    const uploaded = await uploadImageToHost(buffer, info, req.user.id, `shop-avatar-${Date.now()}`);
+    res.status(201).json(uploaded);
+  } catch (err) {
+    console.error('[ADMIN SHOP AVATAR UPLOAD]', err);
+    res.status(500).json({ error: 'UPLOAD_FAILED', message: err.message });
+  }
+});
+
 const shopItemSchema = z.object({
   slug: z.string().trim().min(3).max(64).regex(/^[a-z0-9-]+$/).optional(),
-  type: z.enum(['frame', 'effect']),
+  type: z.enum(['frame', 'effect', 'avatar']),
   nameUz: z.string().trim().min(2).max(80),
   nameRu: z.string().trim().min(2).max(80),
   nameEn: z.string().trim().min(2).max(80),
@@ -3063,6 +3196,9 @@ app.post('/api/admin/shop/items', requireAuth, requireAdmin, async (req, res) =>
     const parsed = shopItemSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: 'VALIDATION_ERROR', details: parsed.error.flatten() });
     const d = parsed.data;
+    if (d.type === 'avatar' && !d.imageUrl) {
+      return res.status(400).json({ error: 'SHOP_AVATAR_IMAGE_REQUIRED' });
+    }
     const slug = d.slug || `${d.type}-${Date.now()}`;
     const item = await db.createShopItem({
       slug,
@@ -3074,9 +3210,14 @@ app.post('/api/admin/shop/items', requireAuth, requireAdmin, async (req, res) =>
       descriptionRu: d.descriptionRu || '',
       descriptionEn: d.descriptionEn || '',
       priceCoins: d.priceCoins,
-      imageUrl: d.type === 'frame' ? d.imageUrl || '/frames/registan-gold.png' : null,
+      imageUrl:
+        d.type === 'frame'
+          ? d.imageUrl || '/frames/registan-gold.png'
+          : d.type === 'avatar'
+            ? d.imageUrl || null
+            : null,
       frameShape: d.type === 'frame' ? d.frameShape || 'rectangular' : null,
-      cssClass: d.cssClass || (d.type === 'effect' ? 'fx-custom' : 'frame-custom'),
+      cssClass: d.cssClass || (d.type === 'effect' ? 'fx-custom' : d.type === 'avatar' ? 'avatar-custom' : 'frame-custom'),
       cssConfig: d.cssConfig || {},
       isActive: d.isActive ?? true,
       sortOrder: d.sortOrder ?? 99,
@@ -3190,11 +3331,31 @@ const io = new SocketIOServer(server, {
 const liveGames = new Map(); // gameId -> LiveGame
 const challengeRooms = new Map(); // code -> ChallengeRoom
 const matchmakingQueues = new Map(); // timeControl -> Array<QueueEntry>
+const GAME_RECONNECT_GRACE_MS = 5 * 60 * 1000;
 
-async function buildSocketPlayerInfo(userId, guestName) {
+function getLiveGamePlayerSide(game, socket) {
+  if (game.whiteSocketId === socket.id) return 'w';
+  if (game.blackSocketId === socket.id) return 'b';
+  if (game.white.userId && game.white.userId === socket.data.userId) return 'w';
+  if (game.black.userId && game.black.userId === socket.data.userId) return 'b';
+  if (game.white.isGuest && game.white.guestId && game.white.guestId === socket.data.guestId) return 'w';
+  if (game.black.isGuest && game.black.guestId && game.black.guestId === socket.data.guestId) return 'b';
+  return null;
+}
+
+function pauseLiveGameClockForDisconnect(game, side, now) {
+  if (game.status !== 'active' || game.moves.length < 2 || game.turn !== side) return;
+  const elapsed = Math.max(0, now - game.lastMoveAt);
+  if (side === 'w') game.whiteMs = Math.max(0, game.whiteMs - elapsed);
+  else game.blackMs = Math.max(0, game.blackMs - elapsed);
+  game.lastMoveAt = now;
+}
+
+async function buildSocketPlayerInfo(userId, guestName, guestId) {
   if (!userId) {
     return {
       userId: null,
+      guestId: String(guestId || ''),
       username: guestName || `guest_${Math.floor(1000 + Math.random() * 8999)}`,
       displayName: guestName || 'Guest Player',
       avatarUrl: null,
@@ -3203,11 +3364,12 @@ async function buildSocketPlayerInfo(userId, guestName) {
       volatility: 0.06,
       equippedFrame: null,
       equippedEffect: null,
+      equippedAvatar: null,
       isGuest: true,
     };
   }
   const u = await db.findUserById(userId);
-  if (!u) return buildSocketPlayerInfo(null, guestName);
+  if (!u) return buildSocketPlayerInfo(null, guestName, guestId);
   const items = await db.listShopItems(true);
   const map = new Map(items.map((i) => [i.id, i]));
   return {
@@ -3220,15 +3382,22 @@ async function buildSocketPlayerInfo(userId, guestName) {
     volatility: u.volatility,
     equippedFrame: u.equippedFrameId ? map.get(u.equippedFrameId) || null : null,
     equippedEffect: u.equippedEffectId ? map.get(u.equippedEffectId) || null : null,
+    equippedAvatar: u.equippedAvatarId ? map.get(u.equippedAvatarId) || null : null,
     isGuest: false,
   };
+}
+
+function serializeSocketPlayerInfo(player) {
+  const { guestId: _guestId, ...publicPlayer } = player;
+  return publicPlayer;
 }
 
 function serializeLiveGame(g) {
   const now = Date.now();
   let whiteMs = g.whiteMs;
   let blackMs = g.blackMs;
-  if (g.status === 'active' && g.moves.length >= 2) {
+  const activeTurnDisconnected = g.turn === 'w' ? g.whiteDisconnectedAt : g.blackDisconnectedAt;
+  if (g.status === 'active' && g.moves.length >= 2 && !activeTurnDisconnected) {
     const elapsed = Math.max(0, now - g.lastMoveAt);
     if (g.turn === 'w') whiteMs = Math.max(0, whiteMs - elapsed);
     else blackMs = Math.max(0, blackMs - elapsed);
@@ -3253,8 +3422,8 @@ function serializeLiveGame(g) {
       thinkMs: m.thinkMs,
       fenAfter: m.fenAfter,
     })),
-    white: g.white,
-    black: g.black,
+    white: serializeSocketPlayerInfo(g.white),
+    black: serializeSocketPlayerInfo(g.black),
     whiteMs,
     blackMs,
     drawOfferBy: g.drawOfferBy,
@@ -3294,6 +3463,7 @@ function listLiveGamesSummary() {
         avatarUrl: g.white.avatarUrl,
         equippedFrame: g.white.equippedFrame,
         equippedEffect: g.white.equippedEffect,
+        equippedAvatar: g.white.equippedAvatar,
       },
       black: {
         username: g.black.username,
@@ -3302,6 +3472,7 @@ function listLiveGamesSummary() {
         avatarUrl: g.black.avatarUrl,
         equippedFrame: g.black.equippedFrame,
         equippedEffect: g.black.equippedEffect,
+        equippedAvatar: g.black.equippedAvatar,
       },
     });
   }
@@ -3535,8 +3706,7 @@ function removeSocketFromQueues(socketId) {
 }
 
 io.on('connection', async (socket) => {
-  const idKey = getSocketIdentityKey(socket);
-  await redisClient.sadd('presence:online', idKey);
+  await redisClient.sadd('presence:online', getSocketIdentityKey(socket));
 
   socket.emit('lobby:live_games', listLiveGamesSummary());
 
@@ -3547,8 +3717,14 @@ io.on('connection', async (socket) => {
       const decoded = jwt.verify(token, JWT_ACCESS_SECRET);
       const user = await db.findUserById(decoded.sub);
       if (user && !user.isBanned) {
+        const previousIdentityKey = getSocketIdentityKey(socket);
         socket.data.userId = user.id;
         socket.data.username = user.username;
+        const nextIdentityKey = getSocketIdentityKey(socket);
+        if (previousIdentityKey !== nextIdentityKey) {
+          await redisClient.srem('presence:online', previousIdentityKey);
+          await redisClient.sadd('presence:online', nextIdentityKey);
+        }
         socket.emit('auth:socket_ok', { userId: user.id });
       }
     } catch {
@@ -3567,11 +3743,11 @@ io.on('connection', async (socket) => {
     }
     removeSocketFromQueues(socket.id);
 
-    const player = await buildSocketPlayerInfo(socket.data.userId, socket.data.guestName);
+    const player = await buildSocketPlayerInfo(socket.data.userId, socket.data.guestName, socket.data.guestId);
     const queue = matchmakingQueues.get(timeControl) || [];
     queue.push({
       socketId: socket.id,
-      identityKey: idKey,
+      identityKey: getSocketIdentityKey(socket),
       player,
       rated: Boolean(rated && socket.data.userId),
       joinedAt: Date.now(),
@@ -3595,11 +3771,11 @@ io.on('connection', async (socket) => {
       return socket.emit('error:toast', { code: 'RATE_LIMITED' });
     }
     const code = crypto.randomBytes(3).toString('hex').toUpperCase();
-    const creator = await buildSocketPlayerInfo(socket.data.userId, socket.data.guestName);
+    const creator = await buildSocketPlayerInfo(socket.data.userId, socket.data.guestName, socket.data.guestId);
     challengeRooms.set(code, {
       code,
       creatorSocketId: socket.id,
-      creatorIdentityKey: idKey,
+      creatorIdentityKey: getSocketIdentityKey(socket),
       creator,
       timeControl: TIME_CONTROLS[timeControl] ? timeControl : '5+0',
       color: ['white', 'black', 'random'].includes(color) ? color : 'random',
@@ -3614,7 +3790,7 @@ io.on('connection', async (socket) => {
     const cleanCode = String(code || '').trim().toUpperCase();
     const room = challengeRooms.get(cleanCode);
     if (!room) return socket.emit('error:toast', { code: 'CHALLENGE_NOT_FOUND' });
-    if (room.creatorIdentityKey === idKey) {
+    if (room.creatorIdentityKey === getSocketIdentityKey(socket)) {
       return socket.emit('error:toast', { code: 'CANNOT_PLAY_SELF' });
     }
     const creatorSock = io.sockets.sockets.get(room.creatorSocketId);
@@ -3624,7 +3800,7 @@ io.on('connection', async (socket) => {
     }
     challengeRooms.delete(cleanCode);
 
-    const acceptor = await buildSocketPlayerInfo(socket.data.userId, socket.data.guestName);
+    const acceptor = await buildSocketPlayerInfo(socket.data.userId, socket.data.guestName, socket.data.guestId);
     let creatorIsWhite = room.color === 'white' ? true : room.color === 'black' ? false : Math.random() < 0.5;
     const whitePlayer = creatorIsWhite ? room.creator : acceptor;
     const blackPlayer = creatorIsWhite ? acceptor : room.creator;
@@ -3647,32 +3823,68 @@ io.on('connection', async (socket) => {
     socket.emit('match:found', { gameId: game.id, game: payload });
   });
 
-  // Join / Reconnect / Spectate a Live Game
+  // Find and restore a player's active game after a reload or a new socket connection.
+  socket.on('game:resume', async ({ gameId } = {}) => {
+    const preferred = gameId ? liveGames.get(String(gameId)) : null;
+    let game =
+      preferred?.status === 'active' && getLiveGamePlayerSide(preferred, socket) ? preferred : null;
+
+    if (!game) {
+      game = [...liveGames.values()]
+        .filter((candidate) => candidate.status === 'active' && getLiveGamePlayerSide(candidate, socket))
+        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())[0] || null;
+    }
+
+    if (!game) {
+      socket.emit('game:resume_none');
+      return;
+    }
+    socket.emit('game:resume_found', {
+      game: serializeLiveGame(game),
+      playerSide: getLiveGamePlayerSide(game, socket),
+    });
+  });
+
+  // Join / Reconnect / Spectate a Live Game. Rejoining restores the authoritative board,
+  // clocks, chat, offers and disconnection status from the server snapshot.
   socket.on('game:join', async ({ gameId } = {}) => {
-    const g = liveGames.get(gameId);
+    const cleanGameId = String(gameId || '');
+    const g = liveGames.get(cleanGameId);
     if (!g) {
-      const archived = await db.getGameById(gameId);
+      const archived = await db.getGameById(cleanGameId);
       if (archived) {
-        return socket.emit('game:state', { game: { ...archived, archived: true } });
+        return socket.emit('game:state', { game: { ...archived, archived: true }, playerSide: null });
       }
       return socket.emit('error:toast', { code: 'GAME_NOT_FOUND' });
     }
-    socket.join(`game:${g.id}`);
 
-    const uid = socket.data.userId;
-    if (uid && g.white.userId === uid) {
-      g.whiteSocketId = socket.id;
-      g.whiteDisconnectedAt = null;
-      io.to(`game:${g.id}`).emit('game:opponent_status', { side: 'w', connected: true });
-    } else if (uid && g.black.userId === uid) {
-      g.blackSocketId = socket.id;
-      g.blackDisconnectedAt = null;
-      io.to(`game:${g.id}`).emit('game:opponent_status', { side: 'b', connected: true });
+    socket.join(`game:${g.id}`);
+    const playerSide = getLiveGamePlayerSide(g, socket);
+    if (playerSide) {
+      const socketIdKey = playerSide === 'w' ? 'whiteSocketId' : 'blackSocketId';
+      const disconnectKey = playerSide === 'w' ? 'whiteDisconnectedAt' : 'blackDisconnectedAt';
+      const previousSocketId = g[socketIdKey];
+      if (previousSocketId && previousSocketId !== socket.id) {
+        io.sockets.sockets.get(previousSocketId)?.leave(`game:${g.id}`);
+      }
+
+      if (g[disconnectKey] && g.turn === playerSide && g.moves.length >= 2) {
+        g.lastMoveAt = Date.now();
+      }
+      g[socketIdKey] = socket.id;
+      g[disconnectKey] = null;
+      g.spectators.delete(socket.id);
+      io.to(`game:${g.id}`).emit('game:opponent_status', {
+        side: playerSide,
+        connected: true,
+        graceSec: Math.ceil(GAME_RECONNECT_GRACE_MS / 1000),
+      });
     } else if (socket.id !== g.whiteSocketId && socket.id !== g.blackSocketId) {
       g.spectators.add(socket.id);
     }
 
-    socket.emit('game:state', { game: serializeLiveGame(g) });
+    await mirrorLiveGameToRedis(g);
+    socket.emit('game:state', { game: serializeLiveGame(g), playerSide });
     io.to(`game:${g.id}`).emit('game:spectators', { count: g.spectators.size });
   });
 
@@ -3685,11 +3897,7 @@ io.on('connection', async (socket) => {
     if (!g || g.status !== 'active') return;
 
     const playerSide =
-      socket.id === g.whiteSocketId || (socket.data.userId && g.white.userId === socket.data.userId)
-        ? 'w'
-        : socket.id === g.blackSocketId || (socket.data.userId && g.black.userId === socket.data.userId)
-        ? 'b'
-        : null;
+      socket.id === g.whiteSocketId ? 'w' : socket.id === g.blackSocketId ? 'b' : null;
 
     if (!playerSide || playerSide !== g.turn) {
       return socket.emit('game:invalid_move', { fen: g.fen, reason: 'NOT_YOUR_TURN' });
@@ -3768,12 +3976,7 @@ io.on('connection', async (socket) => {
   socket.on('game:resign', async ({ gameId } = {}) => {
     const g = liveGames.get(gameId);
     if (!g || g.status !== 'active') return;
-    const side =
-      socket.id === g.whiteSocketId || (socket.data.userId && g.white.userId === socket.data.userId)
-        ? 'w'
-        : socket.id === g.blackSocketId || (socket.data.userId && g.black.userId === socket.data.userId)
-        ? 'b'
-        : null;
+    const side = socket.id === g.whiteSocketId ? 'w' : socket.id === g.blackSocketId ? 'b' : null;
     if (!side) return;
     await finalizeLiveGame(g, side === 'w' ? '0-1' : '1-0', 'resignation');
   });
@@ -3864,17 +4067,34 @@ io.on('connection', async (socket) => {
 
   socket.on('disconnect', async () => {
     removeSocketFromQueues(socket.id);
-    await redisClient.srem('presence:online', idKey);
+    await redisClient.srem('presence:online', getSocketIdentityKey(socket));
 
+    const now = Date.now();
     for (const g of liveGames.values()) {
-      g.spectators.delete(socket.id);
+      const spectatorRemoved = g.spectators.delete(socket.id);
       if (g.status !== 'active') continue;
-      if (g.whiteSocketId === socket.id) {
-        g.whiteDisconnectedAt = Date.now();
-        io.to(`game:${g.id}`).emit('game:opponent_status', { side: 'w', connected: false, graceSec: 45 });
-      } else if (g.blackSocketId === socket.id) {
-        g.blackDisconnectedAt = Date.now();
-        io.to(`game:${g.id}`).emit('game:opponent_status', { side: 'b', connected: false, graceSec: 45 });
+
+      let disconnectedSide = null;
+      if (g.whiteSocketId === socket.id && !g.whiteDisconnectedAt) {
+        pauseLiveGameClockForDisconnect(g, 'w', now);
+        g.whiteDisconnectedAt = now;
+        disconnectedSide = 'w';
+      } else if (g.blackSocketId === socket.id && !g.blackDisconnectedAt) {
+        pauseLiveGameClockForDisconnect(g, 'b', now);
+        g.blackDisconnectedAt = now;
+        disconnectedSide = 'b';
+      }
+
+      if (disconnectedSide) {
+        io.to(`game:${g.id}`).emit('game:opponent_status', {
+          side: disconnectedSide,
+          connected: false,
+          graceSec: Math.ceil(GAME_RECONNECT_GRACE_MS / 1000),
+        });
+        io.to(`game:${g.id}`).emit('game:state', { game: serializeLiveGame(g) });
+        await mirrorLiveGameToRedis(g);
+      } else if (spectatorRemoved) {
+        io.to(`game:${g.id}`).emit('game:spectators', { count: g.spectators.size });
       }
     }
   });
@@ -3942,18 +4162,19 @@ const clockSweeperTimer = setInterval(async () => {
   for (const g of liveGames.values()) {
     if (g.status !== 'active') continue;
 
-    // 45-second mobile reconnect grace window
-    if (g.whiteDisconnectedAt && now - g.whiteDisconnectedAt > 45_000) {
+    // A generous reconnect grace period prevents brief network/app interruptions from ending a game.
+    if (g.whiteDisconnectedAt && now - g.whiteDisconnectedAt > GAME_RECONNECT_GRACE_MS) {
       await finalizeLiveGame(g, '0-1', 'abandoned');
       continue;
     }
-    if (g.blackDisconnectedAt && now - g.blackDisconnectedAt > 45_000) {
+    if (g.blackDisconnectedAt && now - g.blackDisconnectedAt > GAME_RECONNECT_GRACE_MS) {
       await finalizeLiveGame(g, '1-0', 'abandoned');
       continue;
     }
 
-    // Active turn clock timeout check (after both players made move 1)
-    if (g.moves.length >= 2) {
+    // The active player's clock is paused while that player is disconnected.
+    const activeTurnDisconnected = g.turn === 'w' ? g.whiteDisconnectedAt : g.blackDisconnectedAt;
+    if (g.moves.length >= 2 && !activeTurnDisconnected) {
       const elapsed = now - g.lastMoveAt;
       if (g.turn === 'w' && g.whiteMs - elapsed <= 0) {
         g.whiteMs = 0;

@@ -1,0 +1,2 @@
+# React Router deep links (including /shop and /shop/:itemId) should load the SPA shell.
+/* /index.html 200

@@ -87,7 +87,7 @@ In the Hugging Face Space **Settings → Variables & Secrets**, set:
 - `DATABASE_URL` (e.g. Neon Postgres `-pooler` URI)
 - `REDIS_URL` (optional Upstash Redis URI)
 - `JWT_ACCESS_SECRET` & `JWT_REFRESH_SECRET`
-- `CORS_ORIGINS` (comma-separated additional frontend URLs; `https://chess.vebox.uz` is already allowed)
+- `CORS_ORIGINS` (comma-separated frontend URLs; both `https://chess.vebox.uz` and `https://chees.vebox.uz` are explicitly allowed as distinct origins, but only retain the domain(s) actually attached to Pages)
 - `IMGBB_API_KEY` (optional ImgBB API key)
 
 ### Seeded Accounts for Testing
@@ -101,7 +101,7 @@ In the Hugging Face Space **Settings → Variables & Secrets**, set:
 
 Create a **Pages** project connected to this repository (not a Workers project). In the Pages build settings use root directory `client`, build command `npm run build`, and output directory `dist`. Pages Git integration publishes the build automatically; do not use `npx wrangler deploy` or a Worker. If using a separate direct-upload workflow instead, use `npx wrangler pages deploy dist --project-name <your-pages-project>` after building, not `wrangler deploy`.
 
-Pages serves this React SPA directly, with no Pages Functions, Worker or Cloudflare proxy. There is no root `404.html` or catch-all `_redirects` rule, so Pages uses its built-in SPA fallback. The frontend origin `https://chess.vebox.uz` and API origin `https://johny7d-chessapp.hf.space` are configured in code, so no Pages URL variables or CORS variable are needed for these domains. The browser connects directly to the Space for API and Socket.IO traffic, including during local frontend development. Additional frontend origins can be configured through `CORS_ORIGINS` in the Space when necessary. Production secrets such as JWT keys and database credentials must still be configured securely in the Space.
+Pages serves this React SPA directly, with no Pages Functions, Worker or Cloudflare proxy. `client/public/_redirects` is copied into `dist` and explicitly rewrites missing frontend paths (including `/shop` and `/shop/:itemId`) to `/index.html`, so BrowserRouter handles refreshes and direct links. Keep a root-level `404.html` out of the Pages output so it does not replace SPA fallback behavior. The frontend calls the fixed API origin `https://johny7d-chessapp.hf.space`; no Pages build-time environment variable is needed for it. `https://chess.vebox.uz` and `https://chees.vebox.uz` are distinct hostnames: both are accepted by the server CORS check, but the repo's SEO canonical URLs and sitemap still name `chess.vebox.uz`. Confirm which hostname is actually attached to Pages before changing DNS, canonical URLs, or sitemap values. For any other custom frontend origin, add its exact origin to `CORS_ORIGINS` in the Space. Production secrets such as JWT keys and database credentials must still be configured securely in the Space.
 
 `client/wrangler.toml` configures a static Pages upload, not a Worker. Its `name` must match your existing Pages project name; update it if necessary. The API URL is public and is not a secret. Never store JWT secrets, database credentials, or private API keys in a client bundle or `wrangler.toml`; keep them in the Hugging Face Space secrets. Cross-origin browser requests omit cookies and use the existing access/refresh tokens, since the Hugging Face edge may reject credentialed CORS preflights. Refresh tokens are stored in browser localStorage, which is vulnerable to XSS; protect the frontend accordingly.
 

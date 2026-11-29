@@ -13,6 +13,7 @@ interface PlayerBarProps {
   isGameActive: boolean;
   untimed?: boolean;
   disconnected?: boolean;
+  disconnectLabel?: string;
   fen: string;
   pieceTheme: PieceThemeId;
   onPlayerClick?: () => void;
@@ -41,6 +42,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
   isGameActive,
   untimed = false,
   disconnected = false,
+  disconnectLabel = 'Offline',
   fen,
   pieceTheme,
   onPlayerClick,
@@ -91,6 +93,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
           <UserIdentity
             displayName={player.displayName}
             avatarUrl={player.avatarUrl}
+            avatarItem={player.equippedAvatar}
             rating={player.rating}
             frame={player.equippedFrame}
             effect={player.equippedEffect}
@@ -99,7 +102,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
           />
           {disconnected && (
             <span className="inline-flex items-center gap-1 rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-bold text-amber-500 animate-pulse">
-              <RiWifiOffLine className="h-3 w-3" /> 45s
+              <RiWifiOffLine className="h-3 w-3" /> {disconnectLabel}
             </span>
           )}
         </div>

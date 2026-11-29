@@ -8,7 +8,7 @@
  */
 
 export interface P2PMessage {
-  type: 'hello' | 'move' | 'resign' | 'draw_offer' | 'draw_accept' | 'draw_decline' | 'chat' | 'rematch';
+  type: 'hello' | 'move' | 'resign' | 'draw_offer' | 'draw_accept' | 'draw_decline' | 'chat' | 'rematch' | 'profile' | 'profile_request';
   payload?: Record<string, unknown>;
 }
 
