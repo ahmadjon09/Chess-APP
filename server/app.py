@@ -5,12 +5,20 @@ import subprocess
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 
+import spaces
 import gradio as gr
 import httpx
 import uvicorn
 import websockets
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import Response
+
+# ZeroGPU requires at least one decorated function. This compatibility marker
+# is never called or exposed as a Gradio event: chess runs entirely on CPU.
+@spaces.GPU(duration=1)
+def zerogpu_compatibility_marker():
+    return None
+
 
 ROOT = Path(__file__).resolve().parent
 BACKEND_PORT = 3001
@@ -103,4 +111,8 @@ with gr.Blocks(title='FARZIN Chess') as ui:
 app = gr.mount_gradio_app(app, ui, path='/', ssr_mode=False)
 
 if __name__ == '__main__':
+    # spaces 0.51.3 normally reports startup from Blocks.launch(), but this
+    # application mounts Gradio on FastAPI and starts Uvicorn directly.
+    if os.environ.get('SPACES_ZERO_GPU', '').lower() in ('1', 't', 'true'):
+        spaces.zero.startup()
     uvicorn.run(app, host='0.0.0.0', port=int(os.environ.get('GRADIO_SERVER_PORT', '7860')))

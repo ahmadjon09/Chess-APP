@@ -36,6 +36,7 @@ jobs:
           npm run check
           python -m py_compile app.py
           python tests/test_space_startup.py
+          python tests/test_zerogpu_startup.py
 
       - name: Prepare clean Space bundle & force-push to Hugging Face Space
         env:
