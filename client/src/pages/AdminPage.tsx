@@ -20,7 +20,7 @@ import { useAuth } from '../context/AuthContext';
 import { useSettings } from '../context/SettingsContext';
 import { useToast } from '../context/ToastContext';
 import type { AdminReport, ShopItem } from '../types';
-import { apiFetch } from '../utils/api';
+import { apiFetch, resolveAssetUrl } from '../utils/api';
 import { cacheImageAssets } from '../utils/offlineDb';
 
 interface AdminUserRow {
@@ -62,9 +62,6 @@ type ShopFilter = 'all' | 'frame' | 'effect' | 'avatar' | 'inactive';
 type FrameShape = NonNullable<ShopItem['frameShape']>;
 
 interface ShopEditDraft {
-  nameEn: string;
-  nameUz: string;
-  nameRu: string;
   priceCoins: string;
   frameShape: FrameShape;
 }
@@ -92,9 +89,6 @@ export const AdminPage: React.FC = () => {
   const [editingShopItem, setEditingShopItem] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState<ShopEditDraft | null>(null);
 
-  const [newNameEn, setNewNameEn] = useState('');
-  const [newNameUz, setNewNameUz] = useState('');
-  const [newNameRu, setNewNameRu] = useState('');
   const [newType, setNewType] = useState<'frame' | 'effect' | 'avatar'>('effect');
   const [newPrice, setNewPrice] = useState(250);
   const [newFrameShape, setNewFrameShape] = useState<FrameShape>('rectangular');
@@ -150,7 +144,7 @@ export const AdminPage: React.FC = () => {
     if (!item) return;
     setShopFilter('all');
     setEditingShopItem(item.id);
-    setEditDraft({ nameEn: item.nameEn, nameUz: item.nameUz, nameRu: item.nameRu, priceCoins: String(item.priceCoins), frameShape: item.frameShape || 'rectangular' });
+    setEditDraft({ priceCoins: String(item.priceCoins), frameShape: item.frameShape || 'rectangular' });
   }, [itemId, section, shopData, editingShopItem]);
 
   const closeItemEditor = () => {
@@ -317,9 +311,9 @@ export const AdminPage: React.FC = () => {
         method: 'POST',
         body: JSON.stringify({
           type: newType,
-          nameEn: newNameEn.trim(),
-          nameUz: newNameUz.trim() || newNameEn.trim(),
-          nameRu: newNameRu.trim() || newNameEn.trim(),
+          nameEn: newType,
+          nameUz: newType,
+          nameRu: newType,
           descriptionEn: 'Custom shop cosmetic',
           descriptionUz: 'Maxsus bezak',
           descriptionRu: 'Особое оформление',
@@ -331,9 +325,6 @@ export const AdminPage: React.FC = () => {
           sortOrder: Number(newSortOrder),
         }),
       });
-      setNewNameEn('');
-      setNewNameUz('');
-      setNewNameRu('');
       pushToast(t.common.save, 'success');
       await Promise.all([mutateShop(), mutateAnalytics()]);
     } catch (err: any) {
@@ -357,9 +348,6 @@ export const AdminPage: React.FC = () => {
     const saved = await updateShopItem(
       item.id,
       {
-        nameEn: editDraft.nameEn.trim(),
-        nameUz: editDraft.nameUz.trim(),
-        nameRu: editDraft.nameRu.trim(),
         priceCoins,
         ...(item.type === 'frame' ? { frameShape: editDraft.frameShape } : {}),
       },
@@ -371,7 +359,7 @@ export const AdminPage: React.FC = () => {
   };
 
   const deleteItem = async (item: ShopItem) => {
-    if (!window.confirm(`${t.admin.deleteConfirm} (${item.nameEn})`)) return;
+    if (!window.confirm(t.admin.deleteConfirm)) return;
     setBusyId(`shop:${item.id}`);
     try {
       await apiFetch(`/api/admin/shop/items/${item.id}`, { method: 'DELETE' });
@@ -630,31 +618,6 @@ export const AdminPage: React.FC = () => {
             onSubmit={createItem}
             className="grid grid-cols-1 gap-2 rounded-xl apk-surface p-4 text-xs sm:grid-cols-2 xl:grid-cols-6"
           >
-            <input
-              required
-              minLength={2}
-              maxLength={80}
-              placeholder="Name (EN)"
-              value={newNameEn}
-              onChange={(event) => setNewNameEn(event.target.value)}
-              className="rounded-lg apk-input px-3 py-2"
-            />
-            <input
-              minLength={2}
-              maxLength={80}
-              placeholder="Name (UZ)"
-              value={newNameUz}
-              onChange={(event) => setNewNameUz(event.target.value)}
-              className="rounded-lg apk-input px-3 py-2"
-            />
-            <input
-              minLength={2}
-              maxLength={80}
-              placeholder="Name (RU)"
-              value={newNameRu}
-              onChange={(event) => setNewNameRu(event.target.value)}
-              className="rounded-lg apk-input px-3 py-2"
-            />
             <select
               value={newType}
               onChange={(event) => {
@@ -723,25 +686,7 @@ export const AdminPage: React.FC = () => {
                 {frameImageUrl && (
                   <div className="flex items-center gap-3 rounded-lg apk-elevated p-2">
                     {newType === 'frame' ? (
-                      <AvatarWithFrame
-                        avatarUrl={user.avatarUrl}
-                        avatarItem={user.equippedAvatar}
-                        displayName={user.displayName}
-                        frame={{
-                          id: 'new-frame-preview',
-                          slug: 'new-frame-preview',
-                          type: 'frame',
-                          nameEn: newNameEn || 'Preview',
-                          nameUz: newNameUz || 'Preview',
-                          nameRu: newNameRu || 'Preview',
-                          descriptionEn: '', descriptionUz: '', descriptionRu: '',
-                          priceCoins: newPrice,
-                          imageUrl: frameImageUrl,
-                          frameShape: newFrameShape,
-                          cssClass: null, cssConfig: {}, isActive: true, sortOrder: newSortOrder,
-                        }}
-                        size="sm"
-                      />
+                      <img src={resolveAssetUrl(frameImageUrl)} alt={t.shop.frames} className="h-10 w-10 object-contain" />
                     ) : (
                       <AvatarWithFrame
                         avatarUrl={frameImageUrl}
@@ -750,7 +695,6 @@ export const AdminPage: React.FC = () => {
                         size="sm"
                       />
                     )}
-                    <span className="min-w-0 truncate text-[10px] txt-muted">{frameImageUrl}</span>
                   </div>
                 )}
               </div>
@@ -810,17 +754,11 @@ export const AdminPage: React.FC = () => {
                       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
                         <div className="flex min-w-0 items-center gap-3">
                           {item.type === 'frame' ? (
-                            <AvatarWithFrame
-                              avatarUrl={user.avatarUrl}
-                              avatarItem={user.equippedAvatar}
-                              displayName={user.displayName}
-                              frame={item}
-                              size="md"
-                            />
+                            <img src={resolveAssetUrl(item.imageUrl)} alt={t.shop.frames} className="h-12 w-12 shrink-0 object-contain" loading="lazy" />
                           ) : item.type === 'avatar' ? (
                             <AvatarWithFrame
                               avatarUrl={item.imageUrl}
-                              displayName={item.nameEn}
+                              displayName={user.displayName || 'Farzin'}
                               frame={user.equippedFrame}
                               size="md"
                             />
@@ -831,17 +769,13 @@ export const AdminPage: React.FC = () => {
                           )}
                           <div className="min-w-0">
                             <div className="flex flex-wrap items-center gap-2 font-bold txt-primary">
-                              <span>{item.nameEn}</span>
                               <span className={`rounded px-1.5 py-0.5 text-[9px] uppercase ${item.isActive ? 'bg-[#81B64C]/20 text-[#81B64C]' : 'bg-neutral-500/20 txt-muted'}`}>
                                 {item.isActive ? t.admin.active : t.admin.inactive}
                               </span>
                             </div>
                             <div className="mt-0.5 text-[10px] txt-muted">
-                              {item.type} • {item.slug} • {item.priceCoins} {t.status.coins}
+                              {item.priceCoins} {t.status.coins}
                             </div>
-                            {(item.type === 'frame' || item.type === 'avatar') && item.imageUrl && (
-                              <div className="mt-0.5 max-w-full truncate text-[10px] txt-muted">{item.imageUrl}</div>
-                            )}
                           </div>
                         </div>
                         <div className="flex flex-wrap gap-1.5 md:justify-end">
@@ -893,24 +827,6 @@ export const AdminPage: React.FC = () => {
 
                       {editing && editDraft && (
                         <div className="mt-3 grid grid-cols-1 gap-2 rounded-lg apk-elevated p-3 sm:grid-cols-2 xl:grid-cols-5">
-                          <input
-                            value={editDraft.nameEn}
-                            onChange={(event) => setEditDraft({ ...editDraft, nameEn: event.target.value })}
-                            aria-label="Name (EN)"
-                            className="rounded-md apk-input px-2.5 py-2 text-xs"
-                          />
-                          <input
-                            value={editDraft.nameUz}
-                            onChange={(event) => setEditDraft({ ...editDraft, nameUz: event.target.value })}
-                            aria-label="Name (UZ)"
-                            className="rounded-md apk-input px-2.5 py-2 text-xs"
-                          />
-                          <input
-                            value={editDraft.nameRu}
-                            onChange={(event) => setEditDraft({ ...editDraft, nameRu: event.target.value })}
-                            aria-label="Name (RU)"
-                            className="rounded-md apk-input px-2.5 py-2 text-xs"
-                          />
                           <input
                             type="number"
                             min={0}

@@ -80,7 +80,7 @@ export const LeaderboardPage: React.FC = () => {
             <button key={item.id} type="button" onClick={() => navigate(`/players/${encodeURIComponent(item.username)}`)}
               className={`podium-entry min-w-0 rounded-t-xl apk-surface p-2 sm:p-4 text-center hover:bg-[var(--bg-elevated)] ${index === 1 ? 'pt-6 border-amber-500/50' : ''}`}>
               <div className="text-2xl" aria-hidden="true">{index === 1 ? '🥇' : index === 0 ? '🥈' : '🥉'}</div>
-              <div className="mt-2 flex justify-center"><UserIdentity displayName={item.displayName} avatarUrl={item.avatarUrl} avatarItem={item.equippedAvatar} size="sm" showRating={false} /></div>
+              <div className="mt-2 flex justify-center"><UserIdentity displayName={item.displayName} avatarUrl={item.avatarUrl} avatarItem={item.equippedAvatar} frame={item.equippedFrame} effect={item.equippedEffect} size="sm" showRating={false} /></div>
               <div className="mt-2 truncate text-xs font-bold txt-primary">{item.displayName}</div>
               <div className="font-mono text-sm font-black text-[#81B64C]">{Math.round(item.rating)}</div>
               <div className="mt-1 text-xs txt-muted">#{item.rank}</div>
