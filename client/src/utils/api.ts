@@ -43,14 +43,15 @@ let refreshPromise: Promise<string | null> | null = null;
 export async function refreshAccessToken(): Promise<string | null> {
   if (typeof navigator !== 'undefined' && !navigator.onLine) return null;
   if (refreshPromise) return refreshPromise;
+  const hybridRt = getHybridRefreshToken();
+  if (!hybridRt) return null;
   refreshPromise = (async () => {
     try {
-      const hybridRt = getHybridRefreshToken();
       const res = await fetch(`${API_BASE}/api/auth/refresh`, {
         method: 'POST',
-        credentials: 'include',
+        credentials: 'omit',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(hybridRt ? { refreshToken: hybridRt } : {}),
+        body: JSON.stringify({ refreshToken: hybridRt }),
       });
       if (res.status === 401 || res.status === 403) {
         setAccessToken(null);
@@ -95,7 +96,7 @@ export async function apiFetch<T = unknown>(
 
   let res = await fetch(`${API_BASE}${path}`, {
     ...rest,
-    credentials: 'include',
+    credentials: 'omit',
     headers: buildHeaders(memoryAccessToken),
   });
 
@@ -104,7 +105,7 @@ export async function apiFetch<T = unknown>(
     if (nextToken) {
       res = await fetch(`${API_BASE}${path}`, {
         ...rest,
-        credentials: 'include',
+        credentials: 'omit',
         headers: buildHeaders(nextToken),
       });
     }

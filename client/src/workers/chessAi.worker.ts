@@ -1,4 +1,5 @@
 import { Chess, type Move } from 'chess.js';
+import type { BotRequest, BotResponse } from './botProtocol';
 
 const PIECE_VALUES: Record<string, number> = {
   p: 100,
@@ -137,8 +138,12 @@ function quiescence(chess: Chess, alpha: number, beta: number, qDepth: number): 
   const captures = orderMoves(chess.moves({ verbose: true }).filter((m) => Boolean(m.captured)));
   for (const mv of captures) {
     chess.move(mv);
-    const score = -quiescence(chess, -beta, -alpha, qDepth - 1);
-    chess.undo();
+    let score: number;
+    try {
+      score = -quiescence(chess, -beta, -alpha, qDepth - 1);
+    } finally {
+      chess.undo();
+    }
     if (score >= beta) return beta;
     if (score > alpha) alpha = score;
   }
@@ -161,8 +166,12 @@ function negamax(chess: Chess, depth: number, alpha: number, beta: number, useQu
   let best = -Infinity;
   for (const mv of moves) {
     chess.move(mv);
-    const score = -negamax(chess, depth - 1, -beta, -alpha, useQuiescence);
-    chess.undo();
+    let score: number;
+    try {
+      score = -negamax(chess, depth - 1, -beta, -alpha, useQuiescence);
+    } finally {
+      chess.undo();
+    }
     if (score > best) best = score;
     if (score > alpha) alpha = score;
     if (alpha >= beta) break;
@@ -216,8 +225,12 @@ function pickBestMove(fen: string, level: number) {
     try {
       for (const mv of ordered) {
         chess.move(mv);
-        const s = -negamax(chess, d - 1, -Infinity, Infinity, useQuiescence);
-        chess.undo();
+        let s: number;
+        try {
+          s = -negamax(chess, d - 1, -Infinity, Infinity, useQuiescence);
+        } finally {
+          chess.undo();
+        }
         // Slight randomness at Level 2 so learners can win
         const jitter = level === 2 ? (Math.random() - 0.5) * 85 : 0;
         if (s + jitter > curBestScore) {
@@ -242,8 +255,13 @@ function pickBestMove(fen: string, level: number) {
   };
 }
 
-self.onmessage = (e: MessageEvent<{ requestId: string; fen: string; level: number }>) => {
+self.onmessage = (e: MessageEvent<BotRequest>) => {
   const { requestId, fen, level } = e.data;
-  const result = pickBestMove(fen, level || 3);
-  self.postMessage({ requestId, result });
+  let response: BotResponse;
+  try {
+    response = { requestId, result: pickBestMove(fen, level || 3) };
+  } catch (error) {
+    response = { requestId, result: null, error: String(error) };
+  }
+  self.postMessage(response);
 };

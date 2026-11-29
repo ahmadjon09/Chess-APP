@@ -69,6 +69,19 @@ def main():
                 assert login.headers.get('access-control-allow-credentials') == 'true', login.headers
                 cookie = login.headers.get('set-cookie', '').lower()
                 assert 'httponly' in cookie and 'samesite=none' in cookie and 'secure' in cookie, cookie
+                # Use a fresh request each time: the cross-origin client sends no cookies.
+                refresh_token = login.json()['refreshToken']
+                refreshed = httpx.post(base + '/api/auth/refresh', headers={'Origin': origin},
+                                       json={'refreshToken': refresh_token})
+                assert refreshed.status_code == 200, (refreshed.status_code, refreshed.text)
+                new_token = refreshed.json()['refreshToken']
+                assert new_token != refresh_token
+                logged_out = httpx.post(base + '/api/auth/logout', headers={'Origin': origin},
+                                        json={'refreshToken': new_token})
+                assert logged_out.status_code == 200
+                revoked = httpx.post(base + '/api/auth/refresh', headers={'Origin': origin},
+                                     json={'refreshToken': new_token})
+                assert revoked.status_code == 401, (revoked.status_code, revoked.text)
                 denied = httpx.options(base + '/api/auth/login', headers={
                     'Origin': 'https://untrusted.example', 'Access-Control-Request-Method': 'POST',
                 })

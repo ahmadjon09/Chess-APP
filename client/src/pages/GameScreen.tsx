@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Chess } from 'chess.js';
+import { isCurrentBotResponse, type BotRequest, type BotResponse } from '../workers/botProtocol';
 import {
   RiArrowGoBackLine,
   RiArrowLeftSLine,
@@ -61,6 +62,8 @@ export const GameScreen: React.FC = () => {
 
   const localChessRef = useRef(new Chess());
   const workerRef = useRef<Worker | null>(null);
+  const botRequestIdRef = useRef(0);
+  const pendingBotRequestRef = useRef<{ id: number; fen: string } | null>(null);
   const [localFen, setLocalFen] = useState(localChessRef.current.fen());
   const [localHistory, setLocalHistory] = useState<Array<{ san: string; from: string; to: string; fen: string }>>([]);
   const [localStatus, setLocalStatus] = useState<'active' | 'finished'>('active');
@@ -153,6 +156,8 @@ export const GameScreen: React.FC = () => {
       }
 
       if (res) {
+        pendingBotRequestRef.current = null;
+        setBotThinking(false);
         setLocalStatus('finished');
         setLocalResult(res);
         setLocalReason(rsn);
@@ -204,6 +209,13 @@ export const GameScreen: React.FC = () => {
     [botLevel, hapticsEnabled, isBle, isBot, isLocalPeer, isP2P, isPassPlay, paramSide, peerName, soundEnabled, user?.displayName, user?.id]
   );
 
+  const requestBotMove = useCallback((worker: Worker, fen: string) => {
+    const request: BotRequest = { requestId: ++botRequestIdRef.current, fen, level: botLevel };
+    pendingBotRequestRef.current = { id: request.requestId, fen };
+    setBotThinking(true);
+    worker.postMessage(request);
+  }, [botLevel]);
+
   // Offline Web Worker AI initialization
   useEffect(() => {
     if (!isBot) return;
@@ -221,13 +233,17 @@ export const GameScreen: React.FC = () => {
     });
     workerRef.current = w;
 
-    w.onmessage = (e: MessageEvent<{ uci?: string }>) => {
+    w.onmessage = (e: MessageEvent<BotResponse>) => {
+      const pending = pendingBotRequestRef.current;
+      if (!isCurrentBotResponse(pending, e.data, localChessRef.current.fen())) return;
+      pendingBotRequestRef.current = null;
       setBotThinking(false);
-      const uci = e.data?.uci;
-      if (!uci) return;
-      const from = uci.slice(0, 2);
-      const to = uci.slice(2, 4);
-      const promotion = (uci[4] as 'q' | 'r' | 'b' | 'n' | undefined) || undefined;
+      const move = e.data.result;
+      if (!move) {
+        if (e.data.error) console.error('Chess bot error:', e.data.error);
+        return;
+      }
+      const { from, to, promotion } = move;
       try {
         const mv = localChessRef.current.move({ from, to, promotion });
         const fenNow = localChessRef.current.fen();
@@ -252,16 +268,20 @@ export const GameScreen: React.FC = () => {
       }
     };
 
-    if (paramSide === 'b') {
-      setBotThinking(true);
-      w.postMessage({ fen: localChessRef.current.fen(), level: botLevel });
-    }
+    w.onerror = (error) => {
+      console.error('Chess bot worker failed:', error.message);
+      pendingBotRequestRef.current = null;
+      setBotThinking(false);
+    };
+    setBotThinking(false);
+    if (paramSide === 'b') requestBotMove(w, localChessRef.current.fen());
 
     return () => {
+      pendingBotRequestRef.current = null;
       w.terminate();
       workerRef.current = null;
     };
-  }, [isBot, botLevel, paramSide, tcCfg.baseMs, tcCfg.incMs, tcCfg.untimed, fireMoveFeedback, checkLocalTermination]);
+  }, [isBot, botLevel, paramSide, tcCfg.baseMs, tcCfg.incMs, tcCfg.untimed, fireMoveFeedback, checkLocalTermination, requestBotMove]);
 
   // Local P2P & Web Bluetooth Receiver
   useEffect(() => {
@@ -572,14 +592,13 @@ export const GameScreen: React.FC = () => {
         checkLocalTermination();
 
         if (isBot && !ended && workerRef.current) {
-          setBotThinking(true);
-          workerRef.current.postMessage({ fen: ch.fen(), level: botLevel });
+          requestBotMove(workerRef.current, ch.fen());
         }
       } catch {
         // ignore illegal
       }
     },
-    [isOnlineRoom, socket, roomId, tcCfg.untimed, tcCfg.incMs, fireMoveFeedback, isPassPlay, isP2P, isBle, checkLocalTermination, isBot, botLevel]
+    [isOnlineRoom, socket, roomId, tcCfg.untimed, tcCfg.incMs, fireMoveFeedback, isPassPlay, isP2P, isBle, checkLocalTermination, isBot, requestBotMove]
   );
 
   const handleUndoBot = () => {
@@ -594,6 +613,8 @@ export const GameScreen: React.FC = () => {
   };
 
   const handleRestartLocal = () => {
+    pendingBotRequestRef.current = null;
+    setBotThinking(false);
     localChessRef.current = new Chess();
     setLocalFen(localChessRef.current.fen());
     setLocalHistory([]);
@@ -607,8 +628,7 @@ export const GameScreen: React.FC = () => {
     if (isP2P) activeLocalP2P.send({ type: 'rematch' });
     if (isBle) activeBluetoothP2P.send({ type: 'rematch' });
     if (isBot && paramSide === 'b' && workerRef.current) {
-      setBotThinking(true);
-      workerRef.current.postMessage({ fen: localChessRef.current.fen(), level: botLevel });
+      requestBotMove(workerRef.current, localChessRef.current.fen());
     }
   };
 
