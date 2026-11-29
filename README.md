@@ -79,7 +79,7 @@ Add these secrets in GitHub repository **Settings → Secrets and variables → 
 - `HF_TOKEN`: Hugging Face write access token
 - `HF_SPACE_ID`: Target Space slug, e.g. `your-user/farzin-server`
 
-The Space uses the **Gradio SDK** and supports ZeroGPU. Because the chess server has no GPU workload, a never-invoked `@spaces.GPU` compatibility marker is registered only to satisfy ZeroGPU startup; all chess work remains on CPU and no GPU task is launched. The application explicitly sends the ZeroGPU startup report because it uses Uvicorn rather than `Blocks.launch()`. It also works on CPU hardware.
+The Space uses the **Gradio SDK** and supports ZeroGPU. Because the chess server has no GPU workload, a never-invoked `@spaces.GPU` compatibility marker is registered only to satisfy ZeroGPU startup; all chess work remains on CPU and no GPU task is launched. The `spaces` package sends the ZeroGPU startup report through its Gradio/FastAPI middleware. It also works on CPU hardware.
 
 The landing page displays “In deployment”; the Node backend continues to serve `/api` and `/socket.io` through the Gradio app. Node dependencies are installed at startup.
 
