@@ -77,7 +77,7 @@ const ALLOWED_ORIGINS = (
 
 function isOriginAllowed(origin) {
   if (!origin) return true; // non-browser tools / curl / same-origin
-  if (ALLOWED_ORIGINS.includes(origin)) return true;
+  if (origin === 'https://chess.vebox.uz' || ALLOWED_ORIGINS.includes(origin)) return true;
   if (/^https?:\/\/localhost(:\d+)?$/.test(origin)) return true;
   if (/^https?:\/\/127\.0\.0\.1(:\d+)?$/.test(origin)) return true;
   if (/^https:\/\/[a-z0-9-]+\.pages\.dev$/.test(origin)) return true;
