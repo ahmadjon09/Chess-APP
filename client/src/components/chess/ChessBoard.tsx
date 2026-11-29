@@ -321,7 +321,11 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
     if (piece && canControlPiece(piece.color)) {
       setSelectedSq(sq);
       setPremove(null);
-      (e.currentTarget as HTMLElement).releasePointerCapture?.(e.pointerId);
+      try {
+        (e.currentTarget as HTMLElement).releasePointerCapture?.(e.pointerId);
+      } catch {
+        // iOS/WebKit throws NotFoundError if pointer capture wasn't acquired
+      }
       setDragState({
         from: sq,
         type: piece.type,
@@ -335,29 +339,40 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
     }
   };
 
-  const handlePointerMove = (e: React.PointerEvent) => {
-    if (!dragState) return;
-    setDragState((prev) => (prev ? { ...prev, x: e.clientX, y: e.clientY } : null));
-  };
+  const attemptMoveRef = useRef(attemptMove);
+  attemptMoveRef.current = attemptMove;
+  const coordsToSquareRef = useRef(coordsToSquare);
+  coordsToSquareRef.current = coordsToSquare;
 
-  const handlePointerUp = (e: React.PointerEvent) => {
-    if (!dragState) return;
-    const targetSq = coordsToSquare(e.clientX, e.clientY);
-    const fromSq = dragState.from;
-    setDragState(null);
-    if (targetSq && targetSq !== fromSq) {
-      attemptMove(fromSq, targetSq, true);
-    }
-  };
+  const activeDragFrom = dragState?.from || null;
+  useEffect(() => {
+    if (!activeDragFrom) return;
+    const onMoveWin = (e: PointerEvent) => {
+      setDragState((prev) => (prev ? { ...prev, x: e.clientX, y: e.clientY } : null));
+    };
+    const onUpWin = (e: PointerEvent) => {
+      const targetSq = coordsToSquareRef.current(e.clientX, e.clientY);
+      setDragState(null);
+      if (targetSq && targetSq !== activeDragFrom) {
+        attemptMoveRef.current(activeDragFrom, targetSq, true);
+      }
+    };
+    const onCancelWin = () => setDragState(null);
+    window.addEventListener('pointermove', onMoveWin);
+    window.addEventListener('pointerup', onUpWin);
+    window.addEventListener('pointercancel', onCancelWin);
+    return () => {
+      window.removeEventListener('pointermove', onMoveWin);
+      window.removeEventListener('pointerup', onUpWin);
+      window.removeEventListener('pointercancel', onCancelWin);
+    };
+  }, [activeDragFrom]);
 
   const boardSizePx = boardRef.current?.clientWidth ? boardRef.current.clientWidth / 8 : 56;
 
   return (
     <div
       ref={boardRef}
-      onPointerMove={handlePointerMove}
-      onPointerUp={handlePointerUp}
-      onPointerCancel={() => setDragState(null)}
       onContextMenu={(e) => e.preventDefault()}
       className="relative aspect-square w-full select-none overflow-hidden rounded-md shadow-apk border border-black/30"
       style={{ touchAction: 'none' }}

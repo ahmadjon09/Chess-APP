@@ -1,5 +1,6 @@
 """Gradio Space landing page and proxy for the existing Node chess API."""
 import asyncio
+import inspect
 import os
 import subprocess
 from contextlib import asynccontextmanager, suppress
@@ -24,6 +25,11 @@ ROOT = Path(__file__).resolve().parent
 BACKEND_PORT = 3001
 HOP_HEADERS = {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization",
                "te", "trailer", "transfer-encoding", "upgrade", "host", "content-length", "content-encoding"}
+WS_HEADER_ARG = (
+    "additional_headers"
+    if "additional_headers" in inspect.signature(websockets.connect).parameters
+    else "extra_headers"
+)
 
 
 @asynccontextmanager
@@ -34,7 +40,7 @@ async def lifespan(app):
     env = os.environ.copy()
     env.update(PORT=str(BACKEND_PORT), HOST="127.0.0.1", NODE_ENV="production")
     backend = subprocess.Popen(["node", "server.js"], cwd=ROOT, env=env)
-    app.state.http = httpx.AsyncClient(timeout=30.0, follow_redirects=False)
+    app.state.http = httpx.AsyncClient(timeout=65.0, follow_redirects=False)
     try:
         yield
     finally:
@@ -51,6 +57,7 @@ app = FastAPI(lifespan=lifespan)
 
 
 @app.api_route('/api/{path:path}', methods=['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'HEAD'])
+@app.api_route('/socket.io', methods=['GET', 'POST', 'OPTIONS'])
 @app.api_route('/socket.io/', methods=['GET', 'POST', 'OPTIONS'])
 async def proxy_http(request: Request, path: str = ''):
     url = f'http://127.0.0.1:{BACKEND_PORT}{request.url.path}'
@@ -69,13 +76,15 @@ async def proxy_http(request: Request, path: str = ''):
     return result
 
 
+@app.websocket('/socket.io')
 @app.websocket('/socket.io/')
 async def proxy_websocket(client: WebSocket):
     query = client.url.query
     url = f'ws://127.0.0.1:{BACKEND_PORT}/socket.io/' + (f'?{query}' if query else '')
     headers = {k: v for k, v in client.headers.items() if k.lower() in {'cookie', 'authorization'}}
+    connect_kwargs = {'origin': client.headers.get('origin'), WS_HEADER_ARG: headers}
     try:
-        async with websockets.connect(url, origin=client.headers.get('origin'), extra_headers=headers) as upstream:
+        async with websockets.connect(url, **connect_kwargs) as upstream:
             await client.accept()
 
             async def to_backend():

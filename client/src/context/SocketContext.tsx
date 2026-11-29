@@ -7,12 +7,19 @@ import { useAuth } from './AuthContext';
 import { useSettings } from './SettingsContext';
 import { useToast } from './ToastContext';
 
+interface CachedMatchEntry {
+  game: LiveGameState;
+  playerSide?: 'w' | 'b' | null;
+}
+
 interface SocketContextValue {
   socket: Socket | null;
   connected: boolean;
   liveGames: LiveGameSummary[];
   searchingTc: string | null;
   matchedGame: LiveGameState | null;
+  getCachedMatch: (gameId: string) => CachedMatchEntry | null;
+  cacheMatchState: (game: LiveGameState, playerSide?: 'w' | 'b' | null) => void;
   clearMatchedGame: () => void;
   setSearchingTc: (tc: string | null) => void;
 }
@@ -44,6 +51,7 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
   const { pushToast } = useToast();
 
   const socketRef = useRef<Socket | null>(null);
+  const cachedMatchesRef = useRef<Map<string, CachedMatchEntry>>(new Map());
   const stringsRef = useRef({ guest: t.status.guest, loginNeeded: t.playModal.loginNeededRated });
   stringsRef.current = { guest: t.status.guest, loginNeeded: t.playModal.loginNeededRated };
 
@@ -52,6 +60,23 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
   const [liveGames, setLiveGames] = useState<LiveGameSummary[]>([]);
   const [searchingTc, setSearchingTc] = useState<string | null>(null);
   const [matchedGame, setMatchedGame] = useState<LiveGameState | null>(null);
+
+  const cacheMatchState = useCallback((game: LiveGameState, playerSide?: 'w' | 'b' | null) => {
+    const prev = cachedMatchesRef.current.get(game.id);
+    cachedMatchesRef.current.set(game.id, {
+      game,
+      playerSide: playerSide !== undefined ? playerSide : prev?.playerSide,
+    });
+    if (cachedMatchesRef.current.size > 10) {
+      const oldestKey = cachedMatchesRef.current.keys().next().value;
+      if (oldestKey) cachedMatchesRef.current.delete(oldestKey);
+    }
+  }, []);
+
+  const getCachedMatch = useCallback(
+    (gameId: string) => cachedMatchesRef.current.get(gameId) || null,
+    []
+  );
 
   const clearMatchedGame = useCallback(() => setMatchedGame(null), []);
 
@@ -86,16 +111,31 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
       s.emit('game:resume', { gameId: getActiveOnlineGameId() });
     };
     const handleDisconnect = () => setConnected(false);
-    const handleMatchFound = ({ game }: { gameId: string; game: LiveGameState }) => {
+    const handleMatchFound = ({
+      game,
+      playerSide,
+    }: {
+      gameId: string;
+      game: LiveGameState;
+      playerSide?: 'w' | 'b' | null;
+    }) => {
       if (!game) return;
       setSearchingTc(null);
       setActiveOnlineGameId(game.id);
+      cacheMatchState(game, playerSide);
       setMatchedGame(game);
     };
-    const handleResumeFound = ({ game }: { game: LiveGameState }) => {
+    const handleResumeFound = ({
+      game,
+      playerSide,
+    }: {
+      game: LiveGameState;
+      playerSide?: 'w' | 'b' | null;
+    }) => {
       if (!game) return;
       setSearchingTc(null);
       setActiveOnlineGameId(game.id);
+      cacheMatchState(game, playerSide);
       setMatchedGame(game);
     };
     const handleTokenRefresh = () => {
@@ -136,7 +176,7 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
       setSocket((current) => (current === s ? null : current));
       setConnected(false);
     };
-  }, [isOnline, authLoading, user?.id, pushToast]);
+  }, [isOnline, authLoading, user?.id, pushToast, cacheMatchState]);
 
   return (
     <SocketContext.Provider
@@ -146,6 +186,8 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
         liveGames,
         searchingTc,
         matchedGame,
+        getCachedMatch,
+        cacheMatchState,
         clearMatchedGame,
         setSearchingTc,
       }}
