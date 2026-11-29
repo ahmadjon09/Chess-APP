@@ -98,6 +98,7 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
         });
       },
       transports: ['websocket', 'polling'],
+      tryAllTransports: true,
       reconnection: true,
       reconnectionAttempts: Infinity,
       reconnectionDelay: 1000,

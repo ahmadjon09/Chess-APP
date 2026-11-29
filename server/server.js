@@ -22,8 +22,10 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { Worker } = require('node:worker_threads');
 
 const express = require('express');
+const compression = require('compression');
 const { Server: SocketIOServer } = require('socket.io');
 const cors = require('cors');
 const helmet = require('helmet');
@@ -38,7 +40,11 @@ const multer = require('multer');
 const { z } = require('zod');
 const { Chess } = require('chess.js');
 const { autoMergeSqlSchema } = require('./sqlAutoMerge');
+const { INSERT_USER_SQL, usernameAssignments } = require('./accountSql');
 const { countGifFrames } = require('./gifUtils');
+const { createAvatarStorage } = require('./avatarStorage');
+const { ENGINE_VERSION } = require('./gameAnalysis');
+const avatarStorage = createAvatarStorage();
 
 // ============================================================================
 // SECTION 1: CONFIGURATION & ENVIRONMENT VALIDATION
@@ -67,6 +73,9 @@ const IMGBB_API_KEY = process.env.IMGBB_API_KEY || '';
 const COOKIE_DOMAIN = process.env.COOKIE_DOMAIN || undefined;
 const DATABASE_URL = process.env.DATABASE_URL || '';
 const REDIS_URL = process.env.REDIS_URL || '';
+// Optional checkpoints support a sequential single-writer restart, not clustering.
+const REDIS_RECOVERY = process.env.REDIS_RECOVERY === '1';
+if (REDIS_RECOVERY && !REDIS_URL) throw new Error('REDIS_RECOVERY requires REDIS_URL');
 
 const ALLOWED_ORIGINS = (
   process.env.CORS_ORIGINS ||
@@ -207,6 +216,7 @@ async function initRedis() {
     redisMode = 'redis';
     console.log('[REDIS] Connected to Redis instance.');
   } catch (err) {
+    if (REDIS_RECOVERY) throw new Error(`REDIS_RECOVERY requires Redis: ${err.message}`);
     console.warn('[REDIS] Connection failed, falling back to memory store:', err.message);
     redisClient = new MemoryRedis();
     redisMode = 'memory';
@@ -476,6 +486,7 @@ class LocalJsonStore {
       inventory: [], // { userId, itemId, pricePaid, purchasedAt }
       coinTransactions: [],
       games: [],
+      gameAnalysis: {},
       offlineSyncedGames: [],
       reports: [],
       uploadedAssets: [], // { id, ownerId, mimeType, width, height, dataBase64, createdAt }
@@ -957,6 +968,11 @@ class LocalJsonStore {
   async getGameById(id) {
     return this.data.games.find((g) => g.id === id) || null;
   }
+  async getGameAnalysis(id) { return this.data.gameAnalysis[id] || null; }
+  async saveGameAnalysis(id, result) {
+    this.data.gameAnalysis[id] = result;
+    this._save();
+  }
   async getLeaderboard(period = 'alltime', limit = 50) {
     const itemsMap = new Map(this.data.shopItems.map((i) => [i.id, i]));
     const activeUsers = this.data.users.filter((u) => !u.isBanned);
@@ -1308,9 +1324,7 @@ class PostgresStore {
   }
   async createUser(user) {
     const { rows } = await this.pool.query(
-      `INSERT INTO users (username, username_lower, email, password_hash, google_sub, display_name, avatar_url, role, coins, preferred_lang)
-       VALUES ($1, LOWER($1), LOWER($2), $3, $4, $5, $6, $7, $8, $9)
-       RETURNING *`,
+      INSERT_USER_SQL,
       [
         user.username,
         user.email,
@@ -1359,7 +1373,7 @@ class PostgresStore {
     let idx = 1;
     for (const [k, v] of Object.entries(patch)) {
       if (k === 'username') {
-        sets.push(`username = $${idx}`, `username_lower = LOWER($${idx})`);
+        sets.push(...usernameAssignments(idx));
         vals.push(v);
         idx += 1;
       } else if (k === 'email') {
@@ -1543,6 +1557,14 @@ class PostgresStore {
   async getGameById(id) {
     const { rows } = await this.pool.query('SELECT * FROM games WHERE id = $1 LIMIT 1', [id]);
     return mapPgGame(rows[0]);
+  }
+  async getGameAnalysis(id) {
+    const { rows } = await this.pool.query('SELECT result FROM game_analysis WHERE game_id = $1 AND engine_version = $2', [id, ENGINE_VERSION]);
+    return rows[0]?.result || null;
+  }
+  async saveGameAnalysis(id, result) {
+    await this.pool.query(`INSERT INTO game_analysis (game_id, engine_version, result) VALUES ($1, $2, $3::jsonb)
+      ON CONFLICT (game_id) DO UPDATE SET engine_version = EXCLUDED.engine_version, result = EXCLUDED.result, created_at = NOW()`, [id, ENGINE_VERSION, JSON.stringify(result)]);
   }
   async getLeaderboard(period = 'alltime', limit = 50) {
     const items = await this.listShopItems(true);
@@ -1942,6 +1964,23 @@ async function initDatabase() {
 const app = express();
 app.set('trust proxy', 1);
 
+// Opt-in diagnostics: never log URLs, payloads, user IDs, SQL, or tokens.
+// Handler timings include awaited I/O; they are not network round-trip times.
+const PERF_LOG = process.env.PERF_LOG === '1';
+function logPerf(kind, name, started) {
+  if (!PERF_LOG) return;
+  const ms = Number(process.hrtime.bigint() - started) / 1e6;
+  console.log(`[perf] ${kind} ${name} ${ms.toFixed(2)}ms`);
+}
+if (PERF_LOG) {
+  app.use((req, res, next) => {
+    const started = process.hrtime.bigint();
+    res.on('finish', () => logPerf('http', `${req.method} ${req.route?.path || 'unmatched'} ${res.statusCode}`, started));
+    next();
+  });
+}
+
+
 app.use(
   helmet({
     crossOriginResourcePolicy: { policy: 'cross-origin' }, // Allow pages.dev SPA to display /api/uploads images
@@ -1961,6 +2000,7 @@ app.use(
   })
 );
 
+app.use(compression());
 app.use(express.json({ limit: '8mb' }));
 app.use(cookieParser());
 
@@ -1990,18 +2030,13 @@ const uploadLimiter = rateLimit({
 
 app.use('/api/', apiLimiter);
 
-// Sliding-window socket rate limiter (Redis-backed when configured, memory fallback otherwise)
+// Socket IDs belong to one server process. Keep their rate limits local so a
+// remote Redis round-trip never delays a move; reconnects receive a new ID.
 async function allowSocketEvent(scopeKey, maxEvents, windowSec) {
   const key = `rl:ws:${scopeKey}`;
-  try {
-    const count = await redisClient.incr(key);
-    if (count === 1) await redisClient.expire(key, windowSec);
-    return count <= maxEvents;
-  } catch {
-    const count = await memoryRedisFallback.incr(key);
-    if (count === 1) await memoryRedisFallback.expire(key, windowSec);
-    return count <= maxEvents;
-  }
+  const count = await memoryRedisFallback.incr(key);
+  if (count === 1) await memoryRedisFallback.expire(key, windowSec);
+  return count <= maxEvents;
 }
 
 // Parse PNG / GIF / JPEG / WEBP header bytes directly in pure Node without native deps
@@ -2769,7 +2804,9 @@ app.post('/api/users/me/avatar', requireAuth, uploadLimiter, uploadMemory.single
     if (info.width && info.height && (info.width > 1024 || info.height > 1024)) {
       return res.status(400).json({ error: 'AVATAR_DIMENSIONS_TOO_LARGE', maxWidth: 1024, maxHeight: 1024 });
     }
-    const uploaded = await uploadImageToHost(buffer, info, req.user.id, `avatar-${req.user.username}`);
+    const uploaded = avatarStorage
+      ? await avatarStorage.uploadAvatar(buffer)
+      : await uploadImageToHost(buffer, info, req.user.id, `avatar-${req.user.username}`);
     const updated = await db.updateUser(req.user.id, { avatarUrl: uploaded.url, equippedAvatarId: null });
     res.json({ avatarUrl: uploaded.url, provider: uploaded.provider, user: await buildAuthUserPayload(updated) });
   } catch (err) {
@@ -2985,6 +3022,23 @@ app.get('/api/games/history/:id', async (req, res) => {
     res.json({ game });
   } catch {
     res.status(500).json({ error: 'INTERNAL_ERROR' });
+  }
+});
+
+// Read-only archived games only; clients cannot submit/poison cached evaluations.
+app.get('/api/games/history/:id/analysis', async (req, res) => {
+  try {
+    const id = req.params.id;
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return res.status(400).json({ error: 'INVALID_GAME_ID' });
+    const game = await db.getGameById(id);
+    if (!game || game.status !== 'completed' || !game.pgn) return res.status(404).json({ error: 'GAME_NOT_FOUND' });
+    const cached = await db.getGameAnalysis(id);
+    if (cached?.engine === ENGINE_VERSION) return res.json({ status: 'ready', analysis: cached });
+    if (!queueGameAnalysis(id, game.pgn)) return res.status(503).json({ error: 'ANALYSIS_BUSY' });
+    return res.status(202).json({ status: 'pending' });
+  } catch (err) {
+    console.error('[GAME ANALYSIS]', err.message);
+    return res.status(500).json({ error: 'INTERNAL_ERROR' });
   }
 });
 
@@ -3340,6 +3394,54 @@ const challengeRooms = new Map(); // code -> ChallengeRoom
 const matchmakingQueues = new Map(); // timeControl -> Array<QueueEntry>
 const GAME_RECONNECT_GRACE_MS = 5 * 60 * 1000;
 
+// Only one analysis worker is active per process and never while live games are
+// active. Queue size, PGN length, per-ply budget and worker lifetime are capped.
+const analysisQueue = new Map();
+let analysisWorker = null;
+let analysisJob = null;
+let analysisTimer = null;
+function queueGameAnalysis(id, pgn) {
+  if (analysisQueue.has(id) || analysisJob?.id === id) return true;
+  if (analysisQueue.size >= 30 || typeof pgn !== 'string' || pgn.length > 100000) return false;
+  analysisQueue.set(id, pgn);
+  scheduleGameAnalysis();
+  return true;
+}
+function scheduleGameAnalysis() {
+  if (analysisTimer || analysisWorker || !analysisQueue.size) return;
+  analysisTimer = setTimeout(() => {
+    analysisTimer = null;
+    if ([...liveGames.values()].some((g) => g.status === 'active')) {
+      scheduleGameAnalysis();
+      return;
+    }
+    const [id, pgn] = analysisQueue.entries().next().value;
+    analysisQueue.delete(id);
+    analysisJob = { id, pgn };
+    const worker = new Worker(path.join(__dirname, 'gameAnalysis.js'), { workerData: { pgn } });
+    analysisWorker = worker;
+    const timeout = setTimeout(() => worker.terminate(), 30000);
+    let result = null;
+    worker.on('message', (data) => { result = data.result || null; });
+    worker.on('error', (err) => console.warn('[GAME ANALYSIS]', err.message));
+    worker.on('exit', () => {
+      clearTimeout(timeout);
+      analysisWorker = null;
+      analysisJob = null;
+      if (result) Promise.resolve(db.saveGameAnalysis(id, result)).catch((err) => console.warn('[GAME ANALYSIS SAVE]', err.message));
+      scheduleGameAnalysis();
+    });
+  }, 5000);
+  analysisTimer.unref();
+}
+function pauseAnalysisForLiveGame() {
+  if (!analysisWorker || !analysisJob) return;
+  const { id, pgn } = analysisJob;
+  analysisQueue.set(id, pgn);
+  analysisWorker.terminate();
+}
+
+
 function getLiveGamePlayerSide(game, socket) {
   if (game.whiteSocketId === socket.id) return 'w';
   if (game.blackSocketId === socket.id) return 'b';
@@ -3476,10 +3578,67 @@ function serializeLiveGame(g) {
 
 async function mirrorLiveGameToRedis(g) {
   try {
-    await redisClient.set(`game:${g.id}`, JSON.stringify(serializeLiveGame(g)), 'EX', 7200);
-  } catch {
-    // non-fatal cache mirror
+    const snapshot = serializeLiveGame(g);
+    if (REDIS_RECOVERY && redisMode === 'redis') {
+      // Capture the whole checkpoint before yielding; order writes in one Redis
+      // transaction so concurrent socket events cannot mix two game versions.
+      const transaction = redisClient.multi().set(`game:${g.id}`, JSON.stringify(snapshot), 'EX', 7200);
+      if (g.status !== 'active') {
+        if (g.persistedCompletion) transaction.del(`game:recovery:${g.id}`);
+      } else {
+        const { chess, spectators, whiteSocketId, blackSocketId, ...state } = g;
+        const checkpoint = JSON.stringify({ ...state, whiteMs: snapshot.whiteMs,
+          blackMs: snapshot.blackMs, savedAt: Date.now(), version: 1 });
+        transaction.set(`game:recovery:${g.id}`, checkpoint, 'EX', 7200);
+      }
+      const results = await transaction.exec();
+      const failed = results?.find(([err]) => err);
+      if (failed) throw failed[0];
+    } else {
+      await redisClient.set(`game:${g.id}`, JSON.stringify(snapshot), 'EX', 7200);
+    }
+  } catch (err) {
+    if (REDIS_RECOVERY) console.warn('[REDIS CHECKPOINT]', err.message);
   }
+}
+
+// Best-effort restoration after a sequential single-instance restart. This is not
+// distributed coordination: never run multiple game writers with this option.
+const recoveryLoads = new Map();
+async function recoverLiveGame(id, socket) {
+  if (!REDIS_RECOVERY || redisMode !== 'redis' || !/^[0-9a-f-]{36}$/i.test(id)) return null;
+  if (liveGames.has(id)) return liveGames.get(id);
+  if (recoveryLoads.has(id)) {
+    const loaded = await recoveryLoads.get(id);
+    if (loaded) return loaded;
+  }
+  const pending = (async () => {
+    try {
+      const raw = await redisClient.get(`game:recovery:${id}`);
+      if (!raw) return null;
+      const saved = JSON.parse(raw);
+      if (saved.version !== 1 || saved.id !== id || saved.status !== 'active' || !saved.white || !saved.black || !Array.isArray(saved.moves)) return null;
+      // Only a participant can reactivate a checkpoint and start its grace clock.
+      if (!getLiveGamePlayerSide(saved, socket)) return null;
+      // A stale checkpoint must never replay a game already finalized in SQL.
+      if (await db.getGameById(id)) return null;
+      const chess = new Chess();
+      if (saved.pgn) chess.loadPgn(saved.pgn);
+      if (chess.fen() !== saved.fen) throw new Error('Checkpoint FEN does not match PGN');
+      const now = Date.now();
+      const game = { ...saved, chess, spectators: new Set(), whiteSocketId: null, blackSocketId: null,
+        whiteDisconnectedAt: now, blackDisconnectedAt: now, lastMoveAt: now };
+      liveGames.set(id, game);
+      pauseAnalysisForLiveGame();
+      console.log(`[REDIS] Recovered active game ${id} after restart`);
+      return game;
+    } catch (err) {
+      console.warn('[REDIS RECOVERY]', err.message);
+      return null;
+    }
+  })();
+  recoveryLoads.set(id, pending);
+  try { return await pending; } finally { recoveryLoads.delete(id); }
 }
 
 function listLiveGamesSummary() {
@@ -3561,6 +3720,7 @@ async function createAndStartLiveGame({ whitePlayer, blackPlayer, mode, timeCont
     endedAt: null,
   };
   liveGames.set(id, game);
+  pauseAnalysisForLiveGame();
   await mirrorLiveGameToRedis(game);
   io.emit('lobby:live_games', listLiveGamesSummary());
   return game;
@@ -3667,6 +3827,8 @@ async function finalizeLiveGame(g, result, termination) {
     createdAt: g.createdAt,
     endedAt: g.endedAt,
   });
+  // Only remove the restart checkpoint once the completed game is durable.
+  g.persistedCompletion = true;
 
   if (cheatFlagged) {
     const suspectId = wCheat.flagged ? g.white.userId : g.black.userId;
@@ -3692,6 +3854,7 @@ async function finalizeLiveGame(g, result, termination) {
     coinRewards,
   });
   io.emit('lobby:live_games', listLiveGamesSummary());
+  if (g.status === 'completed' && g.pgn) queueGameAnalysis(g.id, g.pgn);
   await mirrorLiveGameToRedis(g);
 
   // Retain completed snapshot in memory briefly for post-game rematch offers, then clean up
@@ -3743,6 +3906,28 @@ function removeSocketFromQueues(socketId) {
 }
 
 io.on('connection', (socket) => {
+  // Wrap registered event handlers rather than Socket.IO middleware so asynchronous
+  // DB/Redis waits are included. The ack and payload are passed through unchanged.
+  if (PERF_LOG) {
+    const originalOn = socket.on;
+    socket.on = function (event, handler) {
+      if (typeof handler !== 'function') return originalOn.call(this, event, handler);
+      return originalOn.call(this, event, function (...args) {
+        const started = process.hrtime.bigint();
+        try {
+          const result = handler.apply(this, args);
+          if (result && typeof result.then === 'function') {
+            return result.finally(() => logPerf('socket', event, started));
+          }
+          logPerf('socket', event, started);
+          return result;
+        } catch (err) {
+          logPerf('socket', event, started);
+          throw err;
+        }
+      });
+    };
+  }
   // Never await Redis before attaching socket listeners, or early emits from clients can drop.
   Promise.resolve(redisClient.sadd('presence:online', getSocketIdentityKey(socket))).catch(() => {});
 
@@ -3871,7 +4056,7 @@ io.on('connection', (socket) => {
 
   // Find and restore a player's active game after a reload or a new socket connection.
   socket.on('game:resume', async ({ gameId } = {}) => {
-    const preferred = gameId ? liveGames.get(String(gameId)) : null;
+    const preferred = gameId ? liveGames.get(String(gameId)) || await recoverLiveGame(String(gameId), socket) : null;
     let game =
       preferred?.status === 'active' && getLiveGamePlayerSide(preferred, socket) ? preferred : null;
 
@@ -3896,7 +4081,7 @@ io.on('connection', (socket) => {
   // clocks, chat, offers and disconnection status from the server snapshot.
   socket.on('game:join', async ({ gameId } = {}) => {
     const cleanGameId = String(gameId || '');
-    const g = liveGames.get(cleanGameId);
+    const g = liveGames.get(cleanGameId) || await recoverLiveGame(cleanGameId, socket);
     if (!g) {
       const archived = await db.getGameById(cleanGameId);
       if (archived) {
@@ -3917,35 +4102,37 @@ io.on('connection', (socket) => {
   });
 
   // Authoritative Server-Side Move Execution
-  socket.on('game:move', async ({ gameId, from, to, promotion } = {}) => {
+  socket.on('game:move', async ({ gameId, from, to, promotion } = {}, ack) => {
+    const reply = (payload) => { if (typeof ack === 'function') ack(payload); };
+    const rejectMove = (reason, game, playerSide) => {
+      const payload = { reason, game: game ? serializeLiveGame(game) : undefined, playerSide };
+      if (typeof ack === 'function') reply({ ok: false, ...payload });
+      else socket.emit('game:invalid_move', payload);
+    };
     if (!(await allowSocketEvent(`mv:${socket.id}`, 12, 5))) {
-      return socket.emit('error:toast', { code: 'RATE_LIMITED' });
+      return rejectMove('RATE_LIMITED', null, null);
     }
     const g = liveGames.get(String(gameId || ''));
-    if (!g || g.status !== 'active') return;
+    if (!g || g.status !== 'active') return rejectMove('GAME_NOT_ACTIVE', g, null);
 
     const playerSide = resolveAndBindLiveGamePlayerSide(g, socket);
 
     if (!playerSide || playerSide !== g.turn) {
-      return socket.emit('game:invalid_move', {
-        fen: g.fen,
-        reason: 'NOT_YOUR_TURN',
-        game: serializeLiveGame(g),
-        playerSide,
-      });
+      return rejectMove('NOT_YOUR_TURN', g, playerSide);
     }
 
     const now = Date.now();
     const thinkMs = g.moves.length >= 2 ? Math.max(0, now - g.lastMoveAt) : 0;
 
-    // Clock deduction & increment
+    // Validate the clock before the move, but do not deduct elapsed time on an
+    // illegal move: lastMoveAt is unchanged, so doing so would charge it twice.
     if (g.moves.length >= 2) {
-      if (playerSide === 'w') {
-        g.whiteMs = Math.max(0, g.whiteMs - thinkMs);
-        if (g.whiteMs === 0) return finalizeLiveGame(g, '0-1', 'timeout');
-      } else {
-        g.blackMs = Math.max(0, g.blackMs - thinkMs);
-        if (g.blackMs === 0) return finalizeLiveGame(g, '1-0', 'timeout');
+      const remaining = playerSide === 'w' ? g.whiteMs : g.blackMs;
+      if (remaining <= thinkMs) {
+        if (playerSide === 'w') g.whiteMs = 0;
+        else g.blackMs = 0;
+        await finalizeLiveGame(g, playerSide === 'w' ? '0-1' : '1-0', 'timeout');
+        return rejectMove('TIMEOUT', g, playerSide);
       }
     }
 
@@ -3954,25 +4141,15 @@ io.on('connection', (socket) => {
     try {
       moveObj = g.chess.move({ from, to, promotion: promotion || 'q' });
     } catch {
-      return socket.emit('game:invalid_move', {
-        fen: g.fen,
-        reason: 'ILLEGAL_MOVE',
-        game: serializeLiveGame(g),
-        playerSide,
-      });
+      return rejectMove('ILLEGAL_MOVE', g, playerSide);
     }
     if (!moveObj) {
-      return socket.emit('game:invalid_move', {
-        fen: g.fen,
-        reason: 'ILLEGAL_MOVE',
-        game: serializeLiveGame(g),
-        playerSide,
-      });
+      return rejectMove('ILLEGAL_MOVE', g, playerSide);
     }
 
     if (g.moves.length >= 2) {
-      if (playerSide === 'w') g.whiteMs += g.incMs;
-      else g.blackMs += g.incMs;
+      if (playerSide === 'w') g.whiteMs = Math.max(0, g.whiteMs - thinkMs) + g.incMs;
+      else g.blackMs = Math.max(0, g.blackMs - thinkMs) + g.incMs;
     }
 
     const uci = `${moveObj.from}${moveObj.to}${moveObj.promotion || ''}`;
@@ -3997,6 +4174,7 @@ io.on('connection', (socket) => {
     });
 
     io.to(`game:${g.id}`).emit('game:state', { game: serializeLiveGame(g) });
+    reply({ ok: true });
 
     // Check termination conditions strictly on server
     if (g.chess.isCheckmate()) {
@@ -4015,34 +4193,39 @@ io.on('connection', (socket) => {
     }
   });
 
-  socket.on('game:resign', async ({ gameId } = {}) => {
+  socket.on('game:resign', async ({ gameId } = {}, ack) => {
     const g = liveGames.get(String(gameId || ''));
-    if (!g || g.status !== 'active') return;
-    const side = resolveAndBindLiveGamePlayerSide(g, socket);
-    if (!side) return;
+    const side = g && g.status === 'active' ? resolveAndBindLiveGamePlayerSide(g, socket) : null;
+    if (!side) { if (typeof ack === 'function') ack({ ok: false }); return; }
     await finalizeLiveGame(g, side === 'w' ? '0-1' : '1-0', 'resignation');
+    if (typeof ack === 'function') ack({ ok: true });
   });
 
-  socket.on('game:draw_offer', async ({ gameId } = {}) => {
+  socket.on('game:draw_offer', async ({ gameId } = {}, ack) => {
     const g = liveGames.get(String(gameId || ''));
-    if (!g || g.status !== 'active') return;
-    const side = resolveAndBindLiveGamePlayerSide(g, socket);
-    if (!side) return;
+    const side = g && g.status === 'active' ? resolveAndBindLiveGamePlayerSide(g, socket) : null;
+    if (!side) { if (typeof ack === 'function') ack({ ok: false }); return; }
     g.drawOfferBy = side;
+    void mirrorLiveGameToRedis(g);
     io.to(`game:${g.id}`).emit('game:state', { game: serializeLiveGame(g) });
+    if (typeof ack === 'function') ack({ ok: true });
   });
 
-  socket.on('game:draw_respond', async ({ gameId, accept } = {}) => {
+  socket.on('game:draw_respond', async ({ gameId, accept } = {}, ack) => {
     const g = liveGames.get(String(gameId || ''));
-    if (!g || g.status !== 'active' || !g.drawOfferBy) return;
-    const side = resolveAndBindLiveGamePlayerSide(g, socket);
-    if (!side || side === g.drawOfferBy) return;
+    const side = g && g.status === 'active' ? resolveAndBindLiveGamePlayerSide(g, socket) : null;
+    if (!side || !g.drawOfferBy || side === g.drawOfferBy) {
+      if (typeof ack === 'function') ack({ ok: false });
+      return;
+    }
     if (accept) {
       await finalizeLiveGame(g, '1/2-1/2', 'agreement');
     } else {
       g.drawOfferBy = null;
+      void mirrorLiveGameToRedis(g);
       io.to(`game:${g.id}`).emit('game:state', { game: serializeLiveGame(g) });
     }
+    if (typeof ack === 'function') ack({ ok: true });
   });
 
   socket.on('game:rematch', async ({ gameId } = {}) => {
@@ -4082,14 +4265,16 @@ io.on('connection', (socket) => {
   });
 
   // In-Game Chat (only players & spectators, sanitized, rate-limited)
-  socket.on('game:chat', async ({ gameId, text } = {}) => {
-    if (!(await allowSocketEvent(`chat:${socket.id}`, 8, 10))) {
-      return socket.emit('error:toast', { code: 'CHAT_RATE_LIMITED' });
-    }
+  socket.on('game:chat', async ({ gameId, text, clientId } = {}, ack) => {
+    const rejectChat = (reason) => {
+      if (typeof ack === 'function') ack({ ok: false, reason });
+      else socket.emit('error:toast', { code: reason });
+    };
+    if (!(await allowSocketEvent(`chat:${socket.id}`, 8, 10))) return rejectChat('CHAT_RATE_LIMITED');
     const g = liveGames.get(String(gameId || ''));
-    if (!g) return;
+    if (!g || !socket.rooms.has(`game:${g.id}`)) return rejectChat('GAME_NOT_FOUND');
     const clean = String(text || '').trim().replace(/[<>]/g, '').slice(0, 240);
-    if (!clean) return;
+    if (!clean) return rejectChat('INVALID_MESSAGE');
     const senderSide = resolveAndBindLiveGamePlayerSide(g, socket) || 'spectator';
     const senderName =
       senderSide === 'w'
@@ -4103,13 +4288,19 @@ io.on('connection', (socket) => {
       senderName,
       text: clean,
       ts: Date.now(),
+      ...(typeof clientId === 'string' && /^[a-zA-Z0-9_-]{1,80}$/.test(clientId) ? { clientId } : {}),
     };
     g.chat.push(msg);
     if (g.chat.length > 100) g.chat.shift();
+    void mirrorLiveGameToRedis(g);
     io.to(`game:${g.id}`).emit('game:chat_message', msg);
+    if (typeof ack === 'function') ack({ ok: true });
   });
 
   socket.on('disconnect', async () => {
+    for (const scope of ['mm', 'ch', 'mv', 'chat']) {
+      memoryRedisFallback.del(`rl:ws:${scope}:${socket.id}`);
+    }
     removeSocketFromQueues(socket.id);
     Promise.resolve(redisClient.srem('presence:online', getSocketIdentityKey(socket))).catch(() => {});
 
@@ -4256,6 +4447,8 @@ function shutdown(sig) {
   console.log(`[FARZIN SERVER] Received ${sig}, shutting down cleanly...`);
   clearInterval(matchmakingTimer);
   clearInterval(clockSweeperTimer);
+  if (analysisTimer) clearTimeout(analysisTimer);
+  if (analysisWorker) analysisWorker.terminate();
   io.close();
   server.close(() => {
     process.exit(0);

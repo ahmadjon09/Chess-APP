@@ -1,5 +1,6 @@
-// Production API and Socket.IO share this fixed Hugging Face Space origin.
-export const API_BASE = 'https://johny7d-chessapp.hf.space';
+// Development uses Vite's same-origin proxy; production can override the API
+// origin at build time, and otherwise retains the existing Space deployment.
+export const API_BASE = import.meta.env?.VITE_API_BASE ?? (import.meta.env?.DEV ? '' : 'https://johny7d-chessapp.hf.space');
 
 // Short-lived Access Token stays strictly in JS memory (XSS-hardened).
 let memoryAccessToken: string | null = null;

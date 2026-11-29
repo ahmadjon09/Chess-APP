@@ -25,6 +25,7 @@ interface GameOverModalProps {
   isOnlineRoom: boolean;
   rematchOfferBy?: 'w' | 'b' | null;
   onClose: () => void;
+  onReview: () => void;
   onRematch: () => void;
   onNewGame: () => void;
   onDownloadPgn: () => void;
@@ -42,6 +43,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
   isOnlineRoom,
   rematchOfferBy,
   onClose,
+  onReview,
   onRematch,
   onNewGame,
   onDownloadPgn,
@@ -154,9 +156,9 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
               <div
                 className={`relative rounded-lg p-1 ${
                   winnerSide === 'w'
-                    ? 'ring-2 ring-[#81B64C] bg-[#81B64C]/10'
+                    ? 'opacity-100'
                     : outcome === 'loss' && viewerSide === 'w'
-                    ? 'ring-2 ring-rose-500/70 opacity-90'
+                    ? 'opacity-90'
                     : 'opacity-95'
                 }`}
               >
@@ -218,9 +220,9 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
               <div
                 className={`relative rounded-lg p-1 ${
                   winnerSide === 'b'
-                    ? 'ring-2 ring-[#81B64C] bg-[#81B64C]/10'
+                    ? 'opacity-100'
                     : outcome === 'loss' && viewerSide === 'b'
-                    ? 'ring-2 ring-rose-500/70 opacity-90'
+                    ? 'opacity-90'
                     : 'opacity-95'
                 }`}
               >
@@ -299,7 +301,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
-                onClick={onClose}
+                onClick={onReview}
                 className="btn-chess-secondary rounded-xl py-2.5 px-3 text-xs font-bold flex items-center justify-center gap-1.5"
               >
                 <RiEyeLine className="h-4 w-4 shrink-0" />

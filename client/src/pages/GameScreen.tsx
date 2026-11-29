@@ -29,6 +29,7 @@ import { saveOfflineGame } from '../utils/offlineDb';
 import { activeLocalP2P } from '../utils/p2pWebRtc';
 import { soundEngine, triggerHaptic } from '../utils/sound';
 import { ChessBoard } from '../components/chess/ChessBoard';
+import { GameAnalysisBadge, useGameAnalysis } from '../components/review/GameAnalysis';
 import { PlayerBar } from '../components/chess/PlayerBar';
 import { LoadingState } from '../components/common/LoadingState';
 import { GameOverModal } from '../components/modals/GameOverModal';
@@ -117,7 +118,7 @@ export const GameScreen: React.FC = () => {
   const navigate = useNavigate();
 
   const { user, refreshProfile } = useAuth();
-  const { t, pieceTheme, boardTheme, showCoords, allowPremove, soundEnabled, hapticsEnabled } =
+  const { t, lang, pieceTheme, boardTheme, showCoords, allowPremove, soundEnabled, hapticsEnabled } =
     useSettings();
   const { socket, connected, getCachedMatch, cacheMatchState } = useSocket();
   const { pushToast } = useToast();
@@ -147,6 +148,8 @@ export const GameScreen: React.FC = () => {
 
   // Move replay cursor: null = live head position; number = viewing ply index (0..N)
   const [viewPly, setViewPly] = useState<number | null>(null);
+  const [replayPlaying, setReplayPlaying] = useState(false);
+  const [replaySpeed, setReplaySpeed] = useState(1);
   const lowTimePlayedRef = useRef(false);
 
   const tcCfg = useMemo(
@@ -160,6 +163,17 @@ export const GameScreen: React.FC = () => {
 
   // Online State
   const [onlineState, setOnlineState] = useState<LiveGameState | null>(null);
+  const analysis = useGameAnalysis(isOnlineRoom && onlineState?.status === 'completed' ? roomId : null);
+  const [pendingMove, setPendingMove] = useState<{ fen: string; from: string; to: string; expectedPly: number } | null>(null);
+  const pendingMoveRef = useRef<typeof pendingMove>(null);
+  const [moveRejected, setMoveRejected] = useState(false);
+  const clearPendingMove = useCallback(() => { pendingMoveRef.current = null; setPendingMove(null); }, []);
+  useEffect(() => { clearPendingMove(); }, [roomId, connected, clearPendingMove]);
+  useEffect(() => {
+    if (!moveRejected) return;
+    const timer = window.setTimeout(() => setMoveRejected(false), 650);
+    return () => window.clearTimeout(timer);
+  }, [moveRejected]);
   const [onlineSide, setOnlineSide] = useState<'w' | 'b' | null>(null);
   const onlineSideRef = useRef<'w' | 'b' | null>(null);
   const [displayClocks, setDisplayClocks] = useState<{ w: number; b: number }>({
@@ -167,6 +181,9 @@ export const GameScreen: React.FC = () => {
     b: 300_000,
   });
   const [chatMsgs, setChatMsgs] = useState<ChatMessage[]>([]);
+  const [pendingChat, setPendingChat] = useState<ChatMessage[]>([]);
+  const [pendingAction, setPendingAction] = useState<string | null>(null);
+  useEffect(() => { setPendingChat([]); }, [roomId]);
   const [chatInput, setChatInput] = useState('');
   const [remotePeerMeta, setRemotePeerMeta] = useState<Partial<GamePlayerMeta> | null>(null);
   const localPeerProfileRef = useRef<Pick<
@@ -605,6 +622,7 @@ export const GameScreen: React.FC = () => {
     }) => {
       if (!game || game.id !== roomId) return;
       hasOnlineState = true;
+      if (pendingMoveRef.current && (game.moves.length >= pendingMoveRef.current.expectedPly || game.status !== 'active')) clearPendingMove();
       if (playerSide) {
         onlineSideRef.current = playerSide;
         setOnlineSide(playerSide);
@@ -650,6 +668,8 @@ export const GameScreen: React.FC = () => {
       game?: LiveGameState;
       playerSide?: 'w' | 'b' | null;
     }) => {
+      clearPendingMove();
+      setMoveRejected(true);
       if (game && game.id === roomId) {
         hasOnlineState = true;
         setOnlineState(game);
@@ -686,7 +706,8 @@ export const GameScreen: React.FC = () => {
     };
 
     const onChatMsg = (msg: ChatMessage) => {
-      setChatMsgs((prev) => [...prev.slice(-49), msg]);
+      if (msg.clientId) setPendingChat((prev) => prev.filter((item) => item.clientId !== msg.clientId));
+      setChatMsgs((prev) => prev.some((item) => item.id === msg.id) ? prev : [...prev.slice(-49), msg]);
     };
 
     const onGameOver = (payload: {
@@ -695,6 +716,7 @@ export const GameScreen: React.FC = () => {
       coinRewards?: { white: number; black: number };
     }) => {
       if (payload.game?.id !== roomId) return;
+      clearPendingMove();
       hasOnlineState = true;
       setOnlineState(payload.game);
       cacheMatchState(payload.game);
@@ -748,6 +770,7 @@ export const GameScreen: React.FC = () => {
     isOnlineRoom,
     roomId,
     socket,
+    clearPendingMove,
     getCachedMatch,
     cacheMatchState,
     fireMoveFeedback,
@@ -809,8 +832,8 @@ export const GameScreen: React.FC = () => {
       }
       return localHistory[viewPly - 1]?.fen || localFen;
     }
-    return isOnlineRoom ? onlineState?.fen || new Chess().fen() : localFen;
-  }, [viewPly, totalMoves, isOnlineRoom, onlineState, localHistory, localFen]);
+    return isOnlineRoom ? pendingMove?.fen || onlineState?.fen || new Chess().fen() : localFen;
+  }, [viewPly, totalMoves, isOnlineRoom, onlineState, pendingMove, localHistory, localFen]);
 
   const displayedLastMove = useMemo(() => {
     if (viewPly !== null) {
@@ -821,17 +844,26 @@ export const GameScreen: React.FC = () => {
       return mv ? { from: mv.from, to: mv.to } : null;
     }
     if (isOnlineRoom) {
+      if (pendingMove) return { from: pendingMove.from, to: pendingMove.to };
       const m = onlineState?.moves[onlineState.moves.length - 1];
       return m ? { from: m.from, to: m.to } : null;
     }
     const m = localHistory[localHistory.length - 1];
     return m ? { from: m.from, to: m.to } : null;
-  }, [viewPly, totalMoves, isOnlineRoom, onlineState, localHistory]);
+  }, [viewPly, totalMoves, isOnlineRoom, onlineState, pendingMove, localHistory]);
 
   const isGameActive = isOnlineRoom ? onlineState?.status === 'active' : localStatus === 'active';
+  useEffect(() => {
+    if (!replayPlaying || isGameActive) return;
+    const current = viewPly ?? totalMoves;
+    if (current >= totalMoves) { setReplayPlaying(false); return; }
+    const timer = window.setTimeout(() => setViewPly(current + 1 >= totalMoves ? null : current + 1), 1000 / replaySpeed);
+    return () => window.clearTimeout(timer);
+  }, [replayPlaying, replaySpeed, viewPly, totalMoves, isGameActive]);
+  useEffect(() => { setReplayPlaying(false); }, [roomId]);
 
   const interactiveSide: 'w' | 'b' | 'both' | null =
-    !isGameActive || isViewingHistory
+    !isGameActive || isViewingHistory || (isOnlineRoom && Boolean(pendingMove))
       ? null
       : isBot
       ? paramSide
@@ -865,7 +897,29 @@ export const GameScreen: React.FC = () => {
           pushToast(t.status.reconnecting, 'error');
           return;
         }
-        socket.emit('game:move', { gameId: roomId, ...move });
+        if (!onlineState || pendingMoveRef.current) return;
+        try {
+          const next = new Chess(onlineState.fen);
+          next.move(move);
+          const pending = { fen: next.fen(), from: move.from, to: move.to, expectedPly: onlineState.moves.length + 1 };
+          pendingMoveRef.current = pending;
+          setPendingMove(pending);
+          setViewPly(null);
+          socket.timeout(5000).emit('game:move', { gameId: roomId, ...move }, (err: Error | null, response?: { ok: boolean; game?: LiveGameState; reason?: string }) => {
+            if (pendingMoveRef.current !== pending) return;
+            if (err || !response || !response.ok) {
+              clearPendingMove();
+              setMoveRejected(true);
+              if (response?.game?.id === roomId) {
+                setOnlineState(response.game);
+                setDisplayClocks({ w: response.game.whiteMs, b: response.game.blackMs });
+              } else if (socket.connected) socket.emit('game:join', { gameId: roomId });
+              pushToast(err ? t.status.reconnecting : response?.reason === 'NOT_YOUR_TURN' ? t.game.opponentTurn : t.common.error, 'error');
+            }
+          });
+        } catch {
+          setMoveRejected(true);
+        }
         return;
       }
 
@@ -912,6 +966,10 @@ export const GameScreen: React.FC = () => {
       socket,
       connected,
       roomId,
+      onlineState,
+      clearPendingMove,
+      t.game.opponentTurn,
+      t.common.error,
       tcCfg.untimed,
       tcCfg.incMs,
       fireMoveFeedback,
@@ -972,6 +1030,19 @@ export const GameScreen: React.FC = () => {
     ? null
     : paramSide;
 
+  const sendGameAction = (event: 'game:resign' | 'game:draw_offer' | 'game:draw_respond', extra: Record<string, unknown> = {}) => {
+    if (!socket || !connected) { pushToast(t.status.reconnecting, 'error'); return; }
+    if (pendingAction) return;
+    setPendingAction(event);
+    socket.timeout(8000).emit(event, { gameId: roomId, ...extra }, (err: Error | null, response?: { ok: boolean }) => {
+      setPendingAction(null);
+      if (err || !response?.ok) {
+        pushToast(err ? t.status.reconnecting : t.common.error, 'error');
+        if (socket.connected) socket.emit('game:join', { gameId: roomId });
+      }
+    });
+  };
+
   const handleResign = () => {
     if (!confirmResign) {
       setConfirmResign(true);
@@ -980,7 +1051,7 @@ export const GameScreen: React.FC = () => {
     }
     setConfirmResign(false);
     if (isOnlineRoom) {
-      socket?.emit('game:resign', { gameId: roomId });
+      sendGameAction('game:resign');
     } else if (isLocalPeer) {
       if (isP2P) activeLocalP2P.send({ type: 'resign' });
       if (isBle) activeBluetoothP2P.send({ type: 'resign' });
@@ -1017,7 +1088,16 @@ export const GameScreen: React.FC = () => {
     if (!chatInput.trim()) return;
     const text = chatInput.trim();
     if (isOnlineRoom) {
-      socket?.emit('game:chat', { gameId: roomId, text });
+      if (!socket || !connected) { pushToast(t.status.reconnecting, 'error'); return; }
+      const clientId = `${Date.now()}_${Math.random().toString(36).slice(2)}`;
+      setPendingChat((prev) => [...prev, { id: clientId, clientId, senderSide: myOnlineSide || 'spectator', senderName: user?.displayName || t.status.guest, text: text.replace(/[<>]/g, '').slice(0, 240), ts: Date.now() }]);
+      socket.timeout(5000).emit('game:chat', { gameId: roomId, text, clientId }, (err: Error | null, response?: { ok: boolean; reason?: string }) => {
+        if (err || !response?.ok) {
+          setPendingChat((prev) => prev.filter((item) => item.clientId !== clientId));
+          setChatInput((prev) => prev || text);
+          pushToast(err ? t.status.reconnecting : response?.reason || t.common.error, 'error');
+        }
+      });
     } else if (isLocalPeer) {
       if (isP2P) activeLocalP2P.send({ type: 'chat', payload: { text } });
       if (isBle) activeBluetoothP2P.send({ type: 'chat', payload: { text } });
@@ -1181,7 +1261,7 @@ export const GameScreen: React.FC = () => {
           pieceTheme={pieceTheme}
         />
 
-        <div className="relative">
+        <div className={`relative ${moveRejected ? 'ring-4 ring-red-500 rounded-lg' : ''}`}>
           <ChessBoard
             fen={displayedFen}
             orientation={orientation}
@@ -1195,20 +1275,23 @@ export const GameScreen: React.FC = () => {
             onMove={handleMove}
           />
 
+          {!isGameActive && <GameAnalysisBadge data={analysis} ply={currentPlyIdx} />}
           {incomingDrawOffer && isGameActive && (
             <div className="mt-2 rounded-lg bg-amber-500/15 border border-amber-500/40 p-3 flex items-center justify-between gap-2 text-xs">
               <span className="font-bold txt-primary">{t.game.drawOffered}</span>
               <div className="flex gap-1.5">
                 <button
                   type="button"
-                  onClick={() => socket?.emit('game:draw_respond', { gameId: roomId, accept: true })}
+                  disabled={Boolean(pendingAction)}
+                  onClick={() => sendGameAction('game:draw_respond', { accept: true })}
                   className="rounded-md bg-[#81B64C] px-3 py-1 font-bold text-white"
                 >
                   {t.game.acceptDraw}
                 </button>
                 <button
                   type="button"
-                  onClick={() => socket?.emit('game:draw_respond', { gameId: roomId, accept: false })}
+                  disabled={Boolean(pendingAction)}
+                  onClick={() => sendGameAction('game:draw_respond', { accept: false })}
                   className="rounded-md apk-elevated px-3 py-1 font-bold txt-primary"
                 >
                   {t.game.declineDraw}
@@ -1306,6 +1389,7 @@ export const GameScreen: React.FC = () => {
           isOnlineRoom={isOnlineRoom}
           rematchOfferBy={onlineState?.rematchOfferBy}
           onClose={() => setResultModalOpen(false)}
+          onReview={() => { setResultModalOpen(false); setViewPly(0); setReplayPlaying(true); if (isOnlineRoom) navigate(`/game/${encodeURIComponent(roomId)}/review`); }}
           onRematch={handleModalRematch}
           onNewGame={() => {
             setResultModalOpen(false);
@@ -1353,20 +1437,19 @@ export const GameScreen: React.FC = () => {
           {isOnlineRoom && myOnlineSide && isGameActive && (
             <button
               type="button"
-              onClick={() => {
-                socket?.emit('game:draw_offer', { gameId: roomId });
-                pushToast(t.game.draw, 'info');
-              }}
+              disabled={Boolean(pendingAction)}
+              onClick={() => sendGameAction('game:draw_offer')}
               className="btn-chess-secondary rounded-lg px-3 py-2 text-xs font-bold inline-flex items-center gap-1.5"
             >
               <RiHandHeartLine className="h-4 w-4" />
-              {t.game.draw}
+              {pendingAction === 'game:draw_offer' ? t.common.loading : t.game.draw}
             </button>
           )}
 
           {isGameActive && (myOnlineSide || !isOnlineRoom) && (
             <button
               type="button"
+              disabled={Boolean(pendingAction)}
               onClick={handleResign}
               className={`rounded-lg px-3 py-2 text-xs font-bold inline-flex items-center gap-1.5 transition ${
                 confirmResign
@@ -1375,7 +1458,7 @@ export const GameScreen: React.FC = () => {
               }`}
             >
               <RiFlagLine className="h-4 w-4" />
-              {confirmResign ? t.game.confirmResign : t.game.resign}
+              {pendingAction === 'game:resign' ? t.common.loading : confirmResign ? t.game.confirmResign : t.game.resign}
             </button>
           )}
 
@@ -1433,7 +1516,7 @@ export const GameScreen: React.FC = () => {
                         : 'txt-primary hover:bg-[var(--bg-elevated)]'
                     }`}
                   >
-                    {moveHistorySan[idx * 2]}
+                    {moveHistorySan[idx * 2]}{analysis?.analysis?.annotations.find((item) => item.ply === wPly)?.symbol || ''}
                   </button>
                   {moveHistorySan[idx * 2 + 1] ? (
                     <button
@@ -1445,7 +1528,7 @@ export const GameScreen: React.FC = () => {
                           : 'txt-primary hover:bg-[var(--bg-elevated)]'
                       }`}
                     >
-                      {moveHistorySan[idx * 2 + 1]}
+                      {moveHistorySan[idx * 2 + 1]}{analysis?.analysis?.annotations.find((item) => item.ply === bPly)?.symbol || ''}
                     </button>
                   ) : (
                     <span />
@@ -1455,6 +1538,14 @@ export const GameScreen: React.FC = () => {
             })}
           </div>
 
+          {!isGameActive && totalMoves > 0 && <div className="space-y-2 border-t border-[var(--border-hairline)] p-3">
+            <input type="range" min={0} max={totalMoves} value={currentPlyIdx} aria-label={t.game.reviewBoard} className="w-full" onChange={(e) => { setReplayPlaying(false); const ply = Number(e.target.value); setViewPly(ply === totalMoves ? null : ply); }} />
+            <div className="flex items-center gap-3 text-xs">
+              <button type="button" className="btn-chess-secondary rounded px-3 py-1" onClick={() => { if (currentPlyIdx === totalMoves) setViewPly(0); setReplayPlaying(!replayPlaying); }}>{replayPlaying ? (lang === 'uz' ? 'To‘xtatish' : lang === 'ru' ? 'Пауза' : 'Pause') : (lang === 'uz' ? 'O‘ynatish' : lang === 'ru' ? 'Играть' : 'Play')}</button>
+              <select aria-label={lang === 'uz' ? 'Tezlik' : lang === 'ru' ? 'Скорость' : 'Speed'} className="apk-input rounded p-1" value={replaySpeed} onChange={(e) => setReplaySpeed(Number(e.target.value))}><option value={0.5}>0.5x</option><option value={1}>1x</option><option value={2}>2x</option></select>
+              <span>{currentPlyIdx} / {totalMoves}</span>
+            </div>
+          </div>}
           {/* Replay Stepping Controls */}
           <div className="grid grid-cols-4 border-t border-[var(--border-hairline)]">
             <button
@@ -1504,7 +1595,7 @@ export const GameScreen: React.FC = () => {
               {t.game.chat}
             </h2>
             <div className="h-40 overflow-y-auto space-y-1.5 text-xs pr-1">
-              {chatMsgs.map((m) => (
+              {[...chatMsgs, ...pendingChat].map((m) => (
                 <div key={m.id} className="rounded-md apk-elevated px-2.5 py-1.5">
                   <span className="font-bold text-[#81B64C]">{m.senderName}: </span>
                   <span className="txt-primary break-words">{m.text}</span>

@@ -13,6 +13,7 @@ interface SettingsState {
   hapticsEnabled: boolean;
   showCoords: boolean;
   allowPremove: boolean;
+  reduceMotion: boolean;
 }
 
 const STORAGE_KEY = 'farzin_settings_v1';
@@ -46,6 +47,7 @@ function loadSettings(): SettingsState {
     hapticsEnabled: true,
     showCoords: true,
     allowPremove: true,
+    reduceMotion: typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches,
   };
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -88,6 +90,7 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
     soundEngine.enabled = state.soundEnabled;
     const html = document.documentElement;
     html.lang = state.lang;
+    html.classList.toggle('reduce-motion', state.reduceMotion);
     if (state.theme === 'light') {
       html.classList.remove('dark');
       html.classList.add('light');

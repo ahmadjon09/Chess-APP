@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { Chess } from 'chess.js';
 import { FaChessKnight, FaCoins } from 'react-icons/fa6';
 import {
@@ -43,6 +43,7 @@ export const HomePage: React.FC = () => {
   const { connected, liveGames, socket, setSearchingTc } = useSocket();
   const { pushToast } = useToast();
   const navigate = useNavigate();
+  const location = useLocation();
 
   const [selectedTc, setSelectedTc] = useState<TimeControlKey>('5+0');
   const [offlineGames, setOfflineGames] = useState<OfflineGameRecord[]>([]);
@@ -129,12 +130,12 @@ export const HomePage: React.FC = () => {
 
   const quickJoin = (tc: TimeControlKey) => {
     if (!socket || !connected) {
-      navigate('/play/new');
+      navigate('/play/new', { state: { backgroundLocation: location } });
       return;
     }
     setSearchingTc(tc);
     socket.emit('matchmaking:join', { timeControl: tc, rated: Boolean(user) });
-    navigate('/play/new');
+    navigate('/play/new', { state: { backgroundLocation: location } });
   };
 
   const claimDaily = async () => {
@@ -311,7 +312,7 @@ export const HomePage: React.FC = () => {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <button
                 type="button"
-                onClick={() => navigate('/play/bot')}
+                onClick={() => navigate('/play/bot', { state: { backgroundLocation: location } })}
                 className="btn-chess-secondary rounded-xl p-3 flex items-center gap-3 text-left"
               >
                 <div className="rounded-lg bg-amber-500/15 p-2 text-amber-500 shrink-0">
@@ -327,7 +328,7 @@ export const HomePage: React.FC = () => {
 
               <button
                 type="button"
-                onClick={() => navigate('/play/friend')}
+                onClick={() => navigate('/play/friend', { state: { backgroundLocation: location } })}
                 className="btn-chess-secondary rounded-xl p-3 flex items-center gap-3 text-left"
               >
                 <div className="rounded-lg bg-purple-500/15 p-2 text-purple-500 shrink-0">
@@ -343,7 +344,7 @@ export const HomePage: React.FC = () => {
 
               <button
                 type="button"
-                onClick={() => navigate('/play/local')}
+                onClick={() => navigate('/play/local', { state: { backgroundLocation: location } })}
                 className="btn-chess-secondary rounded-xl p-3 flex items-center gap-3 text-left"
               >
                 <div className="rounded-lg bg-sky-500/15 p-2 text-sky-500 shrink-0">

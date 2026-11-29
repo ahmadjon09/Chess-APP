@@ -33,7 +33,10 @@ export const AvatarWithFrame: React.FC<{
 }> = ({ avatarUrl, avatarItem, displayName, frame, size = 'sm' }) => {
   const s = SIZE_MAP[size];
   const imgSrc = resolveAssetUrl(avatarItem?.imageUrl || avatarUrl);
-  const frameSrc = resolveAssetUrl(frame?.imageUrl);
+  const srcSet = imgSrc && /\/avatars\/[0-9a-f-]{36}\/original\.webp$/i.test(imgSrc)
+    ? `${imgSrc.replace(/original\.webp$/, 'thumb.webp')} 96w, ${imgSrc.replace(/original\.webp$/, 'medium.webp')} 256w, ${imgSrc} 512w`
+    : undefined;
+
   const initials = (displayName || 'F').slice(0, 2).toUpperCase();
 
   const shapeRadius =
@@ -42,15 +45,15 @@ export const AvatarWithFrame: React.FC<{
       : frame?.frameShape === 'pixel'
       ? 'rounded-none'
       : 'rounded-md';
-  const avatarInset = frameSrc ? 'inset-[0.667%]' : frame ? 'inset-[1px]' : 'inset-0';
+  const avatarInset = 'inset-0';
 
   return (
     <div className={`relative shrink-0 select-none ${s.box}`}>
       <div
-        className={`absolute ${avatarInset} overflow-hidden ${shapeRadius} apk-elevated flex items-center justify-center`}
+        className={`absolute ${avatarInset} overflow-hidden ${shapeRadius} bg-[var(--bg-elevated)] flex items-center justify-center`}
       >
         {imgSrc ? (
-          <img src={imgSrc} alt={displayName} className="h-full w-full object-cover" loading="lazy" />
+          <img src={imgSrc} srcSet={srcSet} sizes={size === 'lg' ? '80px' : size === 'md' ? '48px' : size === 'sm' ? '40px' : '32px'} alt={displayName} className="h-full w-full object-cover" loading="lazy" />
         ) : (
           <span className="font-bold txt-secondary flex items-center justify-center">
             {size === 'xs' ? initials : <FaChessKing className="w-1/2 h-1/2 text-[#81B64C]" />}
@@ -58,23 +61,7 @@ export const AvatarWithFrame: React.FC<{
         )}
       </div>
 
-      {frame && frameSrc && (
-        <img
-          src={frameSrc}
-          alt=""
-          className={`pointer-events-none absolute inset-0 h-full w-full object-fill ${shapeRadius}`}
-          aria-hidden="true"
-        />
-      )}
-      {frame && !frameSrc && (
-        <div
-          className={`pointer-events-none absolute inset-0 ${shapeRadius} border-2`}
-          style={{
-            borderColor: frame.cssConfig?.borderColor || '#E5B85B',
-            boxShadow: `inset 0 0 6px ${frame.cssConfig?.accentColor || '#81B64C'}`,
-          }}
-        />
-      )}
+
     </div>
   );
 };

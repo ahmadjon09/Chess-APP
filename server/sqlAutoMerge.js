@@ -78,6 +78,17 @@ const INCREMENTAL_SQL_MIGRATIONS = [
         CHECK (type IN ('frame', 'effect', 'avatar'));
     `,
   },
+  {
+    id: '20261129_05_game_analysis',
+    sql: `
+      CREATE TABLE IF NOT EXISTS game_analysis (
+        game_id UUID PRIMARY KEY REFERENCES games(id) ON DELETE CASCADE,
+        engine_version VARCHAR(64) NOT NULL,
+        result JSONB NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `,
+  },
 ];
 
 async function autoMergeSqlSchema(pool) {

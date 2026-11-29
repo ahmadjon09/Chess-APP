@@ -32,6 +32,10 @@ export const LeaderboardPage: React.FC = () => {
       e.username.toLowerCase().includes(search.toLowerCase())
   );
 
+  const showPodium = !search.trim() && filtered.length >= 3;
+  const podium = showPodium ? [filtered[1], filtered[0], filtered[2]] : [];
+  const listEntries = showPodium ? filtered.slice(3) : filtered;
+
   return (
     <div className="space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
@@ -70,6 +74,20 @@ export const LeaderboardPage: React.FC = () => {
         />
       </div>
 
+      {showPodium && (
+        <div className="grid grid-cols-3 items-end gap-2 pt-4" aria-label="Top 3">
+          {podium.map((item, index) => (
+            <button key={item.id} type="button" onClick={() => navigate(`/players/${encodeURIComponent(item.username)}`)}
+              className={`podium-entry min-w-0 rounded-t-xl apk-surface p-2 sm:p-4 text-center hover:bg-[var(--bg-elevated)] ${index === 1 ? 'pt-6 border-amber-500/50' : ''}`}>
+              <div className="text-2xl" aria-hidden="true">{index === 1 ? '🥇' : index === 0 ? '🥈' : '🥉'}</div>
+              <div className="mt-2 flex justify-center"><UserIdentity displayName={item.displayName} avatarUrl={item.avatarUrl} avatarItem={item.equippedAvatar} size="sm" showRating={false} /></div>
+              <div className="mt-2 truncate text-xs font-bold txt-primary">{item.displayName}</div>
+              <div className="font-mono text-sm font-black text-[#81B64C]">{Math.round(item.rating)}</div>
+              <div className="mt-1 text-xs txt-muted">#{item.rank}</div>
+            </button>
+          ))}
+        </div>
+      )}
       <div className="rounded-xl apk-surface overflow-hidden">
         {loading ? (
           <div className="p-4"><LoadingSkeleton count={5} /></div>
@@ -81,12 +99,12 @@ export const LeaderboardPage: React.FC = () => {
           <div className="p-8 text-center text-sm txt-muted">{t.leaderboard.empty}</div>
         ) : (
           <div className="divide-y divide-[var(--border-hairline)]">
-            {filtered.map((item) => (
+            {listEntries.map((item) => (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => navigate(`/players/${encodeURIComponent(item.username)}`)}
-                className="w-full text-left flex items-center justify-between gap-3 px-4 py-3 hover:bg-[var(--bg-elevated)]/60 transition"
+                className="leaderboard-entry w-full text-left flex items-center justify-between gap-3 px-4 py-3 hover:bg-[var(--bg-elevated)]/60 transition"
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <span

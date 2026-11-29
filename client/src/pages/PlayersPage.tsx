@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   RiArrowLeftLine,
   RiDownload2Line,
@@ -22,8 +22,9 @@ import { UserIdentity } from '../components/common/UserIdentity';
 export const PlayersPage: React.FC = () => {
   const { username } = useParams<{ username?: string }>();
   const { user } = useAuth();
-  const { t } = useSettings();
+  const { t, lang } = useSettings();
   const navigate = useNavigate();
+  const location = useLocation();
 
   const [query, setQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
@@ -84,14 +85,14 @@ export const PlayersPage: React.FC = () => {
         <div className="grid grid-cols-2 gap-2.5">
           <button
             type="button"
-            onClick={() => navigate('/auth/login')}
+            onClick={() => navigate('/auth/login', { state: { backgroundLocation: location } })}
             className="btn-chess-primary rounded-lg py-2.5 text-sm font-extrabold"
           >
             {t.auth.loginTitle}
           </button>
           <button
             type="button"
-            onClick={() => navigate('/auth/register')}
+            onClick={() => navigate('/auth/register', { state: { backgroundLocation: location } })}
             className="btn-chess-secondary rounded-lg py-2.5 text-sm font-bold"
           >
             {t.auth.registerTitle}
@@ -173,7 +174,7 @@ export const PlayersPage: React.FC = () => {
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => navigate('/play/friend')}
+                onClick={() => navigate('/play/friend', { state: { backgroundLocation: location } })}
                 className="btn-chess-primary rounded-lg px-4 py-2.5 text-xs font-extrabold"
               >
                 {t.home.playFriend}
@@ -293,6 +294,7 @@ export const PlayersPage: React.FC = () => {
                         >
                           {won ? 'W' : draw ? 'D' : 'L'}
                         </span>
+                        {g.pgn && <button type="button" className="rounded apk-elevated px-2 py-1 txt-secondary" onClick={() => navigate(`/players/${encodeURIComponent(username || '')}/games/${encodeURIComponent(g.id)}/review`)}>{lang === 'uz' ? 'Tomosha qilish' : lang === 'ru' ? 'Смотреть' : 'Replay'}</button>}
                         {g.pgn && (
                           <button
                             type="button"
@@ -338,6 +340,7 @@ export const PlayersPage: React.FC = () => {
                     >
                       {g.userOutcome === 'win' ? 'W' : g.userOutcome === 'draw' ? 'D' : 'L'}
                     </span>
+                    {g.pgn && <button type="button" className="rounded apk-elevated px-2 py-1 txt-secondary" onClick={() => navigate(`/players/${encodeURIComponent(username || '')}/games/${encodeURIComponent(g.id)}/review`)}>{lang === 'uz' ? 'Tomosha qilish' : lang === 'ru' ? 'Смотреть' : 'Replay'}</button>}
                     {g.pgn && (
                       <button
                         type="button"

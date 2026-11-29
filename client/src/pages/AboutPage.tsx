@@ -1,5 +1,5 @@
 import React from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { FaChessPawn } from 'react-icons/fa6';
 import { RiQrCodeLine, RiRobot2Fill, RiSmartphoneLine, RiSwordFill } from 'react-icons/ri';
 import { useSettings } from '../context/SettingsContext';
@@ -7,6 +7,7 @@ import { useSettings } from '../context/SettingsContext';
 export const AboutPage: React.FC = () => {
   const { t, lang, canInstallPwa, promptInstallPwa } = useSettings();
   const navigate = useNavigate();
+  const location = useLocation();
 
   const features =
     lang === 'uz'
@@ -89,7 +90,7 @@ export const AboutPage: React.FC = () => {
         <div className="flex flex-wrap justify-center gap-2 pt-2">
           <button
             type="button"
-            onClick={() => navigate('/play/new')}
+            onClick={() => navigate('/play/new', { state: { backgroundLocation: location } })}
             className="btn-chess-primary rounded-lg px-5 py-2.5 text-xs font-extrabold"
           >
             {t.home.playOnline}

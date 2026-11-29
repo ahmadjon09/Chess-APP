@@ -130,6 +130,13 @@ CREATE INDEX IF NOT EXISTS idx_games_ended ON games (ended_at DESC);
 CREATE INDEX IF NOT EXISTS idx_games_white ON games (white_id, ended_at DESC);
 CREATE INDEX IF NOT EXISTS idx_games_black ON games (black_id, ended_at DESC);
 
+CREATE TABLE IF NOT EXISTS game_analysis (
+  game_id UUID PRIMARY KEY REFERENCES games(id) ON DELETE CASCADE,
+  engine_version VARCHAR(64) NOT NULL,
+  result JSONB NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 CREATE TABLE IF NOT EXISTS offline_synced_games (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,

@@ -153,7 +153,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
           <button
             type="button"
-            onClick={() => navigate('/settings')}
+            onClick={() => navigate('/settings', { state: { backgroundLocation: location } })}
             className="w-full flex items-center justify-center lg:justify-start gap-3 rounded-lg px-3 py-2 text-sm font-semibold txt-muted hover:bg-[var(--bg-elevated)] hover:txt-primary transition"
           >
             <RiSettings4Line className="h-5 w-5 shrink-0" />
@@ -186,7 +186,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
           ) : (
             <button
               type="button"
-              onClick={() => navigate('/auth/login')}
+              onClick={() => navigate('/auth/login', { state: { backgroundLocation: location } })}
               className="w-full rounded-lg btn-chess-secondary px-3 py-2 text-xs font-bold"
             >
               <span className="hidden lg:inline">{t.auth.loginTitle}</span>
@@ -270,7 +270,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
             <button
               type="button"
-              onClick={() => navigate('/settings')}
+              onClick={() => navigate('/settings', { state: { backgroundLocation: location } })}
               aria-label={t.nav.settings}
               className="rounded-md p-1.5 txt-secondary hover:bg-[var(--bg-elevated)]"
             >
@@ -287,7 +287,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             </span>
             <button
               type="button"
-              onClick={() => navigate('/play/new')}
+              onClick={() => navigate('/play/new', { state: { backgroundLocation: location } })}
               className="underline font-extrabold text-[#81B64C]"
             >
               {t.playModal.cancelSearch}
