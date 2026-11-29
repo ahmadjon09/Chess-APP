@@ -103,6 +103,8 @@ Create a **Pages** project connected to this repository (not a Workers project).
 
 Pages serves this React SPA directly, with no Pages Functions, Worker or Cloudflare proxy. There is no root `404.html` or catch-all `_redirects` rule, so Pages uses its built-in SPA fallback. The frontend origin `https://chess.vebox.uz` and API origin `https://johny7d-chessapp.hf.space` are configured in code, so no Pages URL variables or CORS variable are needed for these domains. The browser connects directly to the Space for API and Socket.IO traffic, including during local frontend development. Additional frontend origins can be configured through `CORS_ORIGINS` in the Space when necessary. Production secrets such as JWT keys and database credentials must still be configured securely in the Space.
 
+`client/wrangler.toml` configures a static Pages upload, not a Worker. Its `name` must match your existing Pages project name; update it if necessary. The API URL is public and is not a secret. Never store JWT secrets, database credentials, or private API keys in a client bundle or `wrangler.toml`; keep them in the Hugging Face Space secrets. Cross-origin browser requests omit cookies and use the existing access/refresh tokens, since the Hugging Face edge may reject credentialed CORS preflights. Refresh tokens are stored in browser localStorage, which is vulnerable to XSS; protect the frontend accordingly.
+
 An existing **Workers** project/build must be replaced with a Pages project in the Cloudflare dashboard; changes in this repository cannot change the project type or its deployment command.
 
 The Gradio Space listens on `GRADIO_SERVER_PORT` (default 7860), not `PORT`; ZeroGPU may reserve `PORT` for its own runtime.

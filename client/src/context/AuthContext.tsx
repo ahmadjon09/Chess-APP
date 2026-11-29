@@ -3,6 +3,7 @@ import type { Language, UserProfile } from '../types';
 import {
   apiFetch,
   getAccessToken,
+  getHybridRefreshToken,
   refreshAccessToken,
   setAccessToken,
   setHybridRefreshToken,
@@ -263,7 +264,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const logout = useCallback(async () => {
     try {
-      await apiFetch('/api/auth/logout', { method: 'POST' });
+      const refreshToken = getHybridRefreshToken();
+      await apiFetch('/api/auth/logout', {
+        method: 'POST',
+        skipAuth: true,
+        body: JSON.stringify(refreshToken ? { refreshToken } : {}),
+      });
     } catch {
       // ignore offline logout errors
     }
