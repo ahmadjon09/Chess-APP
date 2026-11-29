@@ -39,3 +39,28 @@ test('fresh PostgreSQL schema supports persisted game analysis', async () => {
     assert.deepEqual(result.rows[0].result, { annotations: [] });
   } finally { await db.close(); }
 });
+
+test('Postgres monthly rank batching, friend joins, and atomic admin grants', async () => {
+  const fs = require('node:fs'); const path = require('node:path');
+  const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+  const sql = (prefix) => { const escaped = prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); const match = source.match(new RegExp('`(' + escaped + '[\\s\\S]*?)`')); assert.ok(match, prefix); return match[1]; };
+  const db = new PGlite();
+  try {
+    await db.exec(fs.readFileSync(path.join(__dirname, '..', 'schema.sql'), 'utf8').replace('CREATE EXTENSION IF NOT EXISTS "pgcrypto";', ''));
+    const a = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1', b = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2';
+    for (const [id, name] of [[a, 'alice'], [b, 'bob']]) await db.query('INSERT INTO users (id, username, username_lower, email, display_name) VALUES ($1,$2,$2,$3,$2)', [id, name, `${name}@example.com`]);
+    await db.query("INSERT INTO friendships (requester_id, addressee_id) VALUES ($1, $2)", [a, b]);
+    const friends = await db.query(sql('SELECT f.id AS friendship_id'), [a]); assert.equal(friends.rows.length, 1); assert.equal(friends.rows[0].username, 'bob');
+    await db.query("INSERT INTO games (white_id, black_id, white_name, black_name, mode, time_control, rated, status, result, fen, ended_at) VALUES ($1,$2,'A','B','online','5+0',true,'completed','1-0','fen','2026-11-05')", [a, b]);
+    const scores = await db.query(sql('SELECT uid, SUM(points)::int AS points'), [[a, b], '2026-11-01T00:00:00Z', '2026-12-01T00:00:00Z']);
+    assert.equal(scores.rows.find((row) => row.uid === a).points, 3); assert.equal(scores.rows.find((row) => row.uid === b).points, 0);
+    const grant = sql('WITH changed AS (UPDATE users SET coins');
+    assert.equal((await db.query(grant, [b, 500000, a])).rows[0].coins, 500100);
+    assert.equal((await db.query(grant, [b, 2147483647, a])).rows.length, 0);
+    const log = await db.query('SELECT amount, metadata FROM coin_transactions WHERE user_id = $1', [b]);
+    assert.equal(log.rows.length, 1); assert.equal(log.rows[0].amount, 500000); assert.equal(log.rows[0].metadata.adminId, a);
+    await db.query('DELETE FROM users WHERE id = $1', [b]);
+    assert.equal((await db.query('SELECT * FROM friendships')).rows.length, 0);
+    assert.equal((await db.query('SELECT black_id FROM games')).rows[0].black_id, null);
+  } finally { await db.close(); }
+});

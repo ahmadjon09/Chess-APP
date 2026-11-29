@@ -1,3 +1,4 @@
+export interface MonthlyRank { tier: 'bronze' | 'silver' | 'gold' | 'ruby' | 'diamond'; points: number; season: string; endsAt: string }
 export type Language = 'uz' | 'ru' | 'en';
 export type PieceThemeId = 'neo' | 'samarkand' | 'staunton' | 'bauhaus' | 'cyber';
 export type BoardThemeId = 'walnut' | 'emerald' | 'obsidian' | 'registan';
@@ -29,6 +30,7 @@ export interface ShopItem {
 }
 
 export interface UserProfile {
+  monthlyRank?: MonthlyRank;
   country?: string | null;
   id: string;
   username: string;
@@ -62,6 +64,7 @@ export interface UserProfile {
 }
 
 export interface PlayerSearchResult {
+  monthlyRank?: MonthlyRank;
   country?: string | null;
   id: string;
   isBanned?: boolean;
@@ -128,6 +131,7 @@ export interface SyncedOfflineGame {
 
 export interface PlayerPortfolioResponse {
   player: {
+    monthlyRank?: MonthlyRank;
     country?: string | null;
     id: string;
     isBanned?: boolean;
@@ -227,6 +231,7 @@ export interface LiveGameSummary {
 }
 
 export interface LeaderboardEntry {
+  monthlyRank?: MonthlyRank;
   rank: number;
   id: string;
   username: string;

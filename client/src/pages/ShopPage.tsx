@@ -123,7 +123,7 @@ export const ShopPage: React.FC = () => {
         ))}
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+      <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2 sm:gap-3">
         {isLoading && !data && items.length === 0 ? (
           <div className="col-span-full"><LoadingSkeleton count={6} variant="cards" /></div>
         ) : error && !data && items.length === 0 ? (
@@ -148,7 +148,7 @@ export const ShopPage: React.FC = () => {
           return (
             <div
               key={item.id}
-              className="rounded-xl apk-surface p-4 flex flex-col justify-between gap-4 hover:border-[#81B64C]/50 transition"
+              className="min-w-0 rounded-xl apk-surface p-2.5 sm:p-4 flex flex-col justify-between gap-2 sm:gap-4 hover:border-[#81B64C]/50 transition"
             >
               <div
                 className="cursor-pointer space-y-3"
@@ -161,7 +161,7 @@ export const ShopPage: React.FC = () => {
                   </span>
                 </div>
 
-                <div className="rounded-lg apk-elevated p-4 flex flex-col items-center justify-center gap-2.5 min-h-[116px]">
+                <div className="rounded-lg apk-elevated p-2 sm:p-4 flex flex-col items-center justify-center gap-2 min-h-[96px] sm:min-h-[116px]">
                   {item.type === 'frame' ? (
                     <img src={resolveAssetUrl(item.imageUrl)} alt={t.shop.frames} className="h-20 w-20 object-contain" loading="lazy" />
                   ) : item.type === 'avatar' ? (
@@ -176,7 +176,7 @@ export const ShopPage: React.FC = () => {
                       <UsernameStyled
                         displayName={user?.displayName || 'Grandmaster'}
                         effect={item}
-                        className="text-xl font-black"
+                        className="inline-block max-w-full text-sm sm:text-xl font-black"
                       />
                     </div>
                   )}

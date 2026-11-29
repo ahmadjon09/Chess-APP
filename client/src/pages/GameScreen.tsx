@@ -1,3 +1,4 @@
+import { CustomSelect } from '../components/common/CustomSelect';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Chess } from 'chess.js';
@@ -1565,7 +1566,7 @@ export const GameScreen: React.FC = () => {
             <input type="range" min={0} max={totalMoves} value={currentPlyIdx} aria-label={t.game.reviewBoard} className="w-full" onChange={(e) => { setReplayPlaying(false); const ply = Number(e.target.value); setViewPly(ply === totalMoves ? null : ply); }} />
             <div className="flex items-center gap-3 text-xs">
               <button type="button" className="btn-chess-secondary rounded px-3 py-1" onClick={() => { if (currentPlyIdx === totalMoves) setViewPly(0); setReplayPlaying(!replayPlaying); }}>{replayPlaying ? (lang === 'uz' ? 'To‘xtatish' : lang === 'ru' ? 'Пауза' : 'Pause') : (lang === 'uz' ? 'O‘ynatish' : lang === 'ru' ? 'Играть' : 'Play')}</button>
-              <select aria-label={lang === 'uz' ? 'Tezlik' : lang === 'ru' ? 'Скорость' : 'Speed'} className="apk-input rounded p-1" value={replaySpeed} onChange={(e) => setReplaySpeed(Number(e.target.value))}><option value={0.5}>0.5x</option><option value={1}>1x</option><option value={2}>2x</option></select>
+              <CustomSelect label={lang === 'uz' ? 'Tezlik' : lang === 'ru' ? 'Скорость' : 'Speed'} value={String(replaySpeed)} onChange={(value) => setReplaySpeed(Number(value))} options={[0.5, 1, 2].map((n) => ({ value: String(n), label: `${n}x` }))} />
               <span>{currentPlyIdx} / {totalMoves}</span>
             </div>
           </div>}

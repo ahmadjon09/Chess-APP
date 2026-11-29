@@ -15,6 +15,7 @@ import {
 import useSWR from 'swr';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { AvatarWithFrame, UserIdentity, UsernameStyled } from '../components/common/UserIdentity';
+import { CustomSelect } from '../components/common/CustomSelect';
 import { LoadingSkeleton } from '../components/common/LoadingState';
 import { useAuth } from '../context/AuthContext';
 import { useSettings } from '../context/SettingsContext';
@@ -72,7 +73,7 @@ const FRAME_SHAPES: FrameShape[] = ['rectangular', 'chamfered', 'ornate', 'pixel
 
 export const AdminPage: React.FC = () => {
   const { user } = useAuth();
-  const { t } = useSettings();
+  const { t, lang } = useSettings();
   const { pushToast } = useToast();
   const isAdmin = user?.role === 'admin';
 
@@ -86,6 +87,7 @@ export const AdminPage: React.FC = () => {
   const [userFilter, setUserFilter] = useState<UserFilter>('all');
   const [shopFilter, setShopFilter] = useState<ShopFilter>('all');
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [coinAmounts, setCoinAmounts] = useState<Record<string, string>>({});
   const [editingShopItem, setEditingShopItem] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState<ShopEditDraft | null>(null);
 
@@ -210,6 +212,15 @@ export const AdminPage: React.FC = () => {
     } finally {
       setBusyId(null);
     }
+  };
+
+  const deleteUser = async (target: AdminUserRow) => {
+    const warning = lang === 'uz' ? `Bu hisob butunlay o‘chiriladi. Tasdiqlash uchun ${target.username} deb yozing:` : lang === 'ru' ? `Аккаунт будет удалён. Для подтверждения введите ${target.username}:` : `This account will be permanently deleted. Type ${target.username} to confirm:`;
+    if (window.prompt(warning) !== target.username) return;
+    setBusyId(`user:${target.id}`);
+    try { await apiFetch(`/api/admin/users/${target.id}`, { method: 'DELETE' }); await Promise.all([mutateUsers(), mutateAnalytics()]); pushToast(t.common.save, 'success'); }
+    catch (err: any) { pushToast(err?.message || t.common.error, 'error'); }
+    finally { setBusyId(null); }
   };
 
   const updateShopItem = async (
@@ -565,14 +576,9 @@ export const AdminPage: React.FC = () => {
                           BANNED
                         </span>
                       )}
-                      <button
-                        type="button"
-                        disabled={rowBusy}
-                        onClick={() => updateUser(adminUser.id, { coinsDelta: 100 })}
-                        className="inline-flex items-center gap-1 rounded-md bg-amber-500/15 px-2.5 py-1 font-bold text-amber-500 disabled:opacity-50"
-                      >
-                        <FaCoins className="h-3 w-3" /> {t.admin.grantCoins}
-                      </button>
+                      <label className="inline-flex items-center gap-1 rounded-lg apk-input px-2 py-1"><FaCoins className="h-3 w-3 text-amber-500" /><input aria-label={t.admin.grantCoins} type="number" min="1" max="2147483647" step="1" placeholder="100" value={coinAmounts[adminUser.id] || ''} onChange={(e) => setCoinAmounts((values) => ({ ...values, [adminUser.id]: e.target.value }))} className="w-20 bg-transparent font-mono outline-none" /></label>
+                      <button type="button" disabled={rowBusy || !Number.isInteger(Number(coinAmounts[adminUser.id])) || Number(coinAmounts[adminUser.id]) < 1 || Number(coinAmounts[adminUser.id]) > 2147483647} onClick={() => updateUser(adminUser.id, { coinsDelta: Number(coinAmounts[adminUser.id]) })} className="rounded-md bg-amber-500/15 px-2.5 py-1 font-bold text-amber-500 disabled:opacity-50">{t.admin.grantCoins}</button>
+                      <button type="button" disabled={rowBusy || adminUser.id === user.id} onClick={() => deleteUser(adminUser)} className="inline-flex items-center gap-1 rounded-md bg-rose-500/15 px-2.5 py-1 font-bold text-rose-500 disabled:opacity-50"><RiDeleteBinLine /> {lang === 'uz' ? 'O‘chirish' : lang === 'ru' ? 'Удалить' : 'Delete'}</button>
                       <button
                         type="button"
                         disabled={rowBusy}
@@ -618,19 +624,7 @@ export const AdminPage: React.FC = () => {
             onSubmit={createItem}
             className="grid grid-cols-1 gap-2 rounded-xl apk-surface p-4 text-xs sm:grid-cols-2 xl:grid-cols-6"
           >
-            <select
-              value={newType}
-              onChange={(event) => {
-                const type = event.target.value as 'frame' | 'effect' | 'avatar';
-                setNewType(type);
-                setFrameImageUrl(type === 'frame' ? '/frames/registan-gold.png' : '');
-              }}
-              className="rounded-lg apk-input px-3 py-2"
-            >
-              <option value="effect">Username effect</option>
-              <option value="frame">Avatar frame</option>
-              <option value="avatar">Animated avatar</option>
-            </select>
+            <CustomSelect label="Type" value={newType} onChange={(value) => { const type = value as 'frame' | 'effect' | 'avatar'; setNewType(type); setFrameImageUrl(type === 'frame' ? '/frames/registan-gold.png' : ''); }} options={[{ value: 'effect', label: 'Username effect' }, { value: 'frame', label: 'Avatar frame' }, { value: 'avatar', label: 'Animated avatar' }]} />
             <label className="flex items-center gap-2 rounded-lg apk-input px-3 py-2">
               <span className="shrink-0">{t.status.coins}</span>
               <input
@@ -658,14 +652,7 @@ export const AdminPage: React.FC = () => {
               <div className="flex flex-col gap-2 sm:col-span-2 xl:col-span-3">
                 <div className="flex flex-wrap items-center gap-2">
                   {newType === 'frame' && (
-                    <select
-                      value={newFrameShape}
-                      onChange={(event) => setNewFrameShape(event.target.value as FrameShape)}
-                      aria-label={t.admin.frameShape}
-                      className="min-w-0 flex-1 rounded-lg apk-input px-3 py-2"
-                    >
-                      {FRAME_SHAPES.map((shape) => <option key={shape} value={shape}>{shape}</option>)}
-                    </select>
+                    <CustomSelect className="min-w-0 flex-1" label={t.admin.frameShape} value={newFrameShape} onChange={(value) => setNewFrameShape(value as FrameShape)} options={FRAME_SHAPES.map((shape) => ({ value: shape, label: shape }))} />
                   )}
                   <label className="btn-chess-secondary inline-flex cursor-pointer items-center gap-2 rounded-lg px-3 py-2 font-bold">
                     <RiImageAddLine className="h-4 w-4" />
@@ -837,14 +824,7 @@ export const AdminPage: React.FC = () => {
                             className="rounded-md apk-input px-2.5 py-2 font-mono text-xs"
                           />
                           {item.type === 'frame' && (
-                            <select
-                              value={editDraft.frameShape}
-                              onChange={(event) => setEditDraft({ ...editDraft, frameShape: event.target.value as FrameShape })}
-                              aria-label={t.admin.frameShape}
-                              className="rounded-md apk-input px-2.5 py-2 text-xs"
-                            >
-                              {FRAME_SHAPES.map((shape) => <option key={shape} value={shape}>{shape}</option>)}
-                            </select>
+                            <CustomSelect label={t.admin.frameShape} value={editDraft.frameShape} onChange={(value) => setEditDraft({ ...editDraft, frameShape: value as FrameShape })} options={FRAME_SHAPES.map((shape) => ({ value: shape, label: shape }))} />
                           )}
                           <button
                             type="button"

@@ -1,23 +1,15 @@
 import React, { useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { FaCoins } from 'react-icons/fa6';
+import { LuSwords, LuRadio, LuTrophy, LuUsersRound, LuStore, LuUserRound, LuUserRoundSearch, LuPanelLeftClose, LuPanelLeftOpen, LuMenu } from 'react-icons/lu';
 import {
-  RiBroadcastLine,
-  RiMenuFoldLine,
-  RiMenuUnfoldLine,
-  RiMenuLine,
   RiCloseLine,
   RiDownload2Line,
   RiMoonFill,
   RiSettings4Line,
   RiShieldKeyholeLine,
-  RiStore2Fill,
   RiSunFill,
-  RiSwordFill,
-  RiTrophyFill,
   RiUser3Fill,
-  RiUserSearchFill,
-  RiGroupLine,
   RiWifiOffLine,
 } from 'react-icons/ri';
 import { useAuth } from '../../context/AuthContext';
@@ -25,6 +17,8 @@ import { useSettings } from '../../context/SettingsContext';
 import { useSocket } from '../../context/SocketContext';
 import type { Language } from '../../types';
 import { AvatarWithFrame } from '../common/UserIdentity';
+import { CountryFlag } from '../common/CountryFlag';
+import { CustomSelect } from '../common/CustomSelect';
 import { RatingBadge } from '../common/RatingBadge';
 
 export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -40,13 +34,13 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
 
   const navItems = [
-    { to: '/', label: t.nav.play, icon: RiSwordFill, matchExact: true },
-    { to: '/watch', label: t.nav.watch, icon: RiBroadcastLine },
-    { to: '/leaderboard', label: t.nav.ranks, icon: RiTrophyFill },
-    { to: '/players', label: t.nav.players, icon: RiUserSearchFill },
-    { to: '/friends', label: lang === 'uz' ? 'Do‘stlar' : lang === 'ru' ? 'Друзья' : 'Friends', icon: RiGroupLine },
-    { to: '/shop', label: t.nav.shop, icon: RiStore2Fill },
-    { to: '/profile', label: t.nav.profile, icon: RiUser3Fill },
+    { to: '/', label: t.nav.play, icon: LuSwords, matchExact: true },
+    { to: '/watch', label: t.nav.watch, icon: LuRadio },
+    { to: '/leaderboard', label: t.nav.ranks, icon: LuTrophy },
+    { to: '/players', label: t.nav.players, icon: LuUserRoundSearch },
+    { to: '/friends', label: lang === 'uz' ? 'Do‘stlar' : lang === 'ru' ? 'Друзья' : 'Friends', icon: LuUsersRound },
+    { to: '/shop', label: t.nav.shop, icon: LuStore },
+    { to: '/profile', label: t.nav.profile, icon: LuUserRound },
   ];
 
   const isGameScreen = location.pathname.startsWith('/game/');
@@ -117,7 +111,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
         </div>
 
         <div className="space-y-2">
-          <button type="button" onClick={toggleSidebar} aria-expanded={sidebarOpen} aria-label={sidebarOpen ? 'Close sidebar' : 'Open sidebar'} className="w-full flex items-center justify-center rounded-lg apk-elevated py-2 txt-secondary">{sidebarOpen ? <RiMenuFoldLine className="h-5 w-5" /> : <RiMenuUnfoldLine className="h-5 w-5" />}</button>
+          <button type="button" onClick={toggleSidebar} aria-expanded={sidebarOpen} aria-label={sidebarOpen ? 'Close sidebar' : 'Open sidebar'} className="w-full flex items-center justify-center rounded-lg apk-elevated py-2 txt-secondary">{sidebarOpen ? <LuPanelLeftClose className="h-5 w-5" /> : <LuPanelLeftOpen className="h-5 w-5" />}</button>
           {canInstallPwa && (
             <button
               type="button"
@@ -221,7 +215,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
       <div className="flex-1 flex flex-col min-w-0">
         {/* Compact Mobile Top Header */}
         <header className="md:hidden sticky top-0 z-30 apk-surface border-t-0 border-x-0 px-3 py-2 flex items-center justify-between gap-2 safe-top">
-          <button type="button" onClick={() => toggleMobileSidebar(true)} className="rounded-lg p-1.5 txt-primary" aria-label="Open sidebar" aria-expanded={mobileSidebarOpen}><RiMenuLine className="h-5 w-5" /></button>
+          <button type="button" onClick={() => toggleMobileSidebar(true)} className="rounded-lg p-1.5 txt-primary" aria-label="Open sidebar" aria-expanded={mobileSidebarOpen}><LuMenu className="h-5 w-5" /></button>
           <button
             type="button"
             onClick={() => navigate('/')}
@@ -269,15 +263,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
               )}
             </button>
 
-            <button
-              type="button"
-              onClick={() =>
-                updateSettings({ lang: lang === 'uz' ? 'ru' : lang === 'ru' ? 'en' : 'uz' })
-              }
-              className="rounded-md apk-elevated px-2 py-1 text-[11px] font-extrabold uppercase txt-primary"
-            >
-              {lang}
-            </button>
+            <CustomSelect label="Language" value={lang} onChange={(value) => updateSettings({ lang: value as Language })} className="px-2 py-1.5 text-xs" options={[{ value: 'uz', label: 'UZ', icon: <CountryFlag country="UZ" /> }, { value: 'ru', label: 'RU', icon: <CountryFlag country="RU" /> }, { value: 'en', label: 'EN', icon: <CountryFlag country="GB" /> }]} />
 
             {canInstallPwa && (
               <button
@@ -328,8 +314,8 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
       {/* Mobile Native APK Bottom Tab Bar */}
       <nav className="md:hidden fixed inset-x-0 bottom-0 z-40 apk-surface border-b-0 border-x-0 px-1.5 pt-1.5 safe-bottom">
-        <div className="grid grid-cols-7 gap-0.5">
-          {navItems.map((item) => {
+        <div className="grid grid-cols-4 gap-1">
+          {navItems.filter((item) => ['/', '/friends', '/leaderboard', '/profile'].includes(item.to)).map((item) => {
             const Icon = item.icon;
             return (
               <NavLink
