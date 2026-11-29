@@ -87,7 +87,7 @@ In the Hugging Face Space **Settings → Variables & Secrets**, set:
 - `DATABASE_URL` (e.g. Neon Postgres `-pooler` URI)
 - `REDIS_URL` (optional Upstash Redis URI)
 - `JWT_ACCESS_SECRET` & `JWT_REFRESH_SECRET`
-- `CORS_ORIGINS` (comma-separated frontend URLs, e.g. `https://farzin.pages.dev`)
+- `CORS_ORIGINS` (comma-separated additional frontend URLs; `https://chess.vebox.uz` is already allowed)
 - `IMGBB_API_KEY` (optional ImgBB API key)
 
 ### Seeded Accounts for Testing

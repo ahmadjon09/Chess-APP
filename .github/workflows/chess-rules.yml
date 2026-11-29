@@ -1,0 +1,30 @@
+name: Chess rules
+on:
+  push:
+    paths:
+      - 'client/package*.json'
+      - 'server/package*.json'
+      - 'tests/**'
+      - '.github/workflows/chess-rules.yml'
+  pull_request:
+    paths:
+      - 'client/package*.json'
+      - 'server/package*.json'
+      - 'tests/**'
+      - '.github/workflows/chess-rules.yml'
+jobs:
+  rules:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        package: [client, server]
+    defaults:
+      run:
+        working-directory: ${{ matrix.package }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - run: npm ci
+      - run: node --test ../tests/*.test.cjs
