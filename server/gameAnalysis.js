@@ -1,81 +1,113 @@
 'use strict';
 
-// Deliberately modest, bounded chess analysis, not Stockfish. A two-ply material
-// search estimates mistakes; its annotations are suggestions, not authoritative
-// chess.com-style classifications. It runs only in a worker thread.
+// Stockfish.js 18 lite single-threaded (GPL-3.0). The engine runs in its own
+// child process so it can be killed reliably when a live game starts. Scores
+// are the engine's side-to-move UCI scores; client evaluations are White POV.
 const { Chess } = require('chess.js');
-const { parentPort, workerData } = require('node:worker_threads');
-const VALUES = { p: 100, n: 320, b: 330, r: 500, q: 900, k: 0 };
-const ENGINE_VERSION = 'material-2ply-v1';
+const { spawn } = require('node:child_process');
+const path = require('node:path');
+const readline = require('node:readline');
+const ENGINE_VERSION = 'stockfish-18-lite-v1';
+const ENGINE_PATH = path.join(path.dirname(require.resolve('stockfish/package.json')), 'bin', 'stockfish-18-lite-single.js');
+const MAX_PLIES = 160;
+const MOVE_TIME_MS = 65;
 
-function material(chess) {
-  let score = 0;
-  for (const row of chess.board()) for (const piece of row) {
-    if (piece) score += (piece.color === 'w' ? 1 : -1) * VALUES[piece.type];
+class Engine {
+  constructor(signal) {
+    this.child = spawn(process.execPath, [ENGINE_PATH], { stdio: ['pipe', 'pipe', 'pipe'] });
+    this.lines = [];
+    this.waiter = null;
+    this.failure = null;
+    this.stderr = '';
+    this.child.stderr.on('data', (data) => { this.stderr = (this.stderr + data.toString()).slice(-2000); });
+    readline.createInterface({ input: this.child.stdout }).on('line', (line) => {
+      if (this.waiter) { const resolve = this.waiter; this.waiter = null; resolve(line); }
+      else this.lines.push(line);
+    });
+    const fail = (err) => { this.failure = err; if (this.waiter) { const resolve = this.waiter; this.waiter = null; resolve(null); } };
+    this.child.on('error', fail);
+    this.child.stdin.on('error', fail);
+    this.child.on('exit', (code, sig) => fail(new Error(`Stockfish exited (${code ?? sig}): ${this.stderr}`)));
+    this.abort = () => this.child.kill('SIGKILL');
+    this.signal = signal;
+    if (signal) { if (signal.aborted) this.abort(); else signal.addEventListener('abort', this.abort, { once: true }); }
   }
-  return score;
-}
-
-function evaluateWhite(chess) {
-  if (chess.isCheckmate()) return chess.turn() === 'w' ? -100000 : 100000;
-  if (chess.isDraw()) return 0;
-  return material(chess);
-}
-
-function estimateMove(chess, move, side, deadline) {
-  chess.move(move);
-  try {
-    if (chess.isGameOver()) return evaluateWhite(chess) * side;
-    const replies = chess.moves({ verbose: true });
-    let worst = Infinity;
-    for (const reply of replies) {
-      if (Date.now() > deadline) return null;
-      chess.move(reply);
-      const value = evaluateWhite(chess) * side;
-      chess.undo();
-      worst = Math.min(worst, value);
+  send(command) { if (this.failure) throw this.failure; this.child.stdin.write(`${command}\n`); }
+  async line() {
+    if (this.lines.length) return this.lines.shift();
+    if (this.failure) throw this.failure;
+    const line = await new Promise((resolve) => { this.waiter = resolve; });
+    if (line === null) throw this.failure;
+    return line;
+  }
+  async until(token) { while (true) { const line = await this.line(); if (line.startsWith(token)) return line; } }
+  async init() {
+    this.send('uci'); await this.until('uciok');
+    this.send('setoption name Hash value 16');
+    this.send('setoption name Threads value 1');
+    this.send('isready'); await this.until('readyok');
+  }
+  async search(position, movetime, searchMove) {
+    this.send(position);
+    this.send(`go movetime ${movetime}${searchMove ? ` searchmoves ${searchMove}` : ''}`);
+    let latest = null;
+    while (true) {
+      const line = await this.line();
+      if (line.startsWith('info depth ') && /\bscore (cp|mate) -?\d+\b/.test(line) && !/\b(lowerbound|upperbound)\b/.test(line)) {
+        const score = /\bscore (cp|mate) (-?\d+)/.exec(line);
+        const depth = /\bdepth (\d+)/.exec(line);
+        const pv = /\bpv (.+)$/.exec(line);
+        latest = { type: score[1], value: Number(score[2]), depth: Number(depth[1]), pv: pv ? pv[1].split(' ').slice(0, 8) : [] };
+      }
+      if (line.startsWith('bestmove ')) {
+        if (!latest) throw new Error('Stockfish returned no evaluation');
+        return { ...latest, bestMove: line.split(' ')[1] };
+      }
     }
-    return worst;
-  } finally { chess.undo(); }
+  }
+  close() { this.signal?.removeEventListener('abort', this.abort); this.child.kill('SIGKILL'); }
 }
 
-function analyzePgn(pgn, options = {}) {
-  const game = new Chess();
-  game.loadPgn(pgn);
+// Mate scores rank above centipawns and remain bounded for comparison. A near
+// mate is stronger than a distant one. These thresholds are our own estimates,
+// not Chess.com's proprietary classifications.
+function scoreValue(score) {
+  if (score.type === 'cp') return Math.max(-2000, Math.min(2000, score.value));
+  return Math.sign(score.value) * (10000 - Math.min(Math.abs(score.value), 100) * 10);
+}
+function classify(best, played, isBest, forced) {
+  const loss = Math.max(0, scoreValue(best) - scoreValue(played));
+  if (forced) return { kind: 'forced', symbol: '•', lossCp: 0 };
+  if (isBest) return { kind: 'best', symbol: '★', lossCp: 0 };
+  if (loss >= 300) return { kind: 'blunder', symbol: '??', lossCp: loss };
+  if (loss >= 150) return { kind: 'mistake', symbol: '?', lossCp: loss };
+  if (loss >= 70) return { kind: 'inaccuracy', symbol: '?!', lossCp: loss };
+  return { kind: 'good', symbol: '✓', lossCp: loss };
+}
+function whiteScore(score, side) { return { type: score.type, value: score.value * (side === 'w' ? 1 : -1) }; }
+async function analyzePgn(pgn, options = {}) {
+  const game = new Chess(); game.loadPgn(pgn);
   const history = game.history({ verbose: true });
-  const maxPlies = Math.min(options.maxPlies ?? 160, 160);
-  const budgetMs = options.budgetMs ?? 100;
-  const annotations = [];
-  for (let i = 0; i < Math.min(history.length, maxPlies); i++) {
-    const played = history[i];
-    const board = new Chess(played.before);
-    const side = played.color === 'w' ? 1 : -1;
-    const beforeMaterial = material(board) * side;
-    const after = new Chess(played.after);
-    // A checkmate from a substantial material deficit is a dramatic finish,
-    // not a claim of verified brilliant play.
-    if (after.isCheckmate() && beforeMaterial <= -300) {
-      annotations.push({ ply: i + 1, kind: 'comeback_mate', symbol: '!!' });
-      continue;
+  const maxPlies = Math.max(0, Math.min(options.maxPlies ?? MAX_PLIES, MAX_PLIES));
+  const movetime = Math.max(20, Math.min(options.movetime ?? MOVE_TIME_MS, 500));
+  if (!history.length) return { engine: ENGINE_VERSION, approximate: true, analyzedPlies: 0, totalPlies: 0, annotations: [], movetimeMs: movetime };
+  const engine = new Engine(options.signal);
+  try {
+    await engine.init();
+    const moves = [];
+    const annotations = [];
+    for (let i = 0; i < Math.min(history.length, maxPlies); i++) {
+      if (options.signal?.aborted) throw new Error('Analysis cancelled');
+      const played = history[i];
+      const uci = `${played.from}${played.to}${played.promotion || ''}`;
+      const position = `position fen ${history[0].before}${moves.length ? ` moves ${moves.join(' ')}` : ''}`;
+      const best = await engine.search(position, movetime);
+      const actual = best.bestMove === uci ? best : await engine.search(position, movetime, uci);
+      const kind = classify(best, actual, best.bestMove === uci, new Chess(played.before).moves().length === 1);
+      annotations.push({ ply: i + 1, ...kind, evaluation: whiteScore(actual, played.color), bestEvaluation: whiteScore(best, played.color), bestMove: best.bestMove, pv: best.pv, depth: Math.min(best.depth, actual.depth) });
+      moves.push(uci);
     }
-    const candidates = board.moves({ verbose: true });
-    const deadline = Date.now() + budgetMs;
-    let best = -Infinity, actual = null, complete = true;
-    for (const candidate of candidates) {
-      const value = estimateMove(board, candidate, side, deadline);
-      if (value === null) { complete = false; break; }
-      best = Math.max(best, value);
-      if (candidate.from === played.from && candidate.to === played.to && candidate.promotion === played.promotion) actual = value;
-    }
-    if (complete && actual !== null && best - actual >= 300 && best < 90000 && actual > -90000) {
-      annotations.push({ ply: i + 1, kind: 'possible_mistake', symbol: '?', lossCp: Math.round(best - actual) });
-    }
-  }
-  return { engine: ENGINE_VERSION, depth: 2, approximate: true, analyzedPlies: Math.min(history.length, maxPlies), totalPlies: history.length, annotations };
+    return { engine: ENGINE_VERSION, approximate: true, analyzedPlies: annotations.length, totalPlies: history.length, movetimeMs: movetime, annotations };
+  } finally { engine.close(); }
 }
-
-if (parentPort) {
-  try { parentPort.postMessage({ result: analyzePgn(workerData.pgn) }); }
-  catch (err) { parentPort.postMessage({ error: String(err.message || err) }); }
-}
-module.exports = { analyzePgn, ENGINE_VERSION };
+module.exports = { analyzePgn, ENGINE_VERSION, classify, scoreValue };

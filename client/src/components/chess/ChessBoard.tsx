@@ -55,7 +55,7 @@ export interface ChessBoardProps {
   showCoords: boolean;
   allowPremove: boolean;
   lastMove?: { from: string; to: string } | null;
-  analysisMarker?: { square: string; kind: 'comeback_mate' | 'possible_mistake'; symbol: string } | null;
+  analysisMarker?: { square: string; kind: 'best' | 'good' | 'forced' | 'inaccuracy' | 'mistake' | 'blunder'; symbol: string } | null;
   promoteTitle: string;
   onMove: (move: { from: string; to: string; promotion?: 'q' | 'r' | 'b' | 'n' }) => void;
 }
@@ -459,7 +459,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                 )}
 
                 {analysisMarker?.square === sq && piece && (
-                  <span role="img" aria-label={analysisMarker.kind === 'comeback_mate' ? 'Checkmate from a material deficit' : 'Possible mistake'} className={`pointer-events-none absolute z-30 -right-0.5 -top-0.5 flex h-[35%] w-[35%] min-h-[15px] min-w-[15px] items-center justify-center rounded-full border border-white/80 text-[clamp(9px,2vw,14px)] font-black leading-none text-white shadow ${analysisMarker.kind === 'comeback_mate' ? 'bg-amber-500' : 'bg-rose-600'}`}>{analysisMarker.symbol}</span>
+                  <span role="img" aria-label={analysisMarker.kind} className={`pointer-events-none absolute z-30 -right-0.5 -top-0.5 flex h-[35%] w-[35%] min-h-[15px] min-w-[15px] items-center justify-center rounded-full border border-white/80 text-[clamp(9px,2vw,14px)] font-black leading-none text-white shadow ${analysisMarker.kind === 'blunder' || analysisMarker.kind === 'mistake' ? 'bg-rose-600' : analysisMarker.kind === 'inaccuracy' ? 'bg-amber-500' : 'bg-emerald-600'}`}>{analysisMarker.symbol}</span>
                 )}
 
                 {isLegalTarget && !isCaptureTarget && (
