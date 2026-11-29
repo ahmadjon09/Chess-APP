@@ -10,15 +10,15 @@ test('PostgreSQL can register and rename users with case-insensitive usernames',
     await db.exec(`CREATE TABLE users (
       username varchar(24) NOT NULL, username_lower varchar(24) NOT NULL UNIQUE,
       email varchar(255), password_hash text, google_sub text, display_name text,
-      avatar_url text, role text, coins integer, preferred_lang text
+      avatar_url text, role text, coins integer, preferred_lang text, country char(2)
     )`);
-    const inserted = await db.query(INSERT_USER_SQL, ['Player_One', 'User@Example.com', 'hash', null, 'Player', null, 'user', 100, 'uz']);
+    const inserted = await db.query(INSERT_USER_SQL, ['Player_One', 'User@Example.com', 'hash', null, 'Player', null, 'user', 100, 'uz', 'UZ']);
     assert.equal(inserted.rows[0].username_lower, 'player_one');
     assert.equal(inserted.rows[0].email, 'user@example.com');
     const updated = await db.query(`UPDATE users SET ${usernameAssignments(1).join(', ')} WHERE username_lower = $2 RETURNING *`, ['New_Player', 'player_one']);
     assert.equal(updated.rows[0].username, 'New_Player');
     assert.equal(updated.rows[0].username_lower, 'new_player');
-    await assert.rejects(db.query(INSERT_USER_SQL, ['new_player', 'another@example.com', 'hash', null, 'Player', null, 'user', 100, 'uz']), { code: '23505' });
+    await assert.rejects(db.query(INSERT_USER_SQL, ['new_player', 'another@example.com', 'hash', null, 'Player', null, 'user', 100, 'uz', 'UZ']), { code: '23505' });
   } finally {
     await db.close();
   }

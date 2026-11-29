@@ -112,13 +112,23 @@ function sanitizePeerProfile(value: unknown): Partial<GamePlayerMeta> | null {
   };
 }
 
+const FirstMoveNotice: React.FC<{ remainingMs: number; lang: string }> = ({ remainingMs, lang }) => {
+  const [seconds, setSeconds] = useState(Math.ceil(remainingMs / 1000));
+  useEffect(() => {
+    const started = Date.now();
+    const update = () => setSeconds(Math.max(0, Math.ceil((remainingMs - (Date.now() - started)) / 1000)));
+    update(); const timer = window.setInterval(update, 250); return () => clearInterval(timer);
+  }, [remainingMs]);
+  return <div role="status" className="rounded-lg border border-amber-500/40 bg-amber-500/15 px-3 py-2 text-xs font-bold text-amber-500">{lang === 'uz' ? `Oqning birinchi yurishi: ${seconds} soniya` : lang === 'ru' ? `Первый ход белых: ${seconds} сек.` : `White's first move: ${seconds}s`}</div>;
+};
+
 export const GameScreen: React.FC = () => {
   const { roomId = '' } = useParams<{ roomId: string }>();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
 
   const { user, refreshProfile } = useAuth();
-  const { t, lang, pieceTheme, boardTheme, showCoords, allowPremove, soundEnabled, hapticsEnabled } =
+  const { t, lang, pieceTheme, boardTheme, showCoords, allowPremove, soundEnabled, hapticsEnabled, reduceMotion } =
     useSettings();
   const { socket, connected, getCachedMatch, cacheMatchState } = useSocket();
   const { pushToast } = useToast();
@@ -214,6 +224,12 @@ export const GameScreen: React.FC = () => {
   const [autoFlipPassPlay, setAutoFlipPassPlay] = useState(false);
   const [resultModalOpen, setResultModalOpen] = useState(false);
   const shownOnlineResultRef = useRef<string | null>(null);
+  const resultTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const showResultAfterMove = useCallback(() => {
+    if (resultTimerRef.current) clearTimeout(resultTimerRef.current);
+    resultTimerRef.current = setTimeout(() => { resultTimerRef.current = null; setResultModalOpen(true); }, reduceMotion ? 0 : 250);
+  }, [reduceMotion]);
+  useEffect(() => () => { if (resultTimerRef.current) clearTimeout(resultTimerRef.current); }, [roomId]);
 
   const fireMoveFeedback = useCallback(
     (opts: {
@@ -296,7 +312,7 @@ export const GameScreen: React.FC = () => {
         setLocalStatus('finished');
         setLocalResult(res);
         setLocalReason(rsn);
-        setResultModalOpen(true);
+        showResultAfterMove();
         if (soundEnabled) soundEngine.play('game-end');
         triggerHaptic(hapticsEnabled, [25, 40, 25]);
 
@@ -341,7 +357,7 @@ export const GameScreen: React.FC = () => {
         });
       }
     },
-    [botLevel, hapticsEnabled, isBle, isBot, isLocalPeer, isP2P, isPassPlay, paramSide, peerName, soundEnabled, user?.displayName, user?.id]
+    [botLevel, hapticsEnabled, isBle, isBot, isLocalPeer, isP2P, isPassPlay, paramSide, peerName, soundEnabled, user?.displayName, user?.id, showResultAfterMove]
   );
 
   const requestBotMove = useCallback((worker: Worker, fen: string) => {
@@ -654,7 +670,7 @@ export const GameScreen: React.FC = () => {
       }
       if (game.status === 'completed' && shownOnlineResultRef.current !== game.id) {
         shownOnlineResultRef.current = game.id;
-        setResultModalOpen(true);
+        showResultAfterMove();
       }
     };
 
@@ -724,7 +740,7 @@ export const GameScreen: React.FC = () => {
       if (payload.ratingDelta) setRatingDelta(payload.ratingDelta);
       if (payload.coinRewards) setCoinRewards(payload.coinRewards);
       shownOnlineResultRef.current = payload.game.id;
-      setResultModalOpen(true);
+      showResultAfterMove();
       if (soundEnabled) soundEngine.play('game-end');
       triggerHaptic(hapticsEnabled, [25, 40, 25]);
       refreshProfile();
@@ -774,6 +790,7 @@ export const GameScreen: React.FC = () => {
     getCachedMatch,
     cacheMatchState,
     fireMoveFeedback,
+    showResultAfterMove,
     hapticsEnabled,
     soundEnabled,
     refreshProfile,
@@ -1227,6 +1244,7 @@ export const GameScreen: React.FC = () => {
     onlineState.drawOfferBy !== myOnlineSide;
 
   const currentPlyIdx = viewPly ?? totalMoves;
+  const currentAnnotation = !isGameActive ? analysis?.analysis?.annotations.find((item) => item.ply === currentPlyIdx) : undefined;
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
@@ -1240,6 +1258,10 @@ export const GameScreen: React.FC = () => {
         )}
         {isOnlineRoom && connected && !onlineState && (
           <LoadingState label={t.common.loading} className="min-h-16 rounded-lg apk-surface py-3" />
+        )}
+        {onlineState?.status === 'active' && onlineState.moves.length === 0 && onlineState.firstMoveRemainingMs != null && <FirstMoveNotice remainingMs={onlineState.firstMoveRemainingMs} lang={lang} />}
+        {onlineState?.status === 'aborted' && onlineState.termination === 'no_first_move' && (
+          <div role="alert" className="rounded-lg border border-amber-500/40 bg-amber-500/15 p-3 text-sm font-bold text-amber-500">{lang === 'uz' ? 'Oq 15 soniyada yurmagani uchun o‘yin bekor qilindi.' : lang === 'ru' ? 'Игра отменена: белые не сделали первый ход за 15 секунд.' : 'Game aborted: White did not move within 15 seconds.'}</div>
         )}
         {opponentDisconnected && (
           <div role="status" className="flex items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/15 px-3 py-2 text-xs font-bold text-amber-500">
@@ -1271,6 +1293,7 @@ export const GameScreen: React.FC = () => {
             showCoords={showCoords}
             allowPremove={allowPremove}
             lastMove={displayedLastMove}
+            analysisMarker={displayedLastMove && currentAnnotation ? { square: displayedLastMove.to, kind: currentAnnotation.kind, symbol: currentAnnotation.symbol } : null}
             promoteTitle={t.game.promoteTitle}
             onMove={handleMove}
           />

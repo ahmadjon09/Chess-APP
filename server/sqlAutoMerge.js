@@ -89,6 +89,21 @@ const INCREMENTAL_SQL_MIGRATIONS = [
       );
     `,
   },
+  { id: '20261129_06_friendships', sql: `
+CREATE TABLE IF NOT EXISTS friendships (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  requester_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  addressee_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  status VARCHAR(16) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','accepted')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  CHECK (requester_id <> addressee_id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_friendship_pair ON friendships (LEAST(requester_id, addressee_id), GREATEST(requester_id, addressee_id));
+CREATE INDEX IF NOT EXISTS idx_friendship_requester ON friendships (requester_id);
+CREATE INDEX IF NOT EXISTS idx_friendship_addressee ON friendships (addressee_id);
+
+  ` },
+  { id: '20261129_07_country', sql: `ALTER TABLE users ADD COLUMN IF NOT EXISTS country CHAR(2);` },
 ];
 
 async function autoMergeSqlSchema(pool) {

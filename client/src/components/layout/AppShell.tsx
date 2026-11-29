@@ -1,8 +1,12 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { FaCoins } from 'react-icons/fa6';
 import {
   RiBroadcastLine,
+  RiMenuFoldLine,
+  RiMenuUnfoldLine,
+  RiMenuLine,
+  RiCloseLine,
   RiDownload2Line,
   RiMoonFill,
   RiSettings4Line,
@@ -13,6 +17,7 @@ import {
   RiTrophyFill,
   RiUser3Fill,
   RiUserSearchFill,
+  RiGroupLine,
   RiWifiOffLine,
 } from 'react-icons/ri';
 import { useAuth } from '../../context/AuthContext';
@@ -28,12 +33,18 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   const { connected, searchingTc } = useSocket();
   const navigate = useNavigate();
   const location = useLocation();
+  const [sidebarOpen, setSidebarOpen] = useState(() => { try { return localStorage.getItem('farzin_sidebar_open') !== '0'; } catch { return true; } });
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(() => { try { return localStorage.getItem('farzin_sidebar_mobile_open') === '1'; } catch { return false; } });
+  const toggleSidebar = () => setSidebarOpen((value) => { try { localStorage.setItem('farzin_sidebar_open', value ? '0' : '1'); } catch {} return !value; });
+  const toggleMobileSidebar = (open: boolean) => { setMobileSidebarOpen(open); try { localStorage.setItem('farzin_sidebar_mobile_open', open ? '1' : '0'); } catch {} };
+
 
   const navItems = [
     { to: '/', label: t.nav.play, icon: RiSwordFill, matchExact: true },
     { to: '/watch', label: t.nav.watch, icon: RiBroadcastLine },
     { to: '/leaderboard', label: t.nav.ranks, icon: RiTrophyFill },
     { to: '/players', label: t.nav.players, icon: RiUserSearchFill },
+    { to: '/friends', label: lang === 'uz' ? 'Do‘stlar' : lang === 'ru' ? 'Друзья' : 'Friends', icon: RiGroupLine },
     { to: '/shop', label: t.nav.shop, icon: RiStore2Fill },
     { to: '/profile', label: t.nav.profile, icon: RiUser3Fill },
   ];
@@ -47,7 +58,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   return (
     <div className="min-h-[100dvh] flex flex-col md:flex-row">
       {/* Desktop Left Navigation Rail (Chess.com matte charcoal / crisp stone light) */}
-      <aside className="hidden md:flex md:w-[72px] lg:w-56 shrink-0 flex-col justify-between apk-surface border-t-0 border-b-0 border-l-0 sticky top-0 h-screen p-2.5">
+      <aside className={`hidden md:flex ${sidebarOpen ? 'w-56' : 'w-[72px]'} shrink-0 flex-col justify-between apk-surface border-t-0 border-b-0 border-l-0 sticky top-0 h-[100dvh] overflow-hidden p-2.5`}>
         <div className="space-y-3">
           <button
             type="button"
@@ -55,7 +66,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             className="flex items-center gap-2.5 px-2 py-2 rounded-lg hover:bg-[var(--bg-elevated)] w-full text-left transition"
           >
             <img src="/icons/farzin-icon-192.png" alt="" className="h-9 w-9 shrink-0 rounded-md" />
-            <div className="hidden lg:block min-w-0">
+            <div className={`${sidebarOpen ? 'block' : 'hidden'} min-w-0`}>
               <div className="font-black tracking-tight text-lg leading-none txt-primary">
                 {t.appName}
               </div>
@@ -82,7 +93,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                   }
                 >
                   <Icon className="h-5 w-5 shrink-0" />
-                  <span className="hidden lg:inline">{item.label}</span>
+                  <span className={sidebarOpen ? 'inline' : 'hidden'}>{item.label}</span>
                 </NavLink>
               );
             })}
@@ -99,21 +110,22 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 }
               >
                 <RiShieldKeyholeLine className="h-5 w-5 shrink-0" />
-                <span className="hidden lg:inline">{t.nav.admin}</span>
+                <span className={sidebarOpen ? 'inline' : 'hidden'}>{t.nav.admin}</span>
               </NavLink>
             )}
           </nav>
         </div>
 
         <div className="space-y-2">
+          <button type="button" onClick={toggleSidebar} aria-expanded={sidebarOpen} aria-label={sidebarOpen ? 'Close sidebar' : 'Open sidebar'} className="w-full flex items-center justify-center rounded-lg apk-elevated py-2 txt-secondary">{sidebarOpen ? <RiMenuFoldLine className="h-5 w-5" /> : <RiMenuUnfoldLine className="h-5 w-5" />}</button>
           {canInstallPwa && (
             <button
               type="button"
               onClick={promptInstallPwa}
-              className="w-full flex items-center justify-center lg:justify-start gap-2 rounded-lg btn-chess-primary px-3 py-2 text-xs font-extrabold"
+              className={`w-full flex items-center ${sidebarOpen ? 'justify-start' : 'justify-center'} gap-2 rounded-lg btn-chess-primary px-3 py-2 text-xs font-extrabold`}
             >
               <RiDownload2Line className="h-4 w-4 shrink-0" />
-              <span className="hidden lg:inline truncate">{t.status.installApp}</span>
+              <span className={sidebarOpen ? 'truncate' : 'hidden'}>{t.status.installApp}</span>
             </button>
           )}
 
@@ -124,7 +136,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             className="w-full flex items-center justify-center lg:justify-between rounded-lg apk-elevated px-3 py-2 text-xs font-bold hover:bg-[var(--bg-hover)] transition"
             title={theme === 'dark' ? t.settings.light : t.settings.dark}
           >
-            <span className="hidden lg:inline txt-secondary">
+            <span className={sidebarOpen ? 'txt-secondary' : 'hidden'}>
               {theme === 'dark' ? t.settings.dark : t.settings.light}
             </span>
             {theme === 'dark' ? (
@@ -135,7 +147,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
           </button>
 
           {/* Language Switch */}
-          <div className="hidden lg:grid grid-cols-3 gap-1 rounded-lg apk-elevated p-1">
+          <div className={`${sidebarOpen ? 'grid' : 'hidden'} grid-cols-3 gap-1 rounded-lg apk-elevated p-1`}>
             {(['uz', 'ru', 'en'] as Language[]).map((l) => (
               <button
                 key={l}
@@ -158,7 +170,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             className="w-full flex items-center justify-center lg:justify-start gap-3 rounded-lg px-3 py-2 text-sm font-semibold txt-muted hover:bg-[var(--bg-elevated)] hover:txt-primary transition"
           >
             <RiSettings4Line className="h-5 w-5 shrink-0" />
-            <span className="hidden lg:inline">{t.nav.settings}</span>
+            <span className={sidebarOpen ? 'inline' : 'hidden'}>{t.nav.settings}</span>
           </button>
 
           {user ? (
@@ -174,7 +186,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 frame={user.equippedFrame}
                 size="xs"
               />
-              <div className="hidden lg:block min-w-0 flex-1">
+              <div className={`${sidebarOpen ? 'block' : 'hidden'} min-w-0 flex-1`}>
                 <div className="text-xs font-bold truncate txt-primary">{user.displayName}</div>
                 <div className="flex items-center gap-1.5 text-[11px] text-amber-500 font-mono font-bold">
                   <FaCoins className="h-3 w-3" />
@@ -190,17 +202,26 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
               onClick={() => navigate('/auth/login', { state: { backgroundLocation: location } })}
               className="w-full rounded-lg btn-chess-secondary px-3 py-2 text-xs font-bold"
             >
-              <span className="hidden lg:inline">{t.auth.loginTitle}</span>
-              <RiUser3Fill className="h-4 w-4 mx-auto lg:hidden" />
+              <span className={sidebarOpen ? 'inline' : 'hidden'}>{t.auth.loginTitle}</span>
+              {!sidebarOpen && <RiUser3Fill className="h-4 w-4 mx-auto" />}
             </button>
           )}
         </div>
       </aside>
 
+      {mobileSidebarOpen && <div className="md:hidden fixed inset-0 z-50 flex" role="dialog" aria-modal="true" aria-label="Navigation">
+        <div className="w-64 max-w-[80vw] h-[100dvh] overflow-hidden apk-surface p-3 flex flex-col gap-3">
+          <div className="flex items-center justify-between"><strong>{t.appName}</strong><button type="button" onClick={() => toggleMobileSidebar(false)} aria-label="Close sidebar" className="rounded-lg p-2 apk-elevated"><RiCloseLine className="h-5 w-5" /></button></div>
+          <nav className="space-y-1">{navItems.map((item) => { const Icon = item.icon; return <NavLink key={item.to} to={item.to} end={item.matchExact} onClick={() => toggleMobileSidebar(false)} className={({ isActive }) => `flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-bold ${isActive ? 'apk-elevated text-[#81B64C]' : 'txt-secondary'}`}><Icon className="h-5 w-5" />{item.label}</NavLink>; })}
+          {user?.role === 'admin' && <NavLink to="/admin" onClick={() => toggleMobileSidebar(false)} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-bold text-amber-500"><RiShieldKeyholeLine className="h-5 w-5" />{t.nav.admin}</NavLink>}</nav>
+        </div><button type="button" aria-label="Close sidebar" className="flex-1 bg-black/60" onClick={() => toggleMobileSidebar(false)} />
+      </div>}
+
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Compact Mobile Top Header */}
         <header className="md:hidden sticky top-0 z-30 apk-surface border-t-0 border-x-0 px-3 py-2 flex items-center justify-between gap-2 safe-top">
+          <button type="button" onClick={() => toggleMobileSidebar(true)} className="rounded-lg p-1.5 txt-primary" aria-label="Open sidebar" aria-expanded={mobileSidebarOpen}><RiMenuLine className="h-5 w-5" /></button>
           <button
             type="button"
             onClick={() => navigate('/')}
@@ -307,7 +328,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
       {/* Mobile Native APK Bottom Tab Bar */}
       <nav className="md:hidden fixed inset-x-0 bottom-0 z-40 apk-surface border-b-0 border-x-0 px-1.5 pt-1.5 safe-bottom">
-        <div className="grid grid-cols-6 gap-0.5">
+        <div className="grid grid-cols-7 gap-0.5">
           {navItems.map((item) => {
             const Icon = item.icon;
             return (

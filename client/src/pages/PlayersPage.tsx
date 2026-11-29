@@ -165,6 +165,7 @@ export const PlayersPage: React.FC = () => {
             <UserIdentity
               displayName={p.displayName}
               username={p.username}
+              country={p.country}
               avatarUrl={p.avatarUrl}
               avatarItem={p.equippedAvatar}
               rating={p.rating}
@@ -174,6 +175,7 @@ export const PlayersPage: React.FC = () => {
             />
             <div className="flex items-center gap-2">
               <button
+                disabled={p.isBanned}
                 type="button"
                 onClick={() => navigate('/play/friend', { state: { backgroundLocation: location } })}
                 className="btn-chess-primary rounded-lg px-4 py-2.5 text-xs font-extrabold"
@@ -182,6 +184,7 @@ export const PlayersPage: React.FC = () => {
               </button>
             </div>
           </div>
+          {p.isBanned && <div role="status" className="rounded-lg bg-rose-500/15 px-3 py-2 text-sm font-bold text-rose-500">{t.admin.bannedUsers}</div>}
           {p.bio && <p className="text-sm leading-relaxed txt-secondary whitespace-pre-wrap break-words">{p.bio}</p>}
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
@@ -408,11 +411,12 @@ export const PlayersPage: React.FC = () => {
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <span className="w-7 text-center font-mono text-xs font-black text-amber-500 shrink-0">
-                    #{p.rank}
+                    {p.isBanned ? '—' : `#${p.rank}`}
                   </span>
                   <UserIdentity
                     displayName={p.displayName}
                     username={p.username}
+                    country={p.country}
                     avatarUrl={p.avatarUrl}
                     avatarItem={p.equippedAvatar}
                     rating={p.rating}
@@ -421,6 +425,7 @@ export const PlayersPage: React.FC = () => {
                     size="sm"
                   />
                 </div>
+                {p.isBanned && <span className="text-xs font-bold text-rose-500">{t.admin.bannedUsers}</span>}
                 <div className="text-right shrink-0 text-xs font-mono">
                   <div className="font-bold text-[#81B64C]">
                     {p.gamesWon}W / {p.gamesPlayed}

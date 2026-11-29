@@ -232,6 +232,7 @@ export const HomePage: React.FC = () => {
                       <UserIdentity
                         displayName={hit.displayName}
                         username={hit.username}
+                        country={hit.country}
                         avatarUrl={hit.avatarUrl}
                         avatarItem={hit.equippedAvatar}
                         rating={hit.rating}
@@ -240,7 +241,7 @@ export const HomePage: React.FC = () => {
                         size="xs"
                       />
                       <span className="text-xs font-mono font-bold text-[#81B64C]">
-                        #{hit.rank}
+                        {hit.isBanned ? t.admin.bannedUsers : `#${hit.rank}`}
                       </span>
                     </button>
                   ))}

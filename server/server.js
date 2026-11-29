@@ -39,6 +39,7 @@ const Redis = require('ioredis');
 const multer = require('multer');
 const { z } = require('zod');
 const { Chess } = require('chess.js');
+const countries = require('i18n-iso-countries');
 const { autoMergeSqlSchema } = require('./sqlAutoMerge');
 const { INSERT_USER_SQL, usernameAssignments } = require('./accountSql');
 const { countGifFrames } = require('./gifUtils');
@@ -399,6 +400,7 @@ function mapPgUser(r) {
     displayName: r.display_name,
     bio: r.bio || '',
     avatarUrl: r.avatar_url,
+    country: r.country || null,
     role: r.role,
     isBanned: r.is_banned,
     banReason: r.ban_reason,
@@ -482,6 +484,7 @@ class LocalJsonStore {
     this.data = {
       users: [],
       refreshTokens: [],
+      friendships: [],
       shopItems: [],
       inventory: [], // { userId, itemId, pricePaid, purchasedAt }
       coinTransactions: [],
@@ -784,6 +787,7 @@ class LocalJsonStore {
       displayName: user.displayName || user.username,
       bio: user.bio || '',
       avatarUrl: user.avatarUrl || null,
+      country: user.country || null,
       role: user.role || 'user',
       isBanned: false,
       banReason: null,
@@ -871,6 +875,27 @@ class LocalJsonStore {
       if (token.userId === userId && !token.revokedAt) token.revokedAt = now;
     }
     this._save();
+  }
+  async listFriendships(userId) {
+    return this.data.friendships.filter((f) => f.requesterId === userId || f.addresseeId === userId);
+  }
+  async findFriendship(a, b) {
+    return this.data.friendships.find((f) => (f.requesterId === a && f.addresseeId === b) || (f.requesterId === b && f.addresseeId === a)) || null;
+  }
+  async createFriendship(a, b) {
+    if (this.data.friendships.some((f) => (f.requesterId === a && f.addresseeId === b) || (f.requesterId === b && f.addresseeId === a))) return null;
+    const friendship = { id: crypto.randomUUID(), requesterId: a, addresseeId: b, status: 'pending', createdAt: new Date().toISOString() };
+    this.data.friendships.push(friendship); this._save(); return friendship;
+  }
+  async acceptFriendship(id, userId) {
+    const f = this.data.friendships.find((item) => item.id === id && item.addresseeId === userId && item.status === 'pending');
+    if (!f) return null;
+    f.status = 'accepted'; this._save(); return f;
+  }
+  async deleteFriendship(id, userId) {
+    const index = this.data.friendships.findIndex((f) => f.id === id && (f.requesterId === userId || f.addresseeId === userId));
+    if (index < 0) return false;
+    this.data.friendships.splice(index, 1); this._save(); return true;
   }
   async listShopItems(includeInactive = false) {
     return this.data.shopItems
@@ -1150,7 +1175,7 @@ class LocalJsonStore {
       .sort((a, b) => b.rating - a.rating || b.gamesWon - a.gamesWon);
     const rankById = new Map(ranked.map((u, idx) => [u.id, idx + 1]));
 
-    const filtered = active.filter(
+    const filtered = (q ? this.data.users : active).filter(
       (u) =>
         !q ||
         u.username.toLowerCase().includes(q) ||
@@ -1170,6 +1195,8 @@ class LocalJsonStore {
     return filtered.slice(0, limit).map((u) => ({
       id: u.id,
       rank: rankById.get(u.id) || 0,
+      isBanned: Boolean(u.isBanned),
+      country: u.country || null,
       username: u.username,
       displayName: u.displayName,
       avatarUrl: u.avatarUrl,
@@ -1342,6 +1369,7 @@ class PostgresStore {
         user.role || 'user',
         user.coins ?? 100,
         user.preferredLang || 'uz',
+        user.country || null,
       ]
     );
     return mapPgUser(rows[0]);
@@ -1353,6 +1381,7 @@ class PostgresStore {
       avatarUrl: 'avatar_url',
       googleSub: 'google_sub',
       passwordHash: 'password_hash',
+      country: 'country',
       role: 'role',
       isBanned: 'is_banned',
       banReason: 'ban_reason',
@@ -1434,6 +1463,27 @@ class PostgresStore {
   }
   async revokeUserRefreshTokens(userId) {
     await this.pool.query('UPDATE refresh_tokens SET revoked_at = NOW() WHERE user_id = $1 AND revoked_at IS NULL', [userId]);
+  }
+  mapFriendship(row) { return row && { id: row.id, requesterId: row.requester_id, addresseeId: row.addressee_id, status: row.status, createdAt: row.created_at }; }
+  async listFriendships(userId) {
+    const { rows } = await this.pool.query('SELECT * FROM friendships WHERE requester_id = $1 OR addressee_id = $1 ORDER BY created_at DESC', [userId]);
+    return rows.map((row) => this.mapFriendship(row));
+  }
+  async findFriendship(a, b) {
+    const { rows } = await this.pool.query('SELECT * FROM friendships WHERE (requester_id = $1 AND addressee_id = $2) OR (requester_id = $2 AND addressee_id = $1)', [a, b]);
+    return this.mapFriendship(rows[0]) || null;
+  }
+  async createFriendship(a, b) {
+    const { rows } = await this.pool.query("INSERT INTO friendships (requester_id, addressee_id) VALUES ($1, $2) ON CONFLICT DO NOTHING RETURNING *", [a, b]);
+    return this.mapFriendship(rows[0]) || null;
+  }
+  async acceptFriendship(id, userId) {
+    const { rows } = await this.pool.query("UPDATE friendships SET status = 'accepted' WHERE id = $1 AND addressee_id = $2 AND status = 'pending' RETURNING *", [id, userId]);
+    return this.mapFriendship(rows[0]) || null;
+  }
+  async deleteFriendship(id, userId) {
+    const { rowCount } = await this.pool.query('DELETE FROM friendships WHERE id = $1 AND (requester_id = $2 OR addressee_id = $2)', [id, userId]);
+    return rowCount > 0;
   }
   async listShopItems(includeInactive = false) {
     const { rows } = await this.pool.query(
@@ -1794,8 +1844,8 @@ class PostgresStore {
        )
        SELECT u.*, r.rank
        FROM users u
-       JOIN ranked r ON r.id = u.id
-       WHERE u.is_banned = FALSE
+       LEFT JOIN ranked r ON r.id = u.id
+       WHERE ($1 <> '' OR u.is_banned = FALSE)
          AND ($1 = '' OR u.username ILIKE $2 OR u.display_name ILIKE $2)
        ORDER BY
          CASE WHEN LOWER(u.username) = LOWER($1) THEN 0
@@ -1810,6 +1860,8 @@ class PostgresStore {
       return {
         id: u.id,
         rank: Number(row.rank || 0),
+        isBanned: Boolean(u.isBanned),
+        country: u.country || null,
         username: u.username,
         displayName: u.displayName,
         avatarUrl: u.avatarUrl,
@@ -2214,6 +2266,7 @@ async function buildAuthUserPayload(user) {
     displayName: user.displayName,
     bio: user.bio || '',
     avatarUrl: user.avatarUrl,
+    country: user.country || null,
     role: user.role,
     coins: user.coins,
     rating: Math.round(user.rating),
@@ -2290,12 +2343,14 @@ function requireAdmin(req, res, next) {
   next();
 }
 
+const countrySchema = z.string().length(2).refine((value) => countries.isValid(value.toUpperCase())).transform((value) => value.toUpperCase());
 const registerSchema = z.object({
   username: z.string().trim().min(3).max(20).regex(/^[a-zA-Z0-9_]+$/),
   email: z.string().trim().email().max(255).transform((value) => value.toLowerCase()),
   password: z.string().min(8).max(128),
   displayName: z.string().trim().min(2).max(40).optional(),
   preferredLang: z.enum(['uz', 'ru', 'en']).optional(),
+  country: countrySchema,
 });
 
 function getUserUniqueConflict(err) {
@@ -2312,7 +2367,7 @@ app.post('/api/auth/register', authLimiter, async (req, res) => {
     if (!parsed.success) {
       return res.status(400).json({ error: 'VALIDATION_ERROR', details: parsed.error.flatten() });
     }
-    const { username, email, password, displayName, preferredLang } = parsed.data;
+    const { username, email, password, displayName, preferredLang, country } = parsed.data;
     if (await db.findUserByEmail(email)) {
       return res.status(409).json({ error: 'EMAIL_EXISTS' });
     }
@@ -2324,6 +2379,7 @@ app.post('/api/auth/register', authLimiter, async (req, res) => {
       username,
       email,
       passwordHash,
+      country,
       displayName: displayName || username,
       coins: 100,
       preferredLang: preferredLang || 'uz',
@@ -2441,7 +2497,7 @@ app.post('/api/auth/change-password', authLimiter, requireAuth, async (req, res)
 
 app.post('/api/auth/google', authLimiter, async (req, res) => {
   try {
-    const { credential, preferredLang } = req.body || {};
+    const { credential, preferredLang, country } = req.body || {};
     if (!credential || typeof credential !== 'string') {
       return res.status(400).json({ error: 'MISSING_GOOGLE_CREDENTIAL' });
     }
@@ -2468,6 +2524,8 @@ app.post('/api/auth/google', authLimiter, async (req, res) => {
           avatarUrl: byEmail.avatarUrl || payload.picture || null,
         });
       } else {
+        const parsedCountry = countrySchema.safeParse(country);
+        if (!parsedCountry.success) return res.status(400).json({ error: 'COUNTRY_REQUIRED' });
         const baseName = (payload.email.split('@')[0] || 'player')
           .replace(/[^a-zA-Z0-9_]/g, '_')
           .slice(0, 14);
@@ -2482,6 +2540,7 @@ app.post('/api/auth/google', authLimiter, async (req, res) => {
           username: candidate,
           email: payload.email,
           googleSub: payload.sub,
+          country: parsedCountry.data,
           displayName: (payload.name || candidate).slice(0, 40),
           avatarUrl: payload.picture || null,
           coins: 100,
@@ -2832,6 +2891,7 @@ app.patch('/api/users/me', requireAuth, async (req, res) => {
       username: z.string().trim().min(3).max(20).regex(/^[a-zA-Z0-9_]+$/).optional(),
       email: z.string().trim().email().max(255).transform((value) => value.toLowerCase()).optional(),
       bio: z.string().trim().max(280).optional(),
+      country: countrySchema.optional(),
       displayName: z.string().trim().min(2).max(40).optional(),
       preferredLang: z.enum(['uz', 'ru', 'en']).optional(),
     });
@@ -3046,10 +3106,53 @@ app.get('/api/players', async (req, res) => {
   }
 });
 
+app.get('/api/friends', requireAuth, async (req, res) => {
+  try {
+    const relations = await db.listFriendships(req.user.id);
+    const entries = await Promise.all(relations.map(async (f) => {
+      const other = await db.findUserById(f.requesterId === req.user.id ? f.addresseeId : f.requesterId);
+      if (!other) return null;
+      return { id: f.id, status: f.status, incoming: f.addresseeId === req.user.id, createdAt: f.createdAt,
+        user: { id: other.id, username: other.username, displayName: other.displayName, avatarUrl: other.avatarUrl, rating: Math.round(other.rating), isBanned: Boolean(other.isBanned) } };
+    }));
+    res.json({ friends: entries.filter(Boolean) });
+  } catch (err) { console.error('[FRIENDS]', err.message); res.status(500).json({ error: 'INTERNAL_ERROR' }); }
+});
+app.post('/api/friends/request', requireAuth, authLimiter, async (req, res) => {
+  try {
+    const name = typeof req.body?.username === 'string' ? req.body.username.trim().slice(0, 20) : '';
+    const other = name ? await db.findUserByUsername(name) : null;
+    if (!other || other.isBanned) return res.status(404).json({ error: 'PLAYER_NOT_FOUND' });
+    if (other.id === req.user.id) return res.status(400).json({ error: 'CANNOT_ADD_SELF' });
+    const friendship = await db.createFriendship(req.user.id, other.id);
+    if (!friendship) return res.status(409).json({ error: 'FRIEND_REQUEST_EXISTS' });
+    io.to(`user:${other.id}`).emit('friends:changed');
+    res.status(201).json({ ok: true });
+  } catch (err) { console.error('[FRIEND REQUEST]', err.message); res.status(500).json({ error: 'INTERNAL_ERROR' }); }
+});
+app.post('/api/friends/:id/accept', requireAuth, async (req, res) => {
+  try {
+    if (!/^[0-9a-f-]{36}$/i.test(req.params.id)) return res.status(400).json({ error: 'INVALID_ID' });
+    const friendship = await db.acceptFriendship(req.params.id, req.user.id);
+    if (!friendship) return res.status(404).json({ error: 'FRIEND_REQUEST_NOT_FOUND' });
+    io.to(`user:${friendship.requesterId}`).emit('friends:changed');
+    res.json({ ok: true });
+  } catch (err) { console.error('[FRIEND ACCEPT]', err.message); res.status(500).json({ error: 'INTERNAL_ERROR' }); }
+});
+app.delete('/api/friends/:id', requireAuth, async (req, res) => {
+  try {
+    if (!/^[0-9a-f-]{36}$/i.test(req.params.id)) return res.status(400).json({ error: 'INVALID_ID' });
+    const relation = (await db.listFriendships(req.user.id)).find((f) => f.id === req.params.id);
+    if (!relation || !await db.deleteFriendship(req.params.id, req.user.id)) return res.status(404).json({ error: 'FRIEND_REQUEST_NOT_FOUND' });
+    io.to(`user:${relation.requesterId === req.user.id ? relation.addresseeId : relation.requesterId}`).emit('friends:changed');
+    res.json({ ok: true });
+  } catch (err) { console.error('[FRIEND DELETE]', err.message); res.status(500).json({ error: 'INTERNAL_ERROR' }); }
+});
+
 app.get('/api/players/:username', async (req, res) => {
   try {
     const user = await db.findUserByUsername(req.params.username);
-    if (!user || user.isBanned) return res.status(404).json({ error: 'PLAYER_NOT_FOUND' });
+    if (!user) return res.status(404).json({ error: 'PLAYER_NOT_FOUND' });
     const [items, games, offlineGames, rank] = await Promise.all([
       db.listShopItems(true),
       db.getGamesForUser(user.id, 30),
@@ -3062,6 +3165,8 @@ app.get('/api/players/:username', async (req, res) => {
       player: {
         id: user.id,
         rank,
+        isBanned: Boolean(user.isBanned),
+        country: user.country || null,
         username: user.username,
         displayName: user.displayName,
         bio: user.bio || '',
@@ -3635,6 +3740,7 @@ function serializeLiveGame(g) {
     chat: g.chat.slice(-60),
     createdAt: g.createdAt,
     endedAt: g.endedAt,
+    firstMoveRemainingMs: g.status === 'active' && g.moves.length === 0 ? Math.max(0, 15000 - (now - new Date(g.createdAt).getTime())) : null,
   };
 }
 
@@ -3790,7 +3896,7 @@ async function createAndStartLiveGame({ whitePlayer, blackPlayer, mode, timeCont
 
 async function finalizeLiveGame(g, result, termination) {
   if (g.status !== 'active') return;
-  g.status = g.moves.length < 2 && termination === 'abandoned' ? 'aborted' : 'completed';
+  g.status = g.moves.length < 2 && (termination === 'abandoned' || termination === 'no_first_move') ? 'aborted' : 'completed';
   g.result = g.status === 'aborted' ? '*' : result;
   g.termination = termination;
   g.endedAt = new Date().toISOString();
@@ -3968,6 +4074,7 @@ function removeSocketFromQueues(socketId) {
 }
 
 io.on('connection', (socket) => {
+  if (socket.data.userId) socket.join(`user:${socket.data.userId}`);
   // Wrap registered event handlers rather than Socket.IO middleware so asynchronous
   // DB/Redis waits are included. The ack and payload are passed through unchanged.
   if (PERF_LOG) {
@@ -4003,7 +4110,9 @@ io.on('connection', (socket) => {
       const user = await db.findUserById(decoded.sub);
       if (user && !user.isBanned) {
         const previousIdentityKey = getSocketIdentityKey(socket);
+        if (socket.data.userId && socket.data.userId !== user.id) socket.leave(`user:${socket.data.userId}`);
         socket.data.userId = user.id;
+        socket.join(`user:${user.id}`);
         socket.data.username = user.username;
         const nextIdentityKey = getSocketIdentityKey(socket);
         if (previousIdentityKey !== nextIdentityKey) {
@@ -4050,6 +4159,36 @@ io.on('connection', (socket) => {
     socket.emit('matchmaking:left');
   });
 
+  // Live friend challenges are targeted; the six-digit room code alone is not
+  // sufficient for another account to accept an invite.
+  socket.on('challenge:friend', async ({ userId, timeControl = '5+0' } = {}, ack) => {
+    const reply = (data) => { if (typeof ack === 'function') ack(data); };
+    try {
+      if (!(await allowSocketEvent(`ch:${socket.id}`, 10, 60))) return reply({ ok: false, reason: 'RATE_LIMITED' });
+      if (!socket.data.userId || typeof userId !== 'string' || !/^[0-9a-f-]{36}$/i.test(userId) || userId === socket.data.userId) return reply({ ok: false, reason: 'INVALID_USER' });
+      const [relation, sender, target] = await Promise.all([db.findFriendship(socket.data.userId, userId), db.findUserById(socket.data.userId), db.findUserById(userId)]);
+      if (!relation || relation.status !== 'accepted' || !sender || !target || sender.isBanned || target.isBanned) return reply({ ok: false, reason: 'FRIENDS_ONLY' });
+      if ([...liveGames.values()].some((g) => g.status === 'active' && [g.white.userId, g.black.userId].some((id) => id && (id === userId || id === sender.id)))) return reply({ ok: false, reason: 'PLAYER_BUSY' });
+      if (!io.sockets.adapter.rooms.get(`user:${userId}`)?.size) return reply({ ok: false, reason: 'PLAYER_OFFLINE' });
+      const code = crypto.randomBytes(3).toString('hex').toUpperCase();
+      const creator = await buildSocketPlayerInfo(sender.id, sender.username, '');
+      const tc = TIME_CONTROLS[timeControl] ? timeControl : '5+0';
+      const createdAt = Date.now();
+      challengeRooms.set(code, { code, creatorSocketId: socket.id, creatorIdentityKey: getSocketIdentityKey(socket), creator, timeControl: tc, color: 'random', rated: false, targetUserId: userId, createdAt });
+      const expiry = setTimeout(() => { const room = challengeRooms.get(code); if (room && room.createdAt === createdAt) { challengeRooms.delete(code); io.to(`user:${userId}`).emit('challenge:expired', { code }); } }, 120000);
+      expiry.unref();
+      io.to(`user:${userId}`).emit('challenge:incoming', { code, from: { username: sender.username, displayName: sender.displayName }, timeControl: tc, expiresAt: createdAt + 120000 });
+      reply({ ok: true });
+    } catch (err) { console.error('[FRIEND CHALLENGE]', err.message); reply({ ok: false, reason: 'INTERNAL_ERROR' }); }
+  });
+  socket.on('challenge:decline', ({ code } = {}) => {
+    const room = challengeRooms.get(String(code || '').toUpperCase());
+    if (!room || !room.targetUserId || room.targetUserId !== socket.data.userId) return;
+    challengeRooms.delete(room.code);
+    io.to(room.creatorSocketId).emit('challenge:declined');
+    io.to(`user:${room.targetUserId}`).emit('challenge:expired', { code: room.code });
+  });
+
   // Custom Friend Challenge Room
   socket.on('challenge:create', async ({ timeControl = '5+0', color = 'random', rated = false } = {}) => {
     if (!(await allowSocketEvent(`ch:${socket.id}`, 10, 60))) {
@@ -4074,7 +4213,7 @@ io.on('connection', (socket) => {
   socket.on('challenge:accept', async ({ code } = {}) => {
     const cleanCode = String(code || '').trim().toUpperCase();
     const room = challengeRooms.get(cleanCode);
-    if (!room) return socket.emit('error:toast', { code: 'CHALLENGE_NOT_FOUND' });
+    if (!room || (room.targetUserId && (room.targetUserId !== socket.data.userId || Date.now() - room.createdAt >= 120000))) return socket.emit('error:toast', { code: 'CHALLENGE_NOT_FOUND' });
     if (room.creatorIdentityKey === getSocketIdentityKey(socket)) {
       return socket.emit('error:toast', { code: 'CANNOT_PLAY_SELF' });
     }
@@ -4083,7 +4222,20 @@ io.on('connection', (socket) => {
       challengeRooms.delete(cleanCode);
       return socket.emit('error:toast', { code: 'CHALLENGE_CREATOR_OFFLINE' });
     }
+    // Reserve the invitation before any asynchronous work so two devices cannot
+    // both accept it. Re-check friendship, bans and busy state at acceptance.
     challengeRooms.delete(cleanCode);
+    if (room.targetUserId) {
+      io.to(`user:${room.targetUserId}`).emit('challenge:expired', { code: cleanCode });
+      const [relation, sender, target] = await Promise.all([
+        db.findFriendship(room.creator.userId, room.targetUserId),
+        db.findUserById(room.creator.userId), db.findUserById(room.targetUserId),
+      ]);
+      if (!relation || relation.status !== 'accepted' || !sender || !target || sender.isBanned || target.isBanned ||
+          [...liveGames.values()].some((g) => g.status === 'active' && [g.white.userId, g.black.userId].some((id) => id && (id === sender.id || id === target.id)))) {
+        return socket.emit('error:toast', { code: 'CHALLENGE_NOT_AVAILABLE' });
+      }
+    }
 
     const acceptor = await buildSocketPlayerInfo(socket.data.userId, socket.data.guestName, socket.data.guestId);
     let creatorIsWhite = room.color === 'white' ? true : room.color === 'black' ? false : Math.random() < 0.5;
@@ -4184,6 +4336,10 @@ io.on('connection', (socket) => {
     }
 
     const now = Date.now();
+    if (g.moves.length === 0 && now - new Date(g.createdAt).getTime() >= 15000) {
+      await finalizeLiveGame(g, '*', 'no_first_move');
+      return rejectMove('GAME_NOT_ACTIVE', g, playerSide);
+    }
     const thinkMs = g.moves.length >= 2 ? Math.max(0, now - g.lastMoveAt) : 0;
 
     // Validate the clock before the move, but do not deduct elapsed time on an
@@ -4466,6 +4622,13 @@ const clockSweeperTimer = setInterval(async () => {
   const now = Date.now();
   for (const g of liveGames.values()) {
     if (g.status !== 'active') continue;
+
+    // Only the very first move has a 15 second deadline; an unstarted game is
+    // aborted without rating or rewards, even if the white player disconnected.
+    if (g.moves.length === 0 && now - new Date(g.createdAt).getTime() >= 15000) {
+      await finalizeLiveGame(g, '*', 'no_first_move');
+      continue;
+    }
 
     // A generous reconnect grace period prevents brief network/app interruptions from ending a game.
     if (g.whiteDisconnectedAt && now - g.whiteDisconnectedAt > GAME_RECONNECT_GRACE_MS) {

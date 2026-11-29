@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS users (
   google_sub VARCHAR(128) UNIQUE,
   display_name VARCHAR(48) NOT NULL,
   avatar_url TEXT,
+  country CHAR(2),
   role VARCHAR(16) NOT NULL DEFAULT 'user' CHECK (role IN ('user', 'admin')),
   is_banned BOOLEAN NOT NULL DEFAULT FALSE,
   ban_reason TEXT,
@@ -183,3 +184,15 @@ CREATE TABLE IF NOT EXISTS uploaded_assets (
   data_base64 TEXT NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE TABLE IF NOT EXISTS friendships (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  requester_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  addressee_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  status VARCHAR(16) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','accepted')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  CHECK (requester_id <> addressee_id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_friendship_pair ON friendships (LEAST(requester_id, addressee_id), GREATEST(requester_id, addressee_id));
+CREATE INDEX IF NOT EXISTS idx_friendship_requester ON friendships (requester_id);
+CREATE INDEX IF NOT EXISTS idx_friendship_addressee ON friendships (addressee_id);
