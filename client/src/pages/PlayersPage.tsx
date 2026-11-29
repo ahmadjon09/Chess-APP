@@ -166,6 +166,7 @@ export const PlayersPage: React.FC = () => {
               displayName={p.displayName}
               username={p.username}
               country={p.country}
+              monthlyRank={p.monthlyRank}
               avatarUrl={p.avatarUrl}
               avatarItem={p.equippedAvatar}
               rating={p.rating}
@@ -417,6 +418,7 @@ export const PlayersPage: React.FC = () => {
                     displayName={p.displayName}
                     username={p.username}
                     country={p.country}
+                    monthlyRank={p.monthlyRank}
                     avatarUrl={p.avatarUrl}
                     avatarItem={p.equippedAvatar}
                     rating={p.rating}

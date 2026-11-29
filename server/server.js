@@ -875,6 +875,37 @@ class LocalJsonStore {
     }
     this._save();
   }
+  async getMonthlyPoints(ids, start, end) {
+    const scores = Object.fromEntries(ids.map((id) => [id, 0]));
+    for (const game of this.data.games) {
+      if (!game.rated || game.status !== 'completed' || game.endedAt < start || game.endedAt >= end) continue;
+      for (const [id, won] of [[game.whiteId, game.result === '1-0'], [game.blackId, game.result === '0-1']]) {
+        if (Object.hasOwn(scores, id)) scores[id] += won ? 3 : game.result === '1/2-1/2' ? 1 : 0;
+      }
+    }
+    return scores;
+  }
+  async listFriendsWithUsers(userId) {
+    const users = new Map(this.data.users.map((u) => [u.id, u]));
+    return (await this.listFriendships(userId)).map((f) => ({ ...f, other: users.get(f.requesterId === userId ? f.addresseeId : f.requesterId) })).filter((f) => f.other);
+  }
+  async deleteUser(id) {
+    const found = this.data.users.some((u) => u.id === id);
+    if (!found) return false;
+    this.data.users = this.data.users.filter((u) => u.id !== id);
+    for (const key of ['refreshTokens', 'inventory', 'coinTransactions', 'offlineSyncedGames']) this.data[key] = this.data[key].filter((r) => r.userId !== id);
+    this.data.friendships = this.data.friendships.filter((f) => f.requesterId !== id && f.addresseeId !== id);
+    this.data.reports = this.data.reports.filter((r) => r.reportedUserId !== id).map((r) => ({ ...r, reporterId: r.reporterId === id ? null : r.reporterId, resolvedBy: r.resolvedBy === id ? null : r.resolvedBy }));
+    for (const game of this.data.games) { if (game.whiteId === id) game.whiteId = null; if (game.blackId === id) game.blackId = null; }
+    for (const asset of this.data.uploadedAssets) if (asset.ownerId === id) asset.ownerId = null;
+    this._save(); return true;
+  }
+  async grantAdminCoins(id, amount, adminId) {
+    const user = await this.findUserById(id);
+    if (!user) return null;
+    if (user.coins + amount > 2147483647) throw new Error('COIN_LIMIT');
+    return this.recordCoinTx(id, amount, 'admin_grant', { adminId });
+  }
   async listFriendships(userId) {
     return this.data.friendships.filter((f) => f.requesterId === userId || f.addresseeId === userId);
   }
@@ -1464,6 +1495,25 @@ class PostgresStore {
     await this.pool.query('UPDATE refresh_tokens SET revoked_at = NOW() WHERE user_id = $1 AND revoked_at IS NULL', [userId]);
   }
   mapFriendship(row) { return row && { id: row.id, requesterId: row.requester_id, addresseeId: row.addressee_id, status: row.status, createdAt: row.created_at }; }
+  async getMonthlyPoints(ids, start, end) {
+    if (!ids.length) return {};
+    const { rows } = await this.pool.query(`SELECT uid, SUM(points)::int AS points FROM (
+      SELECT white_id AS uid, CASE WHEN result = '1-0' THEN 3 WHEN result = '1/2-1/2' THEN 1 ELSE 0 END AS points FROM games WHERE white_id = ANY($1::uuid[]) AND rated = TRUE AND status = 'completed' AND ended_at >= $2 AND ended_at < $3
+      UNION ALL
+      SELECT black_id AS uid, CASE WHEN result = '0-1' THEN 3 WHEN result = '1/2-1/2' THEN 1 ELSE 0 END AS points FROM games WHERE black_id = ANY($1::uuid[]) AND rated = TRUE AND status = 'completed' AND ended_at >= $2 AND ended_at < $3
+    ) results GROUP BY uid`, [ids, start, end]);
+    return Object.fromEntries(rows.map((r) => [r.uid, Number(r.points)]));
+  }
+  async listFriendsWithUsers(userId) {
+    const { rows } = await this.pool.query(`SELECT f.id AS friendship_id, f.requester_id, f.addressee_id, f.status AS friendship_status, f.created_at AS friendship_created_at, u.* FROM friendships f JOIN users u ON u.id = CASE WHEN f.requester_id = $1 THEN f.addressee_id ELSE f.requester_id END WHERE f.requester_id = $1 OR f.addressee_id = $1 ORDER BY f.created_at DESC`, [userId]);
+    return rows.map((r) => ({ id: r.friendship_id, requesterId: r.requester_id, addresseeId: r.addressee_id, status: r.friendship_status, createdAt: r.friendship_created_at, other: mapPgUser(r) }));
+  }
+  async deleteUser(id) { const { rowCount } = await this.pool.query('DELETE FROM users WHERE id = $1', [id]); return rowCount > 0; }
+  async grantAdminCoins(id, amount, adminId) {
+    const { rows } = await this.pool.query(`WITH changed AS (UPDATE users SET coins = coins + $2 WHERE id = $1 AND coins::bigint + $2::bigint <= 2147483647 RETURNING *), log AS (INSERT INTO coin_transactions (user_id, amount, reason, metadata) SELECT id, $2, 'admin_grant', jsonb_build_object('adminId', $3::text) FROM changed) SELECT * FROM changed`, [id, amount, adminId]);
+    if (!rows.length) throw new Error('COIN_LIMIT');
+    return mapPgUser(rows[0]);
+  }
   async listFriendships(userId) {
     const { rows } = await this.pool.query('SELECT * FROM friendships WHERE requester_id = $1 OR addressee_id = $1 ORDER BY created_at DESC', [userId]);
     return rows.map((row) => this.mapFriendship(row));
@@ -2252,7 +2302,29 @@ function clearRefreshCookie(req, res) {
   });
 }
 
+// Monthly ranks are derived from completed rated games, in UTC calendar months.
+// Cached briefly per process and fetched in batches so lists avoid N+1 queries.
+const monthlyRankCache = new Map();
+async function getMonthlyRanks(ids) {
+  const now = new Date();
+  const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString();
+  const end = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)).toISOString();
+  const unique = [...new Set(ids.filter(Boolean))];
+  const missing = unique.filter((id) => { const c = monthlyRankCache.get(id); return !c || c.expires <= Date.now() || c.season !== start; });
+  if (missing.length) {
+    const points = await db.getMonthlyPoints(missing, start, end);
+    for (const id of missing) {
+      const score = points[id] || 0;
+      const tier = score >= 50 ? 'diamond' : score >= 30 ? 'ruby' : score >= 15 ? 'gold' : score >= 5 ? 'silver' : 'bronze';
+      if (monthlyRankCache.size >= 5000) monthlyRankCache.delete(monthlyRankCache.keys().next().value);
+      monthlyRankCache.set(id, { season: start, expires: Date.now() + 60000, rank: { tier, points: score, season: start, endsAt: end } });
+    }
+  }
+  return Object.fromEntries(unique.map((id) => [id, monthlyRankCache.get(id)?.rank]));
+}
+
 async function buildAuthUserPayload(user) {
+  const monthlyRank = (await getMonthlyRanks([user.id]))[user.id];
   const [items, ownedIds] = await Promise.all([
     db.listShopItems(true),
     db.getUserInventoryIds(user.id),
@@ -2266,6 +2338,7 @@ async function buildAuthUserPayload(user) {
     bio: user.bio || '',
     avatarUrl: user.avatarUrl,
     country: user.country || null,
+    monthlyRank,
     role: user.role,
     coins: user.coins,
     rating: Math.round(user.rating),
@@ -2328,7 +2401,7 @@ async function requireAuth(req, res, next) {
     if (!user) return res.status(401).json({ error: 'USER_NOT_FOUND' });
     if (user.isBanned) return res.status(403).json({ error: 'ACCOUNT_BANNED', reason: user.banReason || '' });
     req.user = user;
-    db.updateUser(user.id, { lastSeenAt: new Date().toISOString() }).catch(() => {});
+    if (Date.now() - new Date(user.lastSeenAt).getTime() >= 5 * 60 * 1000) db.updateUser(user.id, { lastSeenAt: new Date().toISOString() }).catch(() => {});
     next();
   } catch {
     return res.status(401).json({ error: 'TOKEN_EXPIRED_OR_INVALID' });
@@ -3098,23 +3171,30 @@ app.get('/api/players', async (req, res) => {
     const q = String(req.query.q || '').slice(0, 64);
     const limit = Math.min(40, Math.max(1, Number(req.query.limit || 25)));
     const players = await db.searchPlayers(q, limit);
-    res.json({ players });
+    const ranks = await getMonthlyRanks(players.map((player) => player.id));
+    res.json({ players: players.map((player) => ({ ...player, monthlyRank: ranks[player.id] })) });
   } catch (err) {
     console.error('[PLAYER SEARCH]', err);
     res.status(500).json({ error: 'INTERNAL_ERROR' });
   }
 });
 
+app.get('/api/users/me/monthly-rank', requireAuth, async (req, res) => {
+  try { res.json({ monthlyRank: (await getMonthlyRanks([req.user.id]))[req.user.id] }); }
+  catch (err) { console.error('[MONTHLY RANK]', err); res.status(500).json({ error: 'INTERNAL_ERROR' }); }
+});
+
 app.get('/api/friends', requireAuth, async (req, res) => {
   try {
-    const relations = await db.listFriendships(req.user.id);
-    const entries = await Promise.all(relations.map(async (f) => {
-      const other = await db.findUserById(f.requesterId === req.user.id ? f.addresseeId : f.requesterId);
-      if (!other) return null;
+    const [relations, items] = await Promise.all([db.listFriendsWithUsers(req.user.id), db.listShopItems(true)]);
+    const map = new Map(items.map((item) => [item.id, item]));
+    const ranks = await getMonthlyRanks(relations.map((f) => f.other.id));
+    const entries = relations.map((f) => {
+      const other = f.other;
       return { id: f.id, status: f.status, incoming: f.addresseeId === req.user.id, createdAt: f.createdAt,
-        user: { id: other.id, username: other.username, displayName: other.displayName, avatarUrl: other.avatarUrl, rating: Math.round(other.rating), isBanned: Boolean(other.isBanned) } };
-    }));
-    res.json({ friends: entries.filter(Boolean) });
+        user: { id: other.id, username: other.username, displayName: other.displayName, avatarUrl: other.avatarUrl, country: other.country, rating: Math.round(other.rating), isBanned: Boolean(other.isBanned), monthlyRank: ranks[other.id], equippedFrame: map.get(other.equippedFrameId) || null, equippedEffect: map.get(other.equippedEffectId) || null, equippedAvatar: map.get(other.equippedAvatarId) || null } };
+    });
+    res.json({ friends: entries });
   } catch (err) { console.error('[FRIENDS]', err.message); res.status(500).json({ error: 'INTERNAL_ERROR' }); }
 });
 app.post('/api/friends/request', requireAuth, authLimiter, async (req, res) => {
@@ -3152,11 +3232,12 @@ app.get('/api/players/:username', async (req, res) => {
   try {
     const user = await db.findUserByUsername(req.params.username);
     if (!user) return res.status(404).json({ error: 'PLAYER_NOT_FOUND' });
-    const [items, games, offlineGames, rank] = await Promise.all([
+    const [items, games, offlineGames, rank, monthlyRanks] = await Promise.all([
       db.listShopItems(true),
       db.getGamesForUser(user.id, 30),
       db.getOfflineGamesForUser(user.id, 30),
       db.getUserRank(user.id),
+      getMonthlyRanks([user.id]),
     ]);
     const map = new Map(items.map((i) => [i.id, i]));
     const analytics = buildPlayerPortfolioAnalytics(user, games, offlineGames);
@@ -3164,6 +3245,7 @@ app.get('/api/players/:username', async (req, res) => {
       player: {
         id: user.id,
         rank,
+        monthlyRank: monthlyRanks[user.id],
         isBanned: Boolean(user.isBanned),
         country: user.country || null,
         username: user.username,
@@ -3253,13 +3335,20 @@ app.post('/api/reports', requireAuth, async (req, res) => {
 // ============================================================================
 // Future split -> src/controllers/leaderboardController.js, src/controllers/adminController.js
 
+const leaderboardCache = new Map();
 app.get('/api/leaderboard', async (req, res) => {
   try {
     const period = ['weekly', 'monthly', 'alltime'].includes(req.query.period)
       ? req.query.period
       : 'alltime';
-    const entries = await db.getLeaderboard(period, 50);
-    res.json({ period, entries });
+    let cached = leaderboardCache.get(period);
+    if (!cached || cached.expires <= Date.now()) {
+      cached = { entries: await db.getLeaderboard(period, 50), expires: Date.now() + 30000 };
+      leaderboardCache.set(period, cached);
+    }
+    const entries = cached.entries;
+    const ranks = await getMonthlyRanks(entries.map((entry) => entry.id));
+    res.json({ period, entries: entries.map((entry) => ({ ...entry, monthlyRank: ranks[entry.id] })) });
   } catch (err) {
     console.error('[LEADERBOARD]', err);
     res.status(500).json({ error: 'INTERNAL_ERROR' });
@@ -3320,7 +3409,7 @@ app.patch('/api/admin/users/:id', requireAuth, requireAdmin, async (req, res) =>
       role: z.enum(['user', 'admin']).optional(),
       isBanned: z.boolean().optional(),
       banReason: z.string().max(240).optional().nullable(),
-      coinsDelta: z.number().int().min(-100000).max(100000).optional(),
+      coinsDelta: z.number().int().min(1).max(2147483647).optional(),
       rating: z.number().min(400).max(3400).optional(),
     });
     const parsed = schema.safeParse(req.body);
@@ -3337,17 +3426,37 @@ app.patch('/api/admin/users/:id', requireAuth, requireAdmin, async (req, res) =>
       patch.rating = parsed.data.rating;
       patch.ratingDeviation = 120;
     }
-    let updated = await db.updateUser(target.id, patch);
+    if (parsed.data.coinsDelta && Object.keys(patch).length) return res.status(400).json({ error: 'COIN_GRANT_SEPARATE' });
+    let updated = Object.keys(patch).length ? await db.updateUser(target.id, patch) : target;
     if (parsed.data.coinsDelta) {
-      updated = await db.recordCoinTx(target.id, parsed.data.coinsDelta, 'admin_grant', {
-        adminId: req.user.id,
-      });
+      updated = await db.grantAdminCoins(target.id, parsed.data.coinsDelta, req.user.id);
     }
+    leaderboardCache.clear();
     res.json({ user: await buildAuthUserPayload(updated) });
   } catch (err) {
+    if (err.message === 'COIN_LIMIT') return res.status(400).json({ error: 'COIN_LIMIT' });
     console.error('[ADMIN USER PATCH]', err);
     res.status(500).json({ error: 'INTERNAL_ERROR' });
   }
+});
+
+const unavailableUserIds = new Set();
+app.delete('/api/admin/users/:id', requireAuth, requireAdmin, async (req, res) => {
+  let lockedId = null, deleted = false;
+  try {
+    const id = req.params.id;
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return res.status(400).json({ error: 'INVALID_ID' });
+    if (id === req.user.id) return res.status(400).json({ error: 'CANNOT_DELETE_SELF' });
+    if (unavailableUserIds.has(id) || [...liveGames.values()].some((g) => (g.status === 'active' || !g.persistedCompletion) && (g.white.userId === id || g.black.userId === id))) return res.status(409).json({ error: 'PLAYER_BUSY' });
+    unavailableUserIds.add(id); lockedId = id;
+    if (!(await db.deleteUser(id))) return res.status(404).json({ error: 'USER_NOT_FOUND' });
+    deleted = true;
+    monthlyRankCache.delete(id);
+    leaderboardCache.clear();
+    io.in(`user:${id}`).disconnectSockets(true);
+    res.json({ ok: true });
+  } catch (err) { console.error('[ADMIN USER DELETE]', err); res.status(500).json({ error: 'INTERNAL_ERROR' }); }
+  finally { if (lockedId && !deleted) unavailableUserIds.delete(lockedId); }
 });
 
 app.get('/api/admin/shop', requireAuth, requireAdmin, async (_req, res) => {
@@ -3857,6 +3966,7 @@ app.get('/api/games/live/:id', (req, res) => {
 });
 
 async function createAndStartLiveGame({ whitePlayer, blackPlayer, mode, timeControl, rated }) {
+  if ([whitePlayer.userId, blackPlayer.userId].some((id) => id && unavailableUserIds.has(id))) return null;
   const tc = TIME_CONTROLS[timeControl] || TIME_CONTROLS['5+0'];
   const chess = new Chess();
   const id = crypto.randomUUID();
@@ -3998,6 +4108,9 @@ async function finalizeLiveGame(g, result, termination) {
     createdAt: g.createdAt,
     endedAt: g.endedAt,
   });
+  monthlyRankCache.delete(g.white.userId);
+  monthlyRankCache.delete(g.black.userId);
+  leaderboardCache.clear();
   // Only remove the restart checkpoint once the completed game is durable.
   g.persistedCompletion = true;
 
@@ -4253,6 +4366,7 @@ io.on('connection', (socket) => {
       rated: room.rated && !whitePlayer.isGuest && !blackPlayer.isGuest,
     });
 
+    if (!game) return socket.emit('error:toast', { code: 'PLAYER_UNAVAILABLE' });
     game.whiteSocketId = creatorIsWhite ? creatorSock.id : socket.id;
     game.blackSocketId = creatorIsWhite ? socket.id : creatorSock.id;
 
@@ -4463,6 +4577,7 @@ io.on('connection', (socket) => {
         timeControl: g.timeControl,
         rated: g.rated,
       });
+      if (!nextGame) return socket.emit('error:toast', { code: 'PLAYER_UNAVAILABLE' });
       nextGame.whiteSocketId = g.blackSocketId;
       nextGame.blackSocketId = g.whiteSocketId;
       const wSock = io.sockets.sockets.get(nextGame.whiteSocketId);
@@ -4592,6 +4707,7 @@ const matchmakingTimer = setInterval(async () => {
             timeControl: tc,
             rated: a.rated && b.rated,
           });
+          if (!game) { sockA.emit('error:toast', { code: 'PLAYER_UNAVAILABLE' }); sockB.emit('error:toast', { code: 'PLAYER_UNAVAILABLE' }); continue; }
           game.whiteSocketId = aIsWhite ? sockA.id : sockB.id;
           game.blackSocketId = aIsWhite ? sockB.id : sockA.id;
           sockA.join(`game:${game.id}`);

@@ -68,6 +68,7 @@ export const ProfilePage: React.FC = () => {
   const [localOffline, setLocalOffline] = useState<OfflineGameRecord[]>([]);
   const [historyTab, setHistoryTab] = useState<'online' | 'offline'>('online');
 
+  const { data: rankData } = useSWR<{ monthlyRank?: import('../types').MonthlyRank }>(user && isOnline ? (['/api/users/me/monthly-rank', user.id] as const) : null);
   const profileGamesKey = user && isOnline ? (['/api/users/me/games', user.id] as const) : null;
   const {
     data: profileGames,
@@ -356,6 +357,7 @@ export const ProfilePage: React.FC = () => {
             displayName={user.displayName}
             username={user.username}
             country={user.country}
+            monthlyRank={rankData?.monthlyRank || user.monthlyRank}
             avatarUrl={user.avatarUrl}
             avatarItem={user.equippedAvatar}
             rating={user.rating}

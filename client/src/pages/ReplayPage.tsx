@@ -3,6 +3,7 @@ import { Chess } from 'chess.js';
 import { useParams, useNavigate } from 'react-router-dom';
 import useSWR from 'swr';
 import { ChessBoard } from '../components/chess/ChessBoard';
+import { CustomSelect } from '../components/common/CustomSelect';
 import { GameAnalysisBadge, useGameAnalysis } from '../components/review/GameAnalysis';
 import { useSettings } from '../context/SettingsContext';
 import type { PlayerPortfolioResponse } from '../types';
@@ -43,7 +44,7 @@ const ReplayContent: React.FC<{ game: ReplayGame; analysisGameId: string | null;
     <GameAnalysisBadge data={analysis} ply={ply} />
     <div className="space-y-3 rounded-xl apk-surface p-4">
       <input aria-label={labels[0]} className="w-full" type="range" min={0} max={moves.length} value={ply} onChange={(e) => { setPlaying(false); setPly(Number(e.target.value)); }} />
-      <div className="flex items-center gap-3"><button type="button" className="btn-chess-primary rounded px-4 py-2" onClick={() => { if (ply === moves.length) setPly(0); setPlaying(!playing); }}>{playing ? labels[2] : labels[1]}</button><label>{labels[3]} <select className="apk-input rounded p-1" value={speed} onChange={(e) => setSpeed(Number(e.target.value))}><option value={0.5}>0.5x</option><option value={1}>1x</option><option value={2}>2x</option></select></label><span>{ply} / {moves.length}</span></div>
+      <div className="flex items-center gap-3"><button type="button" className="btn-chess-primary rounded px-4 py-2" onClick={() => { if (ply === moves.length) setPly(0); setPlaying(!playing); }}>{playing ? labels[2] : labels[1]}</button><CustomSelect label={labels[3]} value={String(speed)} onChange={(value) => setSpeed(Number(value))} options={[0.5, 1, 2].map((n) => ({ value: String(n), label: `${n}x` }))} /><span>{ply} / {moves.length}</span></div>
       <div className="flex flex-wrap gap-1">{moves.map((move, i) => <button type="button" key={i} onClick={() => { setPlaying(false); setPly(i + 1); }} className={`rounded px-2 py-1 ${ply === i + 1 ? 'bg-[#81B64C] text-white' : 'apk-elevated'}`}>{Math.floor(i / 2) + 1}{i % 2 ? '...' : '.'} {move.san}{analysis?.analysis?.annotations.find((item) => item.ply === i + 1)?.symbol || ''}</button>)}</div>
     </div>
   </div>;

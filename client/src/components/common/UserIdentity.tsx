@@ -1,14 +1,16 @@
 import React from 'react';
 import { FaChessKing } from 'react-icons/fa6';
-import type { ShopItem } from '../../types';
+import type { ShopItem, MonthlyRank as Rank } from '../../types';
 import { resolveAssetUrl } from '../../utils/api';
 import { getUsernameEffectProps } from '../../utils/usernameEffects';
 import { RatingBadge } from './RatingBadge';
 import { CountryFlag } from './CountryFlag';
+import { MonthlyRank } from './MonthlyRank';
 
 interface UserIdentityProps {
   username?: string;
   country?: string | null;
+  monthlyRank?: Rank;
   displayName: string;
   avatarUrl?: string | null;
   avatarItem?: ShopItem | null;
@@ -92,6 +94,7 @@ export const UsernameStyled: React.FC<{
 export const UserIdentity: React.FC<UserIdentityProps> = ({
   username,
   country,
+  monthlyRank,
   displayName,
   avatarUrl,
   avatarItem,
@@ -119,6 +122,7 @@ export const UserIdentity: React.FC<UserIdentityProps> = ({
             <RatingBadge rating={rating} />
           )}
         </div>
+        {monthlyRank && <MonthlyRank rank={monthlyRank} />}
         {username && <span className={`${s.sub} txt-muted truncate`}>@{username}</span>}
       </div>
     </Tag>
