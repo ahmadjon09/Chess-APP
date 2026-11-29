@@ -4,9 +4,11 @@ import type { ShopItem } from '../../types';
 import { resolveAssetUrl } from '../../utils/api';
 import { getUsernameEffectProps } from '../../utils/usernameEffects';
 import { RatingBadge } from './RatingBadge';
+import { CountryFlag } from './CountryFlag';
 
 interface UserIdentityProps {
   username?: string;
+  country?: string | null;
   displayName: string;
   avatarUrl?: string | null;
   avatarItem?: ShopItem | null;
@@ -89,6 +91,7 @@ export const UsernameStyled: React.FC<{
 
 export const UserIdentity: React.FC<UserIdentityProps> = ({
   username,
+  country,
   displayName,
   avatarUrl,
   avatarItem,
@@ -110,6 +113,7 @@ export const UserIdentity: React.FC<UserIdentityProps> = ({
       <AvatarWithFrame avatarUrl={avatarUrl} avatarItem={avatarItem} displayName={displayName} frame={frame} size={size} />
       <div className="min-w-0 flex flex-col">
         <div className="flex items-center gap-1.5 min-w-0">
+          <CountryFlag country={country} />
           <UsernameStyled displayName={displayName} effect={effect} className={s.text} />
           {showRating && rating !== undefined && (
             <RatingBadge rating={rating} />

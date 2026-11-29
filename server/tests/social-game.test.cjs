@@ -1,0 +1,51 @@
+'use strict';
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const net = require('node:net');
+const { spawn } = require('node:child_process');
+const { io } = require('socket.io-client');
+const event = (socket, name, timeout = 5000) => new Promise((resolve, reject) => { const timer = setTimeout(() => reject(new Error(`Timed out ${name}`)), timeout); socket.once(name, (value) => { clearTimeout(timer); resolve(value); }); });
+const ack = (socket, name, value) => new Promise((resolve, reject) => socket.timeout(5000).emit(name, value, (err, result) => err ? reject(err) : resolve(result)));
+async function freePort() { const s = net.createServer(); await new Promise((r) => s.listen(0, '127.0.0.1', r)); const p = s.address().port; await new Promise((r) => s.close(r)); return p; }
+test('friends, targeted invites, no-move abort, bans and required country', { timeout: 45000 }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'farzin-social-')); const root = path.resolve(__dirname, '..');
+  for (const f of ['server.js','accountSql.js','sqlAutoMerge.js','schema.sql','gifUtils.js','avatarStorage.js','gameAnalysis.js']) fs.copyFileSync(path.join(root, f), path.join(dir, f));
+  fs.symlinkSync(path.join(root, 'node_modules'), path.join(dir, 'node_modules'), 'dir');
+  const port = await freePort(); const child = spawn(process.execPath, [path.join(dir, 'server.js')], { env: { ...process.env, NODE_ENV: 'development', DATABASE_URL: '', REDIS_URL: '', IMGBB_API_KEY: '', PORT: String(port) }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const sockets = [];
+  const http = async (url, method = 'GET', body, token) => { const r = await fetch(`http://127.0.0.1:${port}${url}`, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) }); return { status: r.status, body: await r.json() }; };
+  try {
+    await new Promise((resolve, reject) => { const timer = setTimeout(() => reject(new Error('startup timeout')), 15000); child.stdout.on('data', (d) => { if (String(d).includes('Listening on')) { clearTimeout(timer); resolve(); } }); child.once('exit', (c) => { clearTimeout(timer); reject(new Error(`exit ${c}`)); }); });
+    const a = (await http('/api/auth/login', 'POST', { identifier: 'admin_farzin', password: 'AdminChess2026!' })).body;
+    const b = (await http('/api/auth/login', 'POST', { identifier: 'nodir_uz', password: 'Farzin2026!' })).body;
+    const c = (await http('/api/auth/login', 'POST', { identifier: 'samarkand_queen', password: 'Farzin2026!' })).body;
+    const registration = { username: 'countrytest', email: 'countrytest@example.com', password: 'hello12345' };
+    assert.equal((await http('/api/auth/register', 'POST', registration)).status, 400);
+    const registered = await http('/api/auth/register', 'POST', { ...registration, country: 'uz' });
+    assert.equal(registered.status, 201); assert.equal(registered.body.user.country, 'UZ');
+    assert.equal((await http('/api/users/me', 'PATCH', { country: 'XX' }, registered.body.accessToken)).status, 400);
+    assert.equal((await http('/api/friends/request', 'POST', { username: 'nodir_uz' }, a.accessToken)).status, 201);
+    assert.equal((await http('/api/friends/request', 'POST', { username: 'admin_farzin' }, b.accessToken)).status, 409);
+    const pending = (await http('/api/friends', 'GET', null, b.accessToken)).body.friends[0];
+    assert.equal(pending.incoming, true); assert.equal(pending.status, 'pending');
+    assert.equal((await http(`/api/friends/${pending.id}/accept`, 'POST', {}, c.accessToken)).status, 404);
+    assert.equal((await http(`/api/friends/${pending.id}/accept`, 'POST', {}, b.accessToken)).status, 200);
+    const connect = async (token) => { const s = io(`http://127.0.0.1:${port}`, { transports: ['websocket'], auth: { token }, reconnection: false }); sockets.push(s); await event(s, 'connect'); return s; };
+    const sa = await connect(a.accessToken), sb = await connect(b.accessToken), sc = await connect(c.accessToken);
+    const inviteEvent = event(sb, 'challenge:incoming');
+    assert.equal((await ack(sa, 'challenge:friend', { userId: b.user.id, timeControl: '5+0' })).ok, true);
+    const invite = await inviteEvent;
+    const rejected = event(sc, 'error:toast'); sc.emit('challenge:accept', { code: invite.code }); assert.equal((await rejected).code, 'CHALLENGE_NOT_FOUND');
+    const both = Promise.all([event(sa, 'match:found'), event(sb, 'match:found')]); sb.emit('challenge:accept', { code: invite.code });
+    const [match] = await both; assert.equal(match.game.moves.length, 0); assert.ok(match.game.firstMoveRemainingMs > 0);
+    const over = event(sa, 'game:over', 20000); const payload = await over;
+    assert.equal(payload.game.status, 'aborted'); assert.equal(payload.game.termination, 'no_first_move'); assert.equal(payload.game.result, '*');
+    assert.equal((await ack(sa, 'game:move', { gameId: match.gameId, from: 'e2', to: 'e4' })).ok, false);
+    assert.equal((await http(`/api/admin/users/${b.user.id}`, 'PATCH', { isBanned: true }, a.accessToken)).status, 200);
+    const search = await http('/api/players?q=nodir_uz'); assert.equal(search.body.players[0].isBanned, true);
+    const profile = await http('/api/players/nodir_uz'); assert.equal(profile.status, 200); assert.equal(profile.body.player.isBanned, true);
+  } finally { sockets.forEach((s) => s.disconnect()); child.kill('SIGTERM'); if (child.exitCode === null) await new Promise((resolve) => child.once('exit', resolve)); fs.rmSync(dir, { recursive: true, force: true }); }
+});

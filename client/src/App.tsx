@@ -15,6 +15,8 @@ import { PlayersPage } from './pages/PlayersPage';
 import { ShopPage } from './pages/ShopPage';
 import { ProfilePage } from './pages/ProfilePage';
 import { QrApprovePage } from './pages/QrApprovePage';
+import { FriendsPage } from './pages/FriendsPage';
+import { ChallengeAlerts } from './components/social/ChallengeAlerts';
 import { AdminPage } from './pages/AdminPage';
 import { AboutPage } from './pages/AboutPage';
 import { OnlineMatchmakingModal } from './components/modals/OnlineMatchmakingModal';
@@ -58,6 +60,7 @@ const AppRoutes: React.FC = () => {
 
   return (
     <AppShell>
+      <ChallengeAlerts />
       <Routes location={isModalRoute && location.state?.backgroundLocation ? location.state.backgroundLocation : location}>
         <Route path="/" element={<HomePage />} />
         <Route path="/uz" element={<SeoLangSync forceLang="uz" />} />
@@ -69,6 +72,7 @@ const AppRoutes: React.FC = () => {
         <Route path="/game/:roomId/review" element={<Suspense fallback={null}><OnlineReplayPage /></Suspense>} />
         <Route path="/watch" element={<WatchPage />} />
         <Route path="/leaderboard" element={<Suspense fallback={null}><LeaderboardPage /></Suspense>} />
+        <Route path="/friends" element={<FriendsPage />} />
         <Route path="/players" element={<PlayersPage />} />
         <Route path="/players/:username" element={<PlayersPage />} />
         <Route path="/players/:username/games/:gameId/review" element={<Suspense fallback={null}><ReplayPage /></Suspense>} />

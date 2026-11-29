@@ -34,11 +34,12 @@ const ReplayContent: React.FC<{ game: ReplayGame; analysisGameId: string | null;
   const labels = lang === 'uz' ? ['Tomosha qilish', 'O‘ynatish', 'To‘xtatish', 'Tezlik', 'O‘yin topilmadi'] : lang === 'ru' ? ['Просмотр', 'Играть', 'Пауза', 'Скорость', 'Игра не найдена'] : ['Replay', 'Play', 'Pause', 'Speed', 'Game not found'];
   if (!moves) return <div className="p-6">{labels[4]}</div>;
   const last = ply > 0 ? moves[ply - 1] : undefined;
+  const annotation = analysis?.analysis?.annotations.find((item) => item.ply === ply);
   const fen = last?.after || moves[0]?.before || new Chess().fen();
   return <div className="mx-auto max-w-3xl space-y-4 p-4">
     <button type="button" className="txt-secondary" onClick={() => navigate(backPath)}>← {labels[0]}</button>
     <h1 className="text-lg font-bold">{game.whiteName} vs {game.blackName} · {game.result}</h1>
-    <div className="mx-auto max-w-lg"><ChessBoard fen={fen} orientation="w" pieceTheme={pieceTheme} boardTheme={boardTheme} showCoords={showCoords} allowPremove={false} lastMove={last ? { from: last.from, to: last.to } : null} promoteTitle="" onMove={() => {}} /></div>
+    <div className="mx-auto max-w-lg"><ChessBoard fen={fen} orientation="w" pieceTheme={pieceTheme} boardTheme={boardTheme} showCoords={showCoords} allowPremove={false} lastMove={last ? { from: last.from, to: last.to } : null} analysisMarker={last && annotation ? { square: last.to, kind: annotation.kind, symbol: annotation.symbol } : null} promoteTitle="" onMove={() => {}} /></div>
     <GameAnalysisBadge data={analysis} ply={ply} />
     <div className="space-y-3 rounded-xl apk-surface p-4">
       <input aria-label={labels[0]} className="w-full" type="range" min={0} max={moves.length} value={ply} onChange={(e) => { setPlaying(false); setPly(Number(e.target.value)); }} />

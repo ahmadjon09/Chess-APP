@@ -28,6 +28,8 @@ import {
 } from '../components/charts/PortfolioCharts';
 import { UserIdentity } from '../components/common/UserIdentity';
 import { RatingBadge } from '../components/common/RatingBadge';
+import { LoginQrScanner } from '../components/common/LoginQrScanner';
+import { CountrySelect } from '../components/common/CountrySelect';
 
 const EMPTY_BREAKDOWN: ModeBreakdown = {
   bullet: { games: 0, wins: 0, draws: 0, losses: 0 },
@@ -58,6 +60,7 @@ export const ProfilePage: React.FC = () => {
   const [email, setEmail] = useState(user?.email || '');
   const [displayName, setDisplayName] = useState(user?.displayName || '');
   const [bio, setBio] = useState(user?.bio || '');
+  const [country, setCountry] = useState(user?.country || '');
   const [saving, setSaving] = useState(false);
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -87,7 +90,8 @@ export const ProfilePage: React.FC = () => {
     setEmail(user?.email || '');
     setDisplayName(user?.displayName || '');
     setBio(user?.bio || '');
-  }, [user?.username, user?.email, user?.displayName, user?.bio]);
+    setCountry(user?.country || '');
+  }, [user?.username, user?.email, user?.displayName, user?.bio, user?.country]);
 
   useEffect(() => {
     listOfflineGames(40).then(setLocalOffline).catch(() => {});
@@ -216,6 +220,7 @@ export const ProfilePage: React.FC = () => {
           displayName: displayName.trim(),
           bio: bio.trim(),
           preferredLang: lang,
+          ...(country ? { country } : {}),
         }),
       });
       setUserState(res.user);
@@ -323,6 +328,7 @@ export const ProfilePage: React.FC = () => {
               <span className="block text-right text-[10px] txt-muted">{bio.length}/280</span>
             </label>
           </div>
+          <CountrySelect value={country} onChange={setCountry} />
           {!isOnline && <p className="text-xs font-semibold text-amber-500">{t.profile.offlineReadOnly}</p>}
           <button
             type="submit"
@@ -349,6 +355,7 @@ export const ProfilePage: React.FC = () => {
           <UserIdentity
             displayName={user.displayName}
             username={user.username}
+            country={user.country}
             avatarUrl={user.avatarUrl}
             avatarItem={user.equippedAvatar}
             rating={user.rating}
@@ -420,6 +427,8 @@ export const ProfilePage: React.FC = () => {
             </div>
           </div>
         </div>
+
+        <LoginQrScanner />
 
         {/* Cloud / Offline Account Sync Status Strip */}
         <div className="rounded-lg apk-elevated px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs">

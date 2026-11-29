@@ -29,6 +29,7 @@ export interface ShopItem {
 }
 
 export interface UserProfile {
+  country?: string | null;
   id: string;
   username: string;
   email: string;
@@ -61,7 +62,9 @@ export interface UserProfile {
 }
 
 export interface PlayerSearchResult {
+  country?: string | null;
   id: string;
+  isBanned?: boolean;
   rank: number;
   username: string;
   displayName: string;
@@ -125,7 +128,9 @@ export interface SyncedOfflineGame {
 
 export interface PlayerPortfolioResponse {
   player: {
+    country?: string | null;
     id: string;
+    isBanned?: boolean;
     rank: number | null;
     username: string;
     displayName: string;
@@ -185,6 +190,7 @@ export interface ChatMessage {
 }
 
 export interface LiveGameState {
+  firstMoveRemainingMs?: number | null;
   id: string;
   mode: 'online' | 'challenge' | 'bot' | 'p2p' | 'ble' | 'passplay';
   timeControl: string;

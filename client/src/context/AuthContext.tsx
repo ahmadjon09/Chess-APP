@@ -56,9 +56,10 @@ interface AuthContextValue {
     password: string;
     displayName?: string;
     preferredLang?: Language;
+    country: string;
   }) => Promise<UserProfile>;
   applySession: (session: AuthResponse) => UserProfile;
-  loginWithGoogle: (credential: string, preferredLang?: Language) => Promise<UserProfile>;
+  loginWithGoogle: (credential: string, preferredLang?: Language, country?: string) => Promise<UserProfile>;
   logout: () => Promise<void>;
   refreshProfile: () => Promise<void>;
   syncOfflineGames: (silent?: boolean) => Promise<number>;
@@ -246,6 +247,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       password: string;
       displayName?: string;
       preferredLang?: Language;
+      country: string;
     }) => {
       const res = await apiFetch<AuthResponse>('/api/auth/register', {
         method: 'POST',
@@ -258,11 +260,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const loginWithGoogle = useCallback(
-    async (credential: string, preferredLang?: Language) => {
+    async (credential: string, preferredLang?: Language, country?: string) => {
       const res = await apiFetch<AuthResponse>('/api/auth/google', {
         method: 'POST',
         skipAuth: true,
-        body: JSON.stringify({ credential, preferredLang }),
+        body: JSON.stringify({ credential, preferredLang, country }),
       });
       return applySession(res);
     },
