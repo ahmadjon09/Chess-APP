@@ -1,6 +1,6 @@
 import React from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { FaChessPawn, FaCoins } from 'react-icons/fa6';
+import { FaCoins } from 'react-icons/fa6';
 import {
   RiBroadcastLine,
   RiDownload2Line,
@@ -53,9 +53,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             onClick={() => navigate('/')}
             className="flex items-center gap-2.5 px-2 py-2 rounded-lg hover:bg-[var(--bg-elevated)] w-full text-left transition"
           >
-            <div className="h-9 w-9 shrink-0 rounded-md bg-[#81B64C] border-b-2 border-[#45753C] flex items-center justify-center">
-              <FaChessPawn className="h-5 w-5 text-white" />
-            </div>
+            <img src="/icons/farzin-icon-192.png" alt="" className="h-9 w-9 shrink-0 rounded-md" />
             <div className="hidden lg:block min-w-0">
               <div className="font-black tracking-tight text-lg leading-none txt-primary">
                 {t.appName}
@@ -206,9 +204,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             onClick={() => navigate('/')}
             className="flex items-center gap-2"
           >
-            <div className="h-8 w-8 rounded-md bg-[#81B64C] border-b-2 border-[#45753C] flex items-center justify-center">
-              <FaChessPawn className="h-4 w-4 text-white" />
-            </div>
+            <img src="/icons/farzin-icon-192.png" alt="" className="h-8 w-8 shrink-0 rounded-md" />
             <span className="font-black tracking-tight text-base txt-primary">{t.appName}</span>
           </button>
 
