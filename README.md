@@ -66,7 +66,7 @@ A mobile-first chess platform PWA built in **O'zbekcha**, **Русский**, an
 
 2. **Frontend (`http://0.0.0.0:5173`):**
    ```bash
-   cd client && npm install && npm run dev
+   cd client && cp .env.example .env && npm install && npm run dev
    ```
 
 3. **Production Build (`client/dist`):**
@@ -94,3 +94,13 @@ In the Hugging Face Space **Settings → Variables & Secrets**, set:
 | **Admin** | `admin@farzin.uz` / `admin_farzin` | `AdminChess2026!` |
 | **Player 1** | `nodir@farzin.uz` / `nodir_uz` | `Farzin2026!` |
 | **Player 2** | `madina@farzin.uz` / `samarkand_queen` | `Farzin2026!` |
+
+### Cloudflare Pages deployment (static only)
+
+Create a **Pages** project connected to this repository (not a Workers project). In the Pages build settings use root directory `client`, build command `npm run build`, and output directory `dist`. Pages Git integration publishes the build automatically; do not use `npx wrangler deploy` or a Worker. If using a separate direct-upload workflow instead, use `npx wrangler pages deploy dist --project-name <your-pages-project>` after building, not `wrangler deploy`.
+
+Pages serves this React SPA directly, with no Pages Functions, Worker or Cloudflare proxy. There is no root `404.html` or catch-all `_redirects` rule, so Pages uses its built-in SPA fallback. Set the Pages build variable `VITE_API_URL` to the Hugging Face Space origin (for example `https://your-space.hf.space`), and set `VITE_PUBLIC_SITE_URL` to the public Pages origin. Set `CORS_ORIGINS` in the Space to the exact frontend origins (including preview origins if needed). The browser connects directly to the Space for API and Socket.IO traffic. For local development, `client/.env.example` points directly to the local backend.
+
+An existing **Workers** project/build must be replaced with a Pages project in the Cloudflare dashboard; changes in this repository cannot change the project type or its deployment command.
+
+The Gradio Space listens on `GRADIO_SERVER_PORT` (default 7860), not `PORT`; ZeroGPU may reserve `PORT` for its own runtime.

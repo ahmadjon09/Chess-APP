@@ -3973,8 +3973,9 @@ const clockSweeperTimer = setInterval(async () => {
 async function start() {
   await initDatabase();
   await initRedis();
-  server.listen(PORT, '0.0.0.0', () => {
-    console.log(`[FARZIN SERVER] Listening on http://0.0.0.0:${PORT} (db=${dbMode}, redis=${redisMode})`);
+  const host = process.env.HOST || '0.0.0.0';
+  server.listen(PORT, host, () => {
+    console.log(`[FARZIN SERVER] Listening on http://${host}:${PORT} (db=${dbMode}, redis=${redisMode})`);
   });
 }
 
