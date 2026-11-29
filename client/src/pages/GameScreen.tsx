@@ -119,7 +119,7 @@ export const GameScreen: React.FC = () => {
   const { user, refreshProfile } = useAuth();
   const { t, pieceTheme, boardTheme, showCoords, allowPremove, soundEnabled, hapticsEnabled } =
     useSettings();
-  const { socket, connected } = useSocket();
+  const { socket, connected, getCachedMatch, cacheMatchState } = useSocket();
   const { pushToast } = useToast();
 
   const isBot = roomId === 'bot';
@@ -229,17 +229,24 @@ export const GameScreen: React.FC = () => {
   }, [roomId, soundEnabled]);
 
   useEffect(() => {
-    setOnlineState(null);
-    setOnlineSide(null);
-    onlineSideRef.current = null;
-    setDisplayClocks({ w: 300_000, b: 300_000 });
-    setChatMsgs([]);
+    const cached = isOnlineRoom ? getCachedMatch(roomId) : null;
+    setOnlineState(cached?.game || null);
+    const cachedSide = cached?.playerSide ?? null;
+    setOnlineSide(cachedSide);
+    onlineSideRef.current = cachedSide;
+    setDisplayClocks(
+      cached?.game
+        ? { w: cached.game.whiteMs, b: cached.game.blackMs }
+        : { w: 300_000, b: 300_000 }
+    );
+    setChatMsgs(cached?.game?.chat || []);
     setChatInput('');
     setRemotePeerMeta(null);
     setRatingDelta(null);
     setCoinRewards(null);
     setConfirmResign(false);
-  }, [roomId]);
+    setResultModalOpen(false);
+  }, [roomId, isOnlineRoom, getCachedMatch]);
 
   const checkLocalTermination = useCallback(
     async (reasonOverride?: string, resultOverride?: string) => {
@@ -571,9 +578,23 @@ export const GameScreen: React.FC = () => {
   useEffect(() => {
     if (!isOnlineRoom || !socket) return;
 
+    let hasOnlineState = Boolean(getCachedMatch(roomId)?.game);
+    let joinRetryCount = 0;
+
     const joinCurrentGame = () => {
       if (socket.connected) socket.emit('game:join', { gameId: roomId });
     };
+
+    const joinRetryTimer = window.setInterval(() => {
+      if (hasOnlineState || joinRetryCount >= 4) {
+        window.clearInterval(joinRetryTimer);
+        return;
+      }
+      if (socket.connected) {
+        joinRetryCount += 1;
+        socket.emit('game:join', { gameId: roomId });
+      }
+    }, 1500);
 
     const onState = ({
       game,
@@ -583,11 +604,13 @@ export const GameScreen: React.FC = () => {
       playerSide?: 'w' | 'b' | null;
     }) => {
       if (!game || game.id !== roomId) return;
+      hasOnlineState = true;
       if (playerSide) {
         onlineSideRef.current = playerSide;
         setOnlineSide(playerSide);
         setActiveOnlineGameId(game.id);
       }
+      cacheMatchState(game, playerSide);
 
       setOnlineState((prev) => {
         if (prev?.id === game.id && game.moves.length > prev.moves.length) {
@@ -615,6 +638,31 @@ export const GameScreen: React.FC = () => {
         shownOnlineResultRef.current = game.id;
         setResultModalOpen(true);
       }
+    };
+
+    const onInvalidMove = ({
+      reason,
+      game,
+      playerSide,
+    }: {
+      fen?: string;
+      reason?: string;
+      game?: LiveGameState;
+      playerSide?: 'w' | 'b' | null;
+    }) => {
+      if (game && game.id === roomId) {
+        hasOnlineState = true;
+        setOnlineState(game);
+        setDisplayClocks({ w: game.whiteMs, b: game.blackMs });
+        if (playerSide !== undefined) {
+          onlineSideRef.current = playerSide;
+          setOnlineSide(playerSide);
+        }
+        cacheMatchState(game, playerSide);
+      } else {
+        joinCurrentGame();
+      }
+      pushToast(reason === 'NOT_YOUR_TURN' ? t.game.opponentTurn : t.common.error, 'error');
     };
 
     const onOpponentStatus = ({ side, connected: playerConnected }: {
@@ -647,7 +695,9 @@ export const GameScreen: React.FC = () => {
       coinRewards?: { white: number; black: number };
     }) => {
       if (payload.game?.id !== roomId) return;
+      hasOnlineState = true;
       setOnlineState(payload.game);
+      cacheMatchState(payload.game);
       if (getActiveOnlineGameId() === payload.game.id) setActiveOnlineGameId(null);
       if (payload.ratingDelta) setRatingDelta(payload.ratingDelta);
       if (payload.coinRewards) setCoinRewards(payload.coinRewards);
@@ -658,12 +708,22 @@ export const GameScreen: React.FC = () => {
       refreshProfile();
     };
 
-    const onRematchStarted = ({ gameId }: { gameId: string }) => {
+    const onRematchStarted = ({
+      gameId,
+      game,
+      playerSide,
+    }: {
+      gameId: string;
+      game?: LiveGameState;
+      playerSide?: 'w' | 'b' | null;
+    }) => {
+      if (game) cacheMatchState(game, playerSide);
       setActiveOnlineGameId(gameId);
       navigate(`/game/${gameId}`, { replace: true });
     };
 
     socket.on('game:state', onState);
+    socket.on('game:invalid_move', onInvalidMove);
     socket.on('game:opponent_status', onOpponentStatus);
     socket.on('game:spectators', onSpectators);
     socket.on('game:chat_message', onChatMsg);
@@ -674,7 +734,9 @@ export const GameScreen: React.FC = () => {
     if (socket.connected) joinCurrentGame();
 
     return () => {
+      window.clearInterval(joinRetryTimer);
       socket.off('game:state', onState);
+      socket.off('game:invalid_move', onInvalidMove);
       socket.off('game:opponent_status', onOpponentStatus);
       socket.off('game:spectators', onSpectators);
       socket.off('game:chat_message', onChatMsg);
@@ -682,7 +744,21 @@ export const GameScreen: React.FC = () => {
       socket.off('game:rematch_started', onRematchStarted);
       socket.off('connect', joinCurrentGame);
     };
-  }, [isOnlineRoom, roomId, socket, fireMoveFeedback, hapticsEnabled, soundEnabled, refreshProfile, navigate]);
+  }, [
+    isOnlineRoom,
+    roomId,
+    socket,
+    getCachedMatch,
+    cacheMatchState,
+    fireMoveFeedback,
+    hapticsEnabled,
+    soundEnabled,
+    refreshProfile,
+    navigate,
+    pushToast,
+    t.common.error,
+    t.game.opponentTurn,
+  ]);
 
   // Smooth local clock countdown for Online Room
   useEffect(() => {
@@ -785,7 +861,11 @@ export const GameScreen: React.FC = () => {
   const handleMove = useCallback(
     (move: { from: string; to: string; promotion?: 'q' | 'r' | 'b' | 'n' }) => {
       if (isOnlineRoom) {
-        socket?.emit('game:move', { gameId: roomId, ...move });
+        if (!socket || !connected) {
+          pushToast(t.status.reconnecting, 'error');
+          return;
+        }
+        socket.emit('game:move', { gameId: roomId, ...move });
         return;
       }
 
@@ -827,7 +907,23 @@ export const GameScreen: React.FC = () => {
         // ignore illegal
       }
     },
-    [isOnlineRoom, socket, roomId, tcCfg.untimed, tcCfg.incMs, fireMoveFeedback, isPassPlay, isP2P, isBle, checkLocalTermination, isBot, requestBotMove]
+    [
+      isOnlineRoom,
+      socket,
+      connected,
+      roomId,
+      tcCfg.untimed,
+      tcCfg.incMs,
+      fireMoveFeedback,
+      isPassPlay,
+      isP2P,
+      isBle,
+      checkLocalTermination,
+      isBot,
+      requestBotMove,
+      pushToast,
+      t.status.reconnecting,
+    ]
   );
 
   const handleUndoBot = () => {

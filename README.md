@@ -39,7 +39,7 @@ A mobile-first chess platform PWA built in **O'zbekcha**, **Русский**, an
     ├── package.json        # React 18, Vite 8, Tailwind, react-icons, chess.js, socket.io-client, qrcode, jsqr
     ├── scripts/prerender-seo.mjs  # Builds /uz/, /ru/, /about/ SEO snapshots, sitemap.xml & dist/sw.js precache list
     ├── public/
-    │   ├── _headers, _redirects, assets/404.html, robots.txt
+    │   ├── _headers, assets/404.html, robots.txt
     │   ├── manifest.webmanifest, sw.js
     │   ├── icons/          # PWA icons
     │   ├── frames/         # 150x150 rectangular PNG avatar frames
@@ -97,14 +97,12 @@ In the Hugging Face Space **Settings → Variables & Secrets**, set:
 | **Player 1** | `nodir@farzin.uz` / `nodir_uz` | `Farzin2026!` |
 | **Player 2** | `madina@farzin.uz` / `samarkand_queen` | `Farzin2026!` |
 
-### Cloudflare Pages deployment (static only)
+### Cloudflare Workers Static Assets / Pages deployment
 
-Create a **Pages** project connected to this repository (not a Workers project). In the Pages build settings use root directory `client`, build command `npm run build`, and output directory `dist`. Pages Git integration publishes the build automatically; do not use `npx wrangler deploy` or a Worker. If using a separate direct-upload workflow instead, use `npx wrangler pages deploy dist --project-name <your-pages-project>` after building, not `wrangler deploy`.
+Connect this repository to Cloudflare Workers (with Builds enabled) using root directory `client`, build command `npm run build`, and deploy command `npx wrangler deploy`.
 
-Pages serves this React SPA directly, with no Pages Functions, Worker or Cloudflare proxy. `client/public/_redirects` is copied into `dist` and explicitly rewrites missing frontend paths (including `/shop` and `/shop/:itemId`) to `/index.html`, so BrowserRouter handles refreshes and direct links. Keep a root-level `404.html` out of the Pages output so it does not replace SPA fallback behavior. The frontend calls the fixed API origin `https://johny7d-chessapp.hf.space`; no Pages build-time environment variable is needed for it. `https://chess.vebox.uz` and `https://chees.vebox.uz` are distinct hostnames: both are accepted by the server CORS check, but the repo's SEO canonical URLs and sitemap still name `chess.vebox.uz`. Confirm which hostname is actually attached to Pages before changing DNS, canonical URLs, or sitemap values. For any other custom frontend origin, add its exact origin to `CORS_ORIGINS` in the Space. Production secrets such as JWT keys and database credentials must still be configured securely in the Space.
+`client/wrangler.toml` configures Cloudflare Workers Static Assets (`[assets]` pointing to `./dist` with `not_found_handling = "single-page-application"`). Because `not_found_handling = "single-page-application"` handles BrowserRouter SPA deep links (including `/game/:id`, `/shop`, and `/shop/:itemId`) directly, `client/public/_redirects` is intentionally omitted to avoid Workers `[code: 100324]` redirect loop errors. If deploying via Cloudflare Pages instead (`npx wrangler pages deploy dist --project-name <your-pages-project>`), keeping a root-level `404.html` out of `dist/` provides the same automatic SPA fallback to `/index.html`.
 
-`client/wrangler.toml` configures a static Pages upload, not a Worker. Its `name` must match your existing Pages project name; update it if necessary. The API URL is public and is not a secret. Never store JWT secrets, database credentials, or private API keys in a client bundle or `wrangler.toml`; keep them in the Hugging Face Space secrets. Cross-origin browser requests omit cookies and use the existing access/refresh tokens, since the Hugging Face edge may reject credentialed CORS preflights. Refresh tokens are stored in browser localStorage, which is vulnerable to XSS; protect the frontend accordingly.
-
-An existing **Workers** project/build must be replaced with a Pages project in the Cloudflare dashboard; changes in this repository cannot change the project type or its deployment command.
+The frontend calls the fixed API origin `https://johny7d-chessapp.hf.space`; no Cloudflare build-time environment variable is needed for it. `https://chess.vebox.uz` and `https://chees.vebox.uz` are distinct hostnames: both are accepted by the server CORS check, but the repo's SEO canonical URLs and sitemap still name `chess.vebox.uz`. Confirm which hostname is actually attached to Cloudflare before changing DNS, canonical URLs, or sitemap values. For any other custom frontend origin, add its exact origin to `CORS_ORIGINS` in the Space. Production secrets such as JWT keys and database credentials must still be configured securely in the Space. Never store JWT secrets, database credentials, or private API keys in a client bundle or `wrangler.toml`. Cross-origin browser requests omit cookies and use the existing access/refresh tokens, since the Hugging Face edge may reject credentialed CORS preflights. Refresh tokens are stored in browser localStorage, which is vulnerable to XSS; protect the frontend accordingly.
 
 The Gradio Space listens on `GRADIO_SERVER_PORT` (default 7860), not `PORT`; ZeroGPU may reserve `PORT` for its own runtime.

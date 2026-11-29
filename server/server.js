@@ -182,7 +182,8 @@ class MemoryRedis {
   }
 }
 
-let redisClient = new MemoryRedis();
+const memoryRedisFallback = new MemoryRedis();
+let redisClient = memoryRedisFallback;
 let redisMode = 'memory';
 
 async function initRedis() {
@@ -1992,9 +1993,15 @@ app.use('/api/', apiLimiter);
 // Sliding-window socket rate limiter (Redis-backed when configured, memory fallback otherwise)
 async function allowSocketEvent(scopeKey, maxEvents, windowSec) {
   const key = `rl:ws:${scopeKey}`;
-  const count = await redisClient.incr(key);
-  if (count === 1) await redisClient.expire(key, windowSec);
-  return count <= maxEvents;
+  try {
+    const count = await redisClient.incr(key);
+    if (count === 1) await redisClient.expire(key, windowSec);
+    return count <= maxEvents;
+  } catch {
+    const count = await memoryRedisFallback.incr(key);
+    if (count === 1) await memoryRedisFallback.expire(key, windowSec);
+    return count <= maxEvents;
+  }
 }
 
 // Parse PNG / GIF / JPEG / WEBP header bytes directly in pure Node without native deps
@@ -3343,6 +3350,36 @@ function getLiveGamePlayerSide(game, socket) {
   return null;
 }
 
+function resolveAndBindLiveGamePlayerSide(game, socket) {
+  const side = getLiveGamePlayerSide(game, socket);
+  if (!side) return null;
+
+  const socketIdKey = side === 'w' ? 'whiteSocketId' : 'blackSocketId';
+  const disconnectKey = side === 'w' ? 'whiteDisconnectedAt' : 'blackDisconnectedAt';
+  const previousSocketId = game[socketIdKey];
+  const wasDisconnected = Boolean(game[disconnectKey]);
+
+  if (previousSocketId && previousSocketId !== socket.id) {
+    io.sockets.sockets.get(previousSocketId)?.leave(`game:${game.id}`);
+  }
+  if (game.status === 'active' && wasDisconnected && game.turn === side && game.moves.length >= 2) {
+    game.lastMoveAt = Date.now();
+  }
+  game[socketIdKey] = socket.id;
+  game[disconnectKey] = null;
+  game.spectators.delete(socket.id);
+  socket.join(`game:${game.id}`);
+
+  if (game.status === 'active' && (wasDisconnected || previousSocketId !== socket.id)) {
+    io.to(`game:${game.id}`).emit('game:opponent_status', {
+      side,
+      connected: true,
+      graceSec: Math.ceil(GAME_RECONNECT_GRACE_MS / 1000),
+    });
+  }
+  return side;
+}
+
 function pauseLiveGameClockForDisconnect(game, side, now) {
   if (game.status !== 'active' || game.moves.length < 2 || game.turn !== side) return;
   const elapsed = Math.max(0, now - game.lastMoveAt);
@@ -3705,8 +3742,9 @@ function removeSocketFromQueues(socketId) {
   }
 }
 
-io.on('connection', async (socket) => {
-  await redisClient.sadd('presence:online', getSocketIdentityKey(socket));
+io.on('connection', (socket) => {
+  // Never await Redis before attaching socket listeners, or early emits from clients can drop.
+  Promise.resolve(redisClient.sadd('presence:online', getSocketIdentityKey(socket))).catch(() => {});
 
   socket.emit('lobby:live_games', listLiveGamesSummary());
 
@@ -3722,8 +3760,8 @@ io.on('connection', async (socket) => {
         socket.data.username = user.username;
         const nextIdentityKey = getSocketIdentityKey(socket);
         if (previousIdentityKey !== nextIdentityKey) {
-          await redisClient.srem('presence:online', previousIdentityKey);
-          await redisClient.sadd('presence:online', nextIdentityKey);
+          Promise.resolve(redisClient.srem('presence:online', previousIdentityKey)).catch(() => {});
+          Promise.resolve(redisClient.sadd('presence:online', nextIdentityKey)).catch(() => {});
         }
         socket.emit('auth:socket_ok', { userId: user.id });
       }
@@ -3753,14 +3791,14 @@ io.on('connection', async (socket) => {
       joinedAt: Date.now(),
     });
     matchmakingQueues.set(timeControl, queue);
-    await redisClient.zadd(`matchmaking:queue:${timeControl}`, player.rating, socket.id);
+    Promise.resolve(redisClient.zadd(`matchmaking:queue:${timeControl}`, player.rating, socket.id)).catch(() => {});
     socket.emit('matchmaking:waiting', { timeControl, queueSize: queue.length });
   });
 
   socket.on('matchmaking:leave', async () => {
     removeSocketFromQueues(socket.id);
     for (const tc of Object.keys(TIME_CONTROLS)) {
-      await redisClient.zrem(`matchmaking:queue:${tc}`, socket.id);
+      Promise.resolve(redisClient.zrem(`matchmaking:queue:${tc}`, socket.id)).catch(() => {});
     }
     socket.emit('matchmaking:left');
   });
@@ -3819,8 +3857,16 @@ io.on('connection', async (socket) => {
     creatorSock.join(`game:${game.id}`);
     socket.join(`game:${game.id}`);
     const payload = serializeLiveGame(game);
-    creatorSock.emit('match:found', { gameId: game.id, game: payload });
-    socket.emit('match:found', { gameId: game.id, game: payload });
+    creatorSock.emit('match:found', {
+      gameId: game.id,
+      game: payload,
+      playerSide: creatorIsWhite ? 'w' : 'b',
+    });
+    socket.emit('match:found', {
+      gameId: game.id,
+      game: payload,
+      playerSide: creatorIsWhite ? 'b' : 'w',
+    });
   });
 
   // Find and restore a player's active game after a reload or a new socket connection.
@@ -3839,9 +3885,10 @@ io.on('connection', async (socket) => {
       socket.emit('game:resume_none');
       return;
     }
+    const side = resolveAndBindLiveGamePlayerSide(game, socket);
     socket.emit('game:resume_found', {
       game: serializeLiveGame(game),
-      playerSide: getLiveGamePlayerSide(game, socket),
+      playerSide: side,
     });
   });
 
@@ -3859,27 +3906,8 @@ io.on('connection', async (socket) => {
     }
 
     socket.join(`game:${g.id}`);
-    const playerSide = getLiveGamePlayerSide(g, socket);
-    if (playerSide) {
-      const socketIdKey = playerSide === 'w' ? 'whiteSocketId' : 'blackSocketId';
-      const disconnectKey = playerSide === 'w' ? 'whiteDisconnectedAt' : 'blackDisconnectedAt';
-      const previousSocketId = g[socketIdKey];
-      if (previousSocketId && previousSocketId !== socket.id) {
-        io.sockets.sockets.get(previousSocketId)?.leave(`game:${g.id}`);
-      }
-
-      if (g[disconnectKey] && g.turn === playerSide && g.moves.length >= 2) {
-        g.lastMoveAt = Date.now();
-      }
-      g[socketIdKey] = socket.id;
-      g[disconnectKey] = null;
-      g.spectators.delete(socket.id);
-      io.to(`game:${g.id}`).emit('game:opponent_status', {
-        side: playerSide,
-        connected: true,
-        graceSec: Math.ceil(GAME_RECONNECT_GRACE_MS / 1000),
-      });
-    } else if (socket.id !== g.whiteSocketId && socket.id !== g.blackSocketId) {
+    const playerSide = resolveAndBindLiveGamePlayerSide(g, socket);
+    if (!playerSide && socket.id !== g.whiteSocketId && socket.id !== g.blackSocketId) {
       g.spectators.add(socket.id);
     }
 
@@ -3893,14 +3921,18 @@ io.on('connection', async (socket) => {
     if (!(await allowSocketEvent(`mv:${socket.id}`, 12, 5))) {
       return socket.emit('error:toast', { code: 'RATE_LIMITED' });
     }
-    const g = liveGames.get(gameId);
+    const g = liveGames.get(String(gameId || ''));
     if (!g || g.status !== 'active') return;
 
-    const playerSide =
-      socket.id === g.whiteSocketId ? 'w' : socket.id === g.blackSocketId ? 'b' : null;
+    const playerSide = resolveAndBindLiveGamePlayerSide(g, socket);
 
     if (!playerSide || playerSide !== g.turn) {
-      return socket.emit('game:invalid_move', { fen: g.fen, reason: 'NOT_YOUR_TURN' });
+      return socket.emit('game:invalid_move', {
+        fen: g.fen,
+        reason: 'NOT_YOUR_TURN',
+        game: serializeLiveGame(g),
+        playerSide,
+      });
     }
 
     const now = Date.now();
@@ -3922,10 +3954,20 @@ io.on('connection', async (socket) => {
     try {
       moveObj = g.chess.move({ from, to, promotion: promotion || 'q' });
     } catch {
-      return socket.emit('game:invalid_move', { fen: g.fen, reason: 'ILLEGAL_MOVE' });
+      return socket.emit('game:invalid_move', {
+        fen: g.fen,
+        reason: 'ILLEGAL_MOVE',
+        game: serializeLiveGame(g),
+        playerSide,
+      });
     }
     if (!moveObj) {
-      return socket.emit('game:invalid_move', { fen: g.fen, reason: 'ILLEGAL_MOVE' });
+      return socket.emit('game:invalid_move', {
+        fen: g.fen,
+        reason: 'ILLEGAL_MOVE',
+        game: serializeLiveGame(g),
+        playerSide,
+      });
     }
 
     if (g.moves.length >= 2) {
@@ -3974,26 +4016,26 @@ io.on('connection', async (socket) => {
   });
 
   socket.on('game:resign', async ({ gameId } = {}) => {
-    const g = liveGames.get(gameId);
+    const g = liveGames.get(String(gameId || ''));
     if (!g || g.status !== 'active') return;
-    const side = socket.id === g.whiteSocketId ? 'w' : socket.id === g.blackSocketId ? 'b' : null;
+    const side = resolveAndBindLiveGamePlayerSide(g, socket);
     if (!side) return;
     await finalizeLiveGame(g, side === 'w' ? '0-1' : '1-0', 'resignation');
   });
 
   socket.on('game:draw_offer', async ({ gameId } = {}) => {
-    const g = liveGames.get(gameId);
+    const g = liveGames.get(String(gameId || ''));
     if (!g || g.status !== 'active') return;
-    const side = socket.id === g.whiteSocketId ? 'w' : socket.id === g.blackSocketId ? 'b' : null;
+    const side = resolveAndBindLiveGamePlayerSide(g, socket);
     if (!side) return;
     g.drawOfferBy = side;
     io.to(`game:${g.id}`).emit('game:state', { game: serializeLiveGame(g) });
   });
 
   socket.on('game:draw_respond', async ({ gameId, accept } = {}) => {
-    const g = liveGames.get(gameId);
+    const g = liveGames.get(String(gameId || ''));
     if (!g || g.status !== 'active' || !g.drawOfferBy) return;
-    const side = socket.id === g.whiteSocketId ? 'w' : socket.id === g.blackSocketId ? 'b' : null;
+    const side = resolveAndBindLiveGamePlayerSide(g, socket);
     if (!side || side === g.drawOfferBy) return;
     if (accept) {
       await finalizeLiveGame(g, '1/2-1/2', 'agreement');
@@ -4004,14 +4046,9 @@ io.on('connection', async (socket) => {
   });
 
   socket.on('game:rematch', async ({ gameId } = {}) => {
-    const g = liveGames.get(gameId);
+    const g = liveGames.get(String(gameId || ''));
     if (!g || g.status === 'active') return;
-    const side =
-      socket.id === g.whiteSocketId || (socket.data.userId && g.white.userId === socket.data.userId)
-        ? 'w'
-        : socket.id === g.blackSocketId || (socket.data.userId && g.black.userId === socket.data.userId)
-        ? 'b'
-        : null;
+    const side = resolveAndBindLiveGamePlayerSide(g, socket);
     if (!side) return;
     if (g.rematchOfferBy && g.rematchOfferBy !== side) {
       // Swap colors on rematch
@@ -4029,7 +4066,15 @@ io.on('connection', async (socket) => {
       wSock?.join(`game:${nextGame.id}`);
       bSock?.join(`game:${nextGame.id}`);
       const payload = serializeLiveGame(nextGame);
-      io.to(`game:${g.id}`).emit('game:rematch_started', { gameId: nextGame.id, game: payload });
+      wSock?.emit('game:rematch_started', { gameId: nextGame.id, game: payload, playerSide: 'w' });
+      bSock?.emit('game:rematch_started', { gameId: nextGame.id, game: payload, playerSide: 'b' });
+      for (const specId of g.spectators) {
+        io.sockets.sockets.get(specId)?.emit('game:rematch_started', {
+          gameId: nextGame.id,
+          game: payload,
+          playerSide: null,
+        });
+      }
     } else {
       g.rematchOfferBy = side;
       io.to(`game:${g.id}`).emit('game:state', { game: serializeLiveGame(g) });
@@ -4041,12 +4086,11 @@ io.on('connection', async (socket) => {
     if (!(await allowSocketEvent(`chat:${socket.id}`, 8, 10))) {
       return socket.emit('error:toast', { code: 'CHAT_RATE_LIMITED' });
     }
-    const g = liveGames.get(gameId);
+    const g = liveGames.get(String(gameId || ''));
     if (!g) return;
     const clean = String(text || '').trim().replace(/[<>]/g, '').slice(0, 240);
     if (!clean) return;
-    const senderSide =
-      socket.id === g.whiteSocketId ? 'w' : socket.id === g.blackSocketId ? 'b' : 'spectator';
+    const senderSide = resolveAndBindLiveGamePlayerSide(g, socket) || 'spectator';
     const senderName =
       senderSide === 'w'
         ? g.white.displayName
@@ -4067,7 +4111,7 @@ io.on('connection', async (socket) => {
 
   socket.on('disconnect', async () => {
     removeSocketFromQueues(socket.id);
-    await redisClient.srem('presence:online', getSocketIdentityKey(socket));
+    Promise.resolve(redisClient.srem('presence:online', getSocketIdentityKey(socket))).catch(() => {});
 
     const now = Date.now();
     for (const g of liveGames.values()) {
@@ -4141,8 +4185,16 @@ const matchmakingTimer = setInterval(async () => {
           sockA.join(`game:${game.id}`);
           sockB.join(`game:${game.id}`);
           const payload = serializeLiveGame(game);
-          sockA.emit('match:found', { gameId: game.id, game: payload });
-          sockB.emit('match:found', { gameId: game.id, game: payload });
+          sockA.emit('match:found', {
+            gameId: game.id,
+            game: payload,
+            playerSide: aIsWhite ? 'w' : 'b',
+          });
+          sockB.emit('match:found', {
+            gameId: game.id,
+            game: payload,
+            playerSide: aIsWhite ? 'b' : 'w',
+          });
           break;
         }
       }

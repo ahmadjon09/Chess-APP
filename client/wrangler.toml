@@ -1,12 +1,11 @@
-# Cloudflare Pages static deployment; no Worker or proxy.
-# Set this name to the existing Pages project name if it differs.
+# Cloudflare Workers Static Assets deployment for the FARZIN React SPA.
+# Deploy with: npx wrangler deploy (from the client/ directory)
 name = "chess-app"
-pages_build_output_dir = "./dist"
 compatibility_date = "2026-11-27"
 
 # The public API origin is built into src/utils/api.ts:
 # https://johny7d-chessapp.hf.space
 # Never put API tokens or credentials in a static client or this file.
 [assets]
-
 directory = "./dist"
+not_found_handling = "single-page-application"
