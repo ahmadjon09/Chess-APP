@@ -1,4 +1,5 @@
-export const API_BASE = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
+// Production API and Socket.IO share this fixed Hugging Face Space origin.
+export const API_BASE = 'https://johny7d-chessapp.hf.space';
 
 // Short-lived Access Token stays strictly in JS memory (XSS-hardened).
 let memoryAccessToken: string | null = null;

@@ -2,4 +2,4 @@ User-agent: *
 Allow: /
 Disallow: /admin
 
-Sitemap: https://farzin-chess.pages.dev/sitemap.xml
+Sitemap: https://chess.vebox.uz/sitemap.xml
