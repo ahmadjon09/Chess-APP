@@ -14,7 +14,7 @@ A mobile-first chess platform PWA built in **O'zbekcha**, **Русский**, an
   - **Wi-Fi / Hotspot QR (WebRTC `RTCDataChannel`):** Serverless two-device play across iOS and Android over local Wi-Fi or hotspot using QR codes (`qrcode` + `BarcodeDetector` / `jsQR`).
   - **Bluetooth (Chrome Web Bluetooth GATT):** Available on desktop/Android Chrome to pair with a BLE GATT UART chess peer alongside Pass & Play.
 - **Automatic SQL Schema Merge (`server/sqlAutoMerge.js`):** On every startup against PostgreSQL (e.g. Neon), compares tables, columns, and indexes against `schema.sql` and runs idempotent `CREATE TABLE IF NOT EXISTS` and `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` migrations without wiping existing data.
-- **Automated Hugging Face Spaces CI/CD (`.github/workflows/deploy-hf-space.yml`):** Validates `server/` and force-pushes `server/` (with `HF_SPACE_README.md` copied to `README.md` and `Dockerfile` listening on port `7860`) to your Hugging Face Space using `HF_TOKEN` and `HF_SPACE_ID` on every push modifying `server/**`.
+- **Automated Hugging Face Spaces CI/CD (`.github/workflows/deploy-hf-space.yml`):** Validates `server/` and force-pushes `server/` (with `HF_SPACE_README.md` copied to `README.md` for the Gradio Space) to your Hugging Face Space using `HF_TOKEN` and `HF_SPACE_ID` on every push modifying `server/**`.
 
 ---
 
@@ -25,8 +25,11 @@ A mobile-first chess platform PWA built in **O'zbekcha**, **Русский**, an
 │   └── deploy-hf-space.yml # Force-deploys server/ to HF Spaces on every server commit
 ├── server/
 │   ├── package.json        # Express, Socket.IO, chess.js, pg, ioredis, zod, bcryptjs, google-auth-library
-│   ├── Dockerfile          # Node 20 container exposing port 7860 for Hugging Face Spaces
-│   ├── HF_SPACE_README.md  # Hugging Face Space Docker metadata header (copied to README.md in CI)
+│   ├── app.py              # Gradio landing page and proxy to the Node backend
+│   ├── packages.txt        # Node.js and npm for the Gradio Space
+│   ├── requirements.txt    # Python dependencies for the Gradio Space
+│   ├── Dockerfile          # Optional Docker deployment
+│   ├── HF_SPACE_README.md  # Hugging Face Space Gradio metadata header (copied to README.md in CI)
 │   ├── render.yaml         # Optional Render deployment blueprint
 │   ├── schema.sql          # Full PostgreSQL DDL
 │   ├── sqlAutoMerge.js     # Startup idempotent DDL + missing-column auto-merge runner
@@ -76,11 +79,13 @@ Add these secrets in GitHub repository **Settings → Secrets and variables → 
 - `HF_TOKEN`: Hugging Face write access token
 - `HF_SPACE_ID`: Target Space slug, e.g. `your-user/farzin-server`
 
+The Space uses the **Gradio SDK**, allowing ZeroGPU to be selected. Its landing page displays “In deployment”; the Node backend continues to serve `/api` and `/socket.io` through the Gradio app. ZeroGPU is not required by this CPU-only chess server. Node dependencies are installed at startup.
+
 In the Hugging Face Space **Settings → Variables & Secrets**, set:
 - `DATABASE_URL` (e.g. Neon Postgres `-pooler` URI)
 - `REDIS_URL` (optional Upstash Redis URI)
 - `JWT_ACCESS_SECRET` & `JWT_REFRESH_SECRET`
-- `CLIENT_ORIGIN` (comma-separated frontend URLs, e.g. `https://farzin.pages.dev`)
+- `CORS_ORIGINS` (comma-separated frontend URLs, e.g. `https://farzin.pages.dev`)
 - `IMGBB_API_KEY` (optional ImgBB API key)
 
 ### Seeded Accounts for Testing

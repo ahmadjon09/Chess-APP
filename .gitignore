@@ -1,0 +1,25 @@
+# Dependencies and build output
+node_modules/
+dist/
+build/
+coverage/
+.vite/
+
+# Local environment and runtime data
+.env
+.env.*
+!.env.example
+server/.dev-store.json
+
+# Logs and caches
+*.log
+.npm/
+.cache/
+__pycache__/
+*.py[cod]
+.venv/
+
+# Editor and OS files
+.vscode/
+.idea/
+.DS_Store

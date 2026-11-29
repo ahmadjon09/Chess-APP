@@ -24,7 +24,9 @@ jobs:
 
       - name: Validate server syntax & SQL auto-merge module
         working-directory: server
-        run: npm run check
+        run: |
+          npm run check
+          python -m py_compile app.py
 
       - name: Prepare clean Space bundle & force-push to Hugging Face Space
         env:
@@ -45,6 +47,7 @@ jobs:
 
           rsync -av \
             --exclude='node_modules' \
+            --exclude='__pycache__' \
             --exclude='.env' \
             --exclude='.dev-store.json' \
             server/ /tmp/hf-space-deploy/

@@ -3,11 +3,12 @@ title: FARZIN Chess Server
 emoji: ♟️
 colorFrom: green
 colorTo: gray
-sdk: docker
-app_port: 7860
+sdk: gradio
+sdk_version: "5.49.1"
+app_file: app.py
 pinned: false
 ---
 
-# FARZIN Chess Authoritative Backend
+# FARZIN Chess Server
 
-Node.js + Express + Socket.IO + Neon PostgreSQL authoritative chess server with automatic SQL schema merging (`sqlAutoMerge.js`).
+The Gradio landing page displays “In deployment”. The existing Node.js chess API and Socket.IO server run behind it.
