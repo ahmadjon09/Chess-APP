@@ -12,6 +12,7 @@ import {
 import { useSettings } from '../../context/SettingsContext';
 import type { GamePlayerMeta } from '../../types';
 import { AvatarWithFrame, UsernameStyled } from '../common/UserIdentity';
+import { RatingBadge } from '../common/RatingBadge';
 
 interface GameOverModalProps {
   open: boolean;
@@ -181,7 +182,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
                 className="text-xs mt-2 max-w-full"
               />
               <span className="text-[11px] font-mono txt-muted">
-                {Math.round(white.rating)}
+                <RatingBadge rating={white.rating} />
                 {ratingDelta && (
                   <span
                     className={`ml-1 font-bold ${
@@ -245,7 +246,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
                 className="text-xs mt-2 max-w-full"
               />
               <span className="text-[11px] font-mono txt-muted">
-                {Math.round(black.rating)}
+                <RatingBadge rating={black.rating} />
                 {ratingDelta && (
                   <span
                     className={`ml-1 font-bold ${

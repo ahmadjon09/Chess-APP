@@ -1,3 +1,5 @@
+import { FaChessPawn } from 'react-icons/fa6';
+import { RatingBadge } from '../components/common/RatingBadge';
 import React from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { RiBroadcastLine, RiEyeLine, RiRefreshLine } from 'react-icons/ri';
@@ -70,10 +72,10 @@ export const WatchPage: React.FC = () => {
                   </span>
                 </div>
                 <div className="text-sm font-bold truncate txt-primary">
-                  ⬜ {g.white.displayName} ({g.white.rating})
+                  <FaChessPawn aria-hidden="true" className="mr-1 inline text-neutral-300" /> {g.white.displayName} <RatingBadge rating={g.white.rating} />
                 </div>
                 <div className="text-sm font-bold truncate txt-primary">
-                  ⬛ {g.black.displayName} ({g.black.rating})
+                  <FaChessPawn aria-hidden="true" className="mr-1 inline txt-primary" /> {g.black.displayName} <RatingBadge rating={g.black.rating} />
                 </div>
               </div>
               <button

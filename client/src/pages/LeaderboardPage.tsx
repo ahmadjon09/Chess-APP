@@ -1,12 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { RiSearchLine, RiTrophyFill } from 'react-icons/ri';
+import { RiSearchLine, RiTrophyFill, RiMedalFill } from 'react-icons/ri';
 import { useSettings } from '../context/SettingsContext';
 import type { LeaderboardEntry } from '../types';
 import useSWR from 'swr';
 import { cacheImageAssets } from '../utils/offlineDb';
 import { LoadingSkeleton } from '../components/common/LoadingState';
-import { UserIdentity } from '../components/common/UserIdentity';
+import { UserIdentity, AvatarWithFrame, UsernameStyled } from '../components/common/UserIdentity';
+import { RatingBadge } from '../components/common/RatingBadge';
 
 export const LeaderboardPage: React.FC = () => {
   const { t } = useSettings();
@@ -38,9 +39,9 @@ export const LeaderboardPage: React.FC = () => {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+      <div className="leaderboard-hero rounded-2xl apk-surface p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-black flex items-center gap-2 txt-primary">
+          <h1 className="text-2xl sm:text-3xl tracking-tight font-black flex items-center gap-2 txt-primary">
             <RiTrophyFill className="text-amber-500" />
             {t.leaderboard.title}
           </h1>
@@ -75,15 +76,14 @@ export const LeaderboardPage: React.FC = () => {
       </div>
 
       {showPodium && (
-        <div className="grid grid-cols-3 items-end gap-2 pt-4" aria-label="Top 3">
+        <div className="grid grid-cols-3 items-end gap-2 sm:gap-4 pt-3" aria-label="Top 3">
           {podium.map((item, index) => (
             <button key={item.id} type="button" onClick={() => navigate(`/players/${encodeURIComponent(item.username)}`)}
-              className={`podium-entry min-w-0 rounded-t-xl apk-surface p-2 sm:p-4 text-center hover:bg-[var(--bg-elevated)] ${index === 1 ? 'pt-6 border-amber-500/50' : ''}`}>
-              <div className="text-2xl" aria-hidden="true">{index === 1 ? '🥇' : index === 0 ? '🥈' : '🥉'}</div>
-              <div className="mt-2 flex justify-center"><UserIdentity displayName={item.displayName} avatarUrl={item.avatarUrl} avatarItem={item.equippedAvatar} frame={item.equippedFrame} effect={item.equippedEffect} size="sm" showRating={false} /></div>
-              <div className="mt-2 truncate text-xs font-bold txt-primary">{item.displayName}</div>
-              <div className="font-mono text-sm font-black text-[#81B64C]">{Math.round(item.rating)}</div>
-              <div className="mt-1 text-xs txt-muted">#{item.rank}</div>
+              className={`leaderboard-podium podium-entry min-w-0 rounded-2xl p-3 sm:p-5 text-center transition hover:-translate-y-1 ${index === 1 ? 'first pb-6 sm:pb-8' : ''}`}>
+              <div className={`mx-auto inline-flex items-center gap-1 rounded-full px-2 py-1 text-[10px] font-black ${index === 1 ? 'bg-amber-500/20 text-amber-500' : 'apk-elevated txt-secondary'}`}><RiMedalFill aria-hidden="true" /> #{item.rank}</div>
+              <div className="mt-3 flex justify-center"><AvatarWithFrame avatarUrl={item.avatarUrl} avatarItem={item.equippedAvatar} frame={item.equippedFrame} displayName={item.displayName} size={index === 1 ? 'md' : 'sm'} /></div>
+              <div className="mt-3 min-w-0 truncate text-xs sm:text-sm"><UsernameStyled displayName={item.displayName} effect={item.equippedEffect} /></div>
+              <div className="mt-2"><RatingBadge rating={item.rating} /></div>
             </button>
           ))}
         </div>
@@ -104,7 +104,7 @@ export const LeaderboardPage: React.FC = () => {
                 key={item.id}
                 type="button"
                 onClick={() => navigate(`/players/${encodeURIComponent(item.username)}`)}
-                className="leaderboard-entry w-full text-left flex items-center justify-between gap-3 px-4 py-3 hover:bg-[var(--bg-elevated)]/60 transition"
+                className="leaderboard-entry leaderboard-row w-full text-left flex items-center justify-between gap-3 px-4 py-3.5 transition"
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <span

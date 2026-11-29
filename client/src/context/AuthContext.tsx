@@ -57,6 +57,7 @@ interface AuthContextValue {
     displayName?: string;
     preferredLang?: Language;
   }) => Promise<UserProfile>;
+  applySession: (session: AuthResponse) => UserProfile;
   loginWithGoogle: (credential: string, preferredLang?: Language) => Promise<UserProfile>;
   logout: () => Promise<void>;
   refreshProfile: () => Promise<void>;
@@ -305,6 +306,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         register,
         loginWithGoogle,
         logout,
+        applySession,
         refreshProfile,
         syncOfflineGames,
         setUserState: persistUser,

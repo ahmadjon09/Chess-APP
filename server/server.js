@@ -865,6 +865,13 @@ class LocalJsonStore {
     }
     this._save();
   }
+  async revokeUserRefreshTokens(userId) {
+    const now = new Date().toISOString();
+    for (const token of this.data.refreshTokens) {
+      if (token.userId === userId && !token.revokedAt) token.revokedAt = now;
+    }
+    this._save();
+  }
   async listShopItems(includeInactive = false) {
     return this.data.shopItems
       .filter((s) => includeInactive || s.isActive)
@@ -1424,6 +1431,9 @@ class PostgresStore {
       `UPDATE refresh_tokens SET revoked_at = NOW() WHERE family_id = $1 AND revoked_at IS NULL`,
       [familyId]
     );
+  }
+  async revokeUserRefreshTokens(userId) {
+    await this.pool.query('UPDATE refresh_tokens SET revoked_at = NOW() WHERE user_id = $1 AND revoked_at IS NULL', [userId]);
   }
   async listShopItems(includeInactive = false) {
     const { rows } = await this.pool.query(
@@ -2362,6 +2372,73 @@ app.post('/api/auth/login', authLimiter, async (req, res) => {
   }
 });
 
+// Short-lived QR login requests are process-local: use a single server instance.
+// The approval secret travels only in the URL fragment; the polling secret never
+// leaves the requesting device. No session is issued until explicit approval.
+const qrLoginRequests = new Map();
+const QR_TTL_MS = 2 * 60 * 1000;
+function pruneQrLogins() {
+  const now = Date.now();
+  for (const [id, request] of qrLoginRequests) if (request.expiresAt <= now) qrLoginRequests.delete(id);
+}
+app.post('/api/auth/qr/start', authLimiter, (req, res) => {
+  pruneQrLogins();
+  if (qrLoginRequests.size >= 500) return res.status(503).json({ error: 'QR_BUSY' });
+  const id = crypto.randomBytes(16).toString('hex');
+  const approval = crypto.randomBytes(32).toString('hex');
+  const poll = crypto.randomBytes(32).toString('hex');
+  const expiresAt = Date.now() + QR_TTL_MS;
+  qrLoginRequests.set(id, { approvalHash: sha256(approval), pollHash: sha256(poll), expiresAt, userId: null });
+  res.set('Cache-Control', 'no-store').json({ id, approval, poll, expiresAt });
+});
+app.post('/api/auth/qr/approve', authLimiter, requireAuth, (req, res) => {
+  pruneQrLogins();
+  const { id, approval } = req.body || {};
+  const request = typeof id === 'string' ? qrLoginRequests.get(id) : null;
+  if (!request || typeof approval !== 'string' || sha256(approval) !== request.approvalHash || request.userId) {
+    return res.status(400).json({ error: 'QR_INVALID_OR_EXPIRED' });
+  }
+  request.userId = req.user.id;
+  request.passwordStamp = sha256(req.user.passwordHash || '');
+  res.set('Cache-Control', 'no-store').json({ ok: true });
+});
+app.post('/api/auth/qr/poll', async (req, res) => {
+  pruneQrLogins();
+  const { id, poll } = req.body || {};
+  const request = typeof id === 'string' ? qrLoginRequests.get(id) : null;
+  res.set('Cache-Control', 'no-store');
+  if (!request || typeof poll !== 'string' || sha256(poll) !== request.pollHash) {
+    return res.status(400).json({ error: 'QR_INVALID_OR_EXPIRED' });
+  }
+  if (!request.userId) return res.json({ status: 'pending' });
+  // Consume synchronously before any await: concurrent polls cannot both issue sessions.
+  qrLoginRequests.delete(id);
+  try {
+    const user = await db.findUserById(request.userId);
+    if (!user || user.isBanned || sha256(user.passwordHash || '') !== request.passwordStamp) return res.status(403).json({ error: 'USER_UNAVAILABLE' });
+    res.json({ status: 'approved', ...(await issueSession(req, res, user)) });
+  } catch (err) {
+    console.error('[QR LOGIN]', err.message);
+    res.status(500).json({ error: 'INTERNAL_ERROR' });
+  }
+});
+
+app.post('/api/auth/change-password', authLimiter, requireAuth, async (req, res) => {
+  try {
+    const parsed = z.object({ currentPassword: z.string().min(1).max(128), newPassword: z.string().min(8).max(128) }).safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: 'VALIDATION_ERROR' });
+    if (!req.user.passwordHash) return res.status(400).json({ error: 'PASSWORD_NOT_SET' });
+    if (!(await bcrypt.compare(parsed.data.currentPassword, req.user.passwordHash))) return res.status(400).json({ error: 'INVALID_CURRENT_PASSWORD' });
+    const passwordHash = await bcrypt.hash(parsed.data.newPassword, 12);
+    const user = await db.updateUser(req.user.id, { passwordHash });
+    await db.revokeUserRefreshTokens(user.id);
+    res.json(await issueSession(req, res, user));
+  } catch (err) {
+    console.error('[CHANGE PASSWORD]', err.message);
+    res.status(500).json({ error: 'INTERNAL_ERROR' });
+  }
+});
+
 app.post('/api/auth/google', authLimiter, async (req, res) => {
   try {
     const { credential, preferredLang } = req.body || {};
@@ -3188,14 +3265,6 @@ app.post('/api/admin/shop/upload', requireAuth, requireAdmin, uploadMemory.singl
     if (!buffer) return res.status(400).json({ error: 'MISSING_IMAGE' });
     const info = inspectImageBuffer(buffer);
     if (!info) return res.status(400).json({ error: 'UNSUPPORTED_IMAGE_FORMAT' });
-    // All avatar frames use the same exact 150x150 source canvas; bytes are forwarded unchanged.
-    if (info.width !== 150 || info.height !== 150) {
-      return res.status(400).json({
-        error: 'FRAME_DIMENSIONS_INVALID',
-        message: 'Avatar frames must be exactly 150x150 pixels.',
-        detected: { width: info.width, height: info.height },
-      });
-    }
     const uploaded = await uploadImageToHost(buffer, info, req.user.id, `frame-${Date.now()}`);
     res.status(201).json(uploaded);
   } catch (err) {
@@ -3218,13 +3287,6 @@ app.post('/api/admin/shop/upload-avatar', requireAuth, requireAdmin, uploadMemor
     }
     if (countGifFrames(buffer) < 2) {
       return res.status(400).json({ error: 'AVATAR_GIF_NOT_ANIMATED' });
-    }
-    if (info.width !== 150 || info.height !== 150) {
-      return res.status(400).json({
-        error: 'AVATAR_DIMENSIONS_INVALID',
-        message: 'Shop avatars must be animated GIFs exactly 150x150 pixels.',
-        detected: { width: info.width, height: info.height },
-      });
     }
     const uploaded = await uploadImageToHost(buffer, info, req.user.id, `shop-avatar-${Date.now()}`);
     res.status(201).json(uploaded);

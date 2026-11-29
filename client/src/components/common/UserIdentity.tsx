@@ -3,6 +3,7 @@ import { FaChessKing } from 'react-icons/fa6';
 import type { ShopItem } from '../../types';
 import { resolveAssetUrl } from '../../utils/api';
 import { getUsernameEffectProps } from '../../utils/usernameEffects';
+import { RatingBadge } from './RatingBadge';
 
 interface UserIdentityProps {
   username?: string;
@@ -46,7 +47,7 @@ export const AvatarWithFrame: React.FC<{
       : frame?.frameShape === 'pixel'
       ? 'rounded-none'
       : 'rounded-md';
-  const avatarInset = frameSrc ? 'inset-[0.667%]' : 'inset-0';
+  const avatarInset = frameSrc ? 'inset-[1px]' : 'inset-0';
 
   return (
     <div className={`relative shrink-0 select-none ${s.box}`}>
@@ -111,9 +112,7 @@ export const UserIdentity: React.FC<UserIdentityProps> = ({
         <div className="flex items-center gap-1.5 min-w-0">
           <UsernameStyled displayName={displayName} effect={effect} className={s.text} />
           {showRating && rating !== undefined && (
-            <span className="shrink-0 rounded apk-elevated px-1.5 py-0.5 font-mono text-[11px] font-bold txt-secondary">
-              {Math.round(rating)}
-            </span>
+            <RatingBadge rating={rating} />
           )}
         </div>
         {username && <span className={`${s.sub} txt-muted truncate`}>@{username}</span>}

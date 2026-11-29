@@ -20,6 +20,7 @@ import { useSettings } from '../../context/SettingsContext';
 import { useSocket } from '../../context/SocketContext';
 import type { Language } from '../../types';
 import { AvatarWithFrame } from '../common/UserIdentity';
+import { RatingBadge } from '../common/RatingBadge';
 
 export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user } = useAuth();
@@ -179,7 +180,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                   <FaCoins className="h-3 w-3" />
                   <span>{user.coins}</span>
                   <span className="txt-muted">•</span>
-                  <span className="text-[#81B64C]">{user.rating}</span>
+                  <RatingBadge rating={user.rating} />
                 </div>
               </div>
             </button>
