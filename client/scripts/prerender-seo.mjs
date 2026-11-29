@@ -10,7 +10,7 @@ if (!fs.existsSync(baseIndexPath)) {
 }
 
 const baseHtml = fs.readFileSync(baseIndexPath, 'utf8');
-const siteUrl = (process.env.VITE_PUBLIC_SITE_URL || 'https://farzin-chess.pages.dev').replace(/\/$/, '');
+const siteUrl = 'https://chess.vebox.uz';
 
 const ROUTES = [
   {

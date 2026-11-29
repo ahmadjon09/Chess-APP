@@ -66,7 +66,7 @@ A mobile-first chess platform PWA built in **O'zbekcha**, **Русский**, an
 
 2. **Frontend (`http://0.0.0.0:5173`):**
    ```bash
-   cd client && cp .env.example .env && npm install && npm run dev
+   cd client && npm install && npm run dev
    ```
 
 3. **Production Build (`client/dist`):**
@@ -101,7 +101,7 @@ In the Hugging Face Space **Settings → Variables & Secrets**, set:
 
 Create a **Pages** project connected to this repository (not a Workers project). In the Pages build settings use root directory `client`, build command `npm run build`, and output directory `dist`. Pages Git integration publishes the build automatically; do not use `npx wrangler deploy` or a Worker. If using a separate direct-upload workflow instead, use `npx wrangler pages deploy dist --project-name <your-pages-project>` after building, not `wrangler deploy`.
 
-Pages serves this React SPA directly, with no Pages Functions, Worker or Cloudflare proxy. There is no root `404.html` or catch-all `_redirects` rule, so Pages uses its built-in SPA fallback. Set the Pages build variable `VITE_API_URL` to the Hugging Face Space origin (for example `https://your-space.hf.space`), and set `VITE_PUBLIC_SITE_URL` to the public Pages origin. Set `CORS_ORIGINS` in the Space to the exact frontend origins (including preview origins if needed). The browser connects directly to the Space for API and Socket.IO traffic. For local development, `client/.env.example` points directly to the local backend.
+Pages serves this React SPA directly, with no Pages Functions, Worker or Cloudflare proxy. There is no root `404.html` or catch-all `_redirects` rule, so Pages uses its built-in SPA fallback. The frontend origin `https://chess.vebox.uz` and API origin `https://johny7d-chessapp.hf.space` are configured in code, so no Pages URL variables or CORS variable are needed for these domains. The browser connects directly to the Space for API and Socket.IO traffic, including during local frontend development. Additional frontend origins can be configured through `CORS_ORIGINS` in the Space when necessary. Production secrets such as JWT keys and database credentials must still be configured securely in the Space.
 
 An existing **Workers** project/build must be replaced with a Pages project in the Cloudflare dashboard; changes in this repository cannot change the project type or its deployment command.
 
