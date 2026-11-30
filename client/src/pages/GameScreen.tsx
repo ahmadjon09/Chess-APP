@@ -1,6 +1,7 @@
 import { CustomSelect } from '../components/common/CustomSelect';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useBlocker, useNavigate, useParams } from 'react-router-dom';
+import * as Dialog from '@radix-ui/react-dialog';
 import { Chess } from 'chess.js';
 import {
   RiArrowLeftSLine,
@@ -88,6 +89,8 @@ export const GameScreen: React.FC = () => {
   const [confirmResign, setConfirmResign] = useState(false);
   const [flipped, setFlipped] = useState(false);
   const [resultModalOpen, setResultModalOpen] = useState(false);
+  const [showResignation, setShowResignation] = useState(false);
+  const [leaving, setLeaving] = useState(false);
   const shownOnlineResultRef = useRef<string | null>(null);
   const resultTimerRef = useRef<ReturnType<typeof createResultTimer> | null>(null);
   if (!resultTimerRef.current) resultTimerRef.current = createResultTimer(() => setResultModalOpen(true));
@@ -153,6 +156,16 @@ export const GameScreen: React.FC = () => {
     }
     return onlineSide;
   }, [onlineState, onlineSide, user]);
+
+  const guardGame = Boolean(myOnlineSide && onlineState?.status === 'active');
+  const blocker = useBlocker(({ currentLocation, nextLocation }) => guardGame && currentLocation.pathname !== nextLocation.pathname);
+  useEffect(() => {
+    if (!guardGame) return;
+    const beforeUnload = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
+    window.addEventListener('beforeunload', beforeUnload);
+    return () => window.removeEventListener('beforeunload', beforeUnload);
+  }, [guardGame]);
+  useEffect(() => { setShowResignation(false); }, [roomId]);
 
   // Online Socket Room Subscription: join on first mount and on every transport reconnect.
   useEffect(() => {
@@ -290,6 +303,7 @@ export const GameScreen: React.FC = () => {
       if (payload.ratingDelta) setRatingDelta(payload.ratingDelta);
       if (payload.coinRewards) setCoinRewards(payload.coinRewards);
       if (shownOnlineResultRef.current !== payload.game.id && payload.game.status === 'completed') {
+        if (payload.game.termination === 'resignation') setShowResignation(true);
         shownOnlineResultRef.current = payload.game.id;
         showResultAfterMove();
       }
@@ -572,6 +586,19 @@ export const GameScreen: React.FC = () => {
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+      <Dialog.Root open={blocker.state === 'blocked'} onOpenChange={(open) => { if (!open && !leaving && blocker.state === 'blocked') blocker.reset(); }}>
+        <Dialog.Portal><Dialog.Overlay className="fixed inset-0 z-[200] bg-black/70" /><Dialog.Content className="fixed left-1/2 top-1/2 z-[201] w-[calc(100%-2rem)] max-w-sm -translate-x-1/2 -translate-y-1/2 rounded-xl apk-surface p-5 shadow-2xl focus:outline-none">
+          <Dialog.Title className="text-lg font-black">{t.game.confirmResign}</Dialog.Title>
+          <Dialog.Description className="mt-2 text-sm txt-muted">{lang === 'uz' ? 'Sahifadan chiqish uchun avval taslim bo‘ling. Ilovani yopsangiz, qaytganingizda faol o‘yinga ulanasiz.' : lang === 'ru' ? 'Чтобы перейти на другую страницу, сначала сдайте партию. Вернувшись в приложение, вы снова подключитесь к активной игре.' : 'To leave this page, resign first. If you close the app, you can reconnect to the active game.'}</Dialog.Description>
+          <div className="mt-5 flex gap-2"><button type="button" disabled={leaving} className="btn-chess-secondary flex-1 rounded-lg py-2" onClick={() => blocker.state === 'blocked' && blocker.reset()}>{t.common.cancel}</button><button type="button" disabled={leaving} className="btn-chess-primary flex-1 rounded-lg py-2" onClick={() => {
+            if (blocker.state !== 'blocked') return;
+            if (onlineState.status !== 'active') { blocker.proceed(); return; }
+            if (!socket || !connected) { pushToast(t.status.reconnecting, 'error'); return; }
+            setLeaving(true);
+            socket.timeout(8000).emit('game:resign', { gameId: roomId }, (err: Error | null, response?: { ok: boolean }) => { setLeaving(false); if (!err && response?.ok) blocker.proceed?.(); else { pushToast(err ? t.status.reconnecting : t.common.error, 'error'); if (socket.connected) socket.emit('game:join', { gameId: roomId }); } });
+          }}>{leaving ? t.common.loading : t.game.resign}</button></div>
+        </Dialog.Content></Dialog.Portal>
+      </Dialog.Root>
       {/* Board Column */}
       <div className="lg:col-span-7 xl:col-span-8 space-y-2 max-w-[580px] w-full mx-auto">
         {!connected && (
@@ -620,6 +647,7 @@ export const GameScreen: React.FC = () => {
             onMove={handleMove}
           />
 
+          {showResignation && !resultModalOpen && finalReason === 'resignation' && <div role="status" className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center gap-2 rounded-lg bg-black/55 text-center text-white"><span className="resignation-flag text-6xl" aria-hidden="true">🏳️</span><strong className="text-lg sm:text-xl">{(finalResult === '1-0' ? onlineState.black : onlineState.white).displayName} {lang === 'uz' ? 'taslim bo‘ldi' : lang === 'ru' ? 'сдался' : 'resigned'}</strong><span className="text-sm">{(finalResult === '1-0' ? onlineState.white : onlineState.black).displayName} · {lang === 'uz' ? 'g‘alaba' : lang === 'ru' ? 'победа' : 'wins'}</span></div>}
           {!isGameActive && <GameAnalysisBadge data={analysis} ply={currentPlyIdx} />}
           {incomingDrawOffer && isGameActive && (
             <div className="mt-2 rounded-lg bg-amber-500/15 border border-amber-500/40 p-3 flex items-center justify-between gap-2 text-xs">

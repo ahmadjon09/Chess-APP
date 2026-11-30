@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useEffect } from 'react';
-import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { createBrowserRouter, RouterProvider, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { ToastProvider } from './context/ToastContext';
 import { SettingsProvider, useSettings } from './context/SettingsContext';
 import { AuthProvider } from './context/AuthContext';
@@ -111,6 +111,8 @@ const AppRoutes: React.FC = () => {
   );
 };
 
+const router = createBrowserRouter([{ path: '*', element: <AppRoutes /> }]);
+
 export const App: React.FC = () => {
   return (
     <SWRConfig
@@ -124,17 +126,15 @@ export const App: React.FC = () => {
         shouldRetryOnError: false,
       }}
     >
-      <BrowserRouter>
         <ToastProvider>
           <SettingsProvider>
             <AuthProvider>
               <SocketProvider>
-                <AppRoutes />
+                <RouterProvider router={router} />
               </SocketProvider>
             </AuthProvider>
           </SettingsProvider>
         </ToastProvider>
-      </BrowserRouter>
     </SWRConfig>
   );
 };
