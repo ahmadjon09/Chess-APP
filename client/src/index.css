@@ -256,12 +256,28 @@
 
 /* Ratings: subtle, low-cost gradients with strong contrast in both themes. */
 .rating-badge {
+  position: relative; overflow: hidden; isolation: isolate;
   display: inline-flex; align-items: center; gap: .3rem; white-space: nowrap;
   border: 1px solid rgba(129, 182, 76, .32); border-radius: .5rem;
   padding: .16rem .42rem; color: var(--text-primary);
   background: linear-gradient(135deg, rgba(129, 182, 76, .17), rgba(129, 182, 76, .04));
   font: 800 .7rem/1.2 ui-monospace, monospace; letter-spacing: .01em;
 }
+/* Decorative absolutely-positioned pieces behind the number (never intercept clicks). */
+.rating-badge::before {
+  content: ''; position: absolute; z-index: -1; pointer-events: none;
+  right: -18%; top: 50%; width: 62%; aspect-ratio: 1; transform: translateY(-50%);
+  background: url('/pieces/neo/wN.svg') center / contain no-repeat;
+  opacity: .16;
+}
+.rating-badge::after {
+  content: ''; position: absolute; z-index: -1; pointer-events: none;
+  left: -14%; top: 50%; width: 52%; aspect-ratio: 1; transform: translateY(-50%) scaleX(-1);
+  background: url('/pieces/neo/bN.svg') center / contain no-repeat;
+  opacity: .10;
+}
+.rating-badge-large::before { width: 46%; right: -8%; opacity: .22; }
+.rating-badge-large::after { width: 40%; left: -6%; opacity: .14; }
 .rating-badge-icon { color: #81b64c; width: .8rem; height: .8rem; flex: none; }
 .rating-badge-large { font-size: 1.15rem; padding: .4rem .65rem; }
 .rating-badge-large .rating-badge-icon { width: 1rem; height: 1rem; }
@@ -279,9 +295,9 @@
 .resignation-flag { animation: resignationFlag 800ms ease-out both; }
 @media (prefers-reduced-motion: reduce) { .resignation-flag { animation: none; } }
 
-/* Original Farzin atmosphere: shop backgrounds remain quiet behind readable surfaces. */
+/* Original Farzin atmosphere: shop backgrounds fill the whole screen (cover), never letterboxed. */
 .farzin-scene { position: relative; isolation: isolate; }
-.farzin-scene::before { content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none; background-color: var(--bg-canvas); background-image: linear-gradient(rgba(6,15,25,.18), rgba(6,15,25,.28)), var(--scene-image); background-size: 100% 100%, contain; background-position: center; background-repeat: no-repeat; }
+.farzin-scene::before { content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none; background-color: #0b0d10; background-image: linear-gradient(rgba(6,15,25,.10), rgba(6,15,25,.20)), var(--scene-image); background-size: 100% 100%, cover; background-position: center; background-repeat: no-repeat; }
 .farzin-scene .apk-surface { background-color: color-mix(in srgb, var(--bg-surface) 90%, transparent); }
 
 
@@ -296,6 +312,16 @@
   -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
 }
+/* Settings toggle: turn backdrop blur off (helpful on low-end mobile devices). */
+html.no-blur .farzin-scene .apk-surface, html.no-blur .farzin-scene .apk-elevated {
+  background-color: color-mix(in srgb, var(--bg-surface) 92%, transparent);
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+/* Icons are clipped with a soft rounded cut instead of harsh squares. */
+.icon-cut { border-radius: 28%; overflow: hidden; }
+.icon-cut-full { border-radius: 999px; overflow: hidden; }
 .game-focus { min-height: 100dvh; }
 .game-focus-main { max-width: 100%; }
 @media (min-height: 480px) {

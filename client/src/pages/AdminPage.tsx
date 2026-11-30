@@ -25,6 +25,7 @@ import { useToast } from '../context/ToastContext';
 import type { AdminReport, ShopItem } from '../types';
 import { apiFetch, resolveAssetUrl } from '../utils/api';
 import { cacheImageAssets } from '../utils/offlineDb';
+import { Pagination, paginate } from '../components/common/Pagination';
 
 interface AdminUserRow {
   id: string;
@@ -92,6 +93,7 @@ export const AdminPage: React.FC = () => {
   const [coinAmounts, setCoinAmounts] = useState<Record<string, string>>({});
   const [editingShopItem, setEditingShopItem] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState<ShopEditDraft | null>(null);
+  const [userPage, setUserPage] = useState(1);
 
   const [newType, setNewType] = useState<'frame' | 'effect' | 'avatar' | 'background'>('effect');
   const [newPrice, setNewPrice] = useState(250);
@@ -542,7 +544,7 @@ export const AdminPage: React.FC = () => {
             <p className="p-8 text-center text-sm txt-muted">{t.admin.noUsers}</p>
           ) : (
             <div className="divide-y divide-[var(--border-hairline)]">
-              {filteredUsers.map((adminUser) => {
+              {paginate(filteredUsers, userPage, 15).pageItems.map((adminUser) => {
                 const rowBusy = busyId === `user:${adminUser.id}`;
                 return (
                   <div
@@ -615,6 +617,20 @@ export const AdminPage: React.FC = () => {
                   </div>
                 );
               })}
+            </div>
+          )}
+          {filteredUsers.length > 0 && (
+            <div className="border-t border-[var(--border-hairline)] px-3">
+              <Pagination
+                page={paginate(filteredUsers, userPage, 15).page}
+                pageCount={paginate(filteredUsers, userPage, 15).pageCount}
+                onChange={setUserPage}
+                labels={{
+                  prev: lang === 'uz' ? 'Oldingi' : lang === 'ru' ? 'Назад' : 'Prev',
+                  next: lang === 'uz' ? 'Keyingi' : lang === 'ru' ? 'Далее' : 'Next',
+                  page: (p, total) => `${p} / ${total}`,
+                }}
+              />
             </div>
           )}
         </section>
@@ -868,7 +884,7 @@ export const AdminPage: React.FC = () => {
                 >
                   <div className="min-w-0">
                     <div className="font-bold txt-primary">
-                      @{report.reportedUsername} — <span className="text-amber-500">{report.category}</span>
+                      @{report.reportedUsername} - <span className="text-amber-500">{report.category}</span>
                     </div>
                     <div className="mt-0.5 break-words txt-muted">
                       {report.status} • {report.details}

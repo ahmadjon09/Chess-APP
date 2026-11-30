@@ -10,6 +10,6 @@ export const LeaderboardStats: React.FC<{ entry: LeaderboardEntry; period: 'allt
     <div className="font-bold txt-primary">{labels.score}: {entry.score}</div>
     <div className="txt-muted">{period === 'alltime' ? entry.gamesPlayed : entry.periodGames} {labels.games} · {period === 'alltime' ? entry.gamesWon : entry.periodWins} {labels.wins}</div>
     {period !== 'alltime' && <div className="txt-muted">{labels.period}: {signed(entry.periodDelta)}</div>}
-    <div className="txt-muted">{labels.last}: <span className={delta == null || delta === 0 ? 'txt-muted' : delta > 0 ? 'text-[#81B64C]' : 'text-rose-500'}>{delta == null ? '—' : signed(delta)}</span></div>
+    <div className="txt-muted">{labels.last}: <span className={delta == null || delta === 0 ? 'txt-muted' : delta > 0 ? 'text-[#81B64C]' : 'text-rose-500'}>{delta == null ? '-' : signed(delta)}</span></div>
   </div>;
 };

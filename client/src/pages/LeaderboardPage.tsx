@@ -13,6 +13,7 @@ import { RatingBadge } from '../components/common/RatingBadge';
 import { MonthlyRank } from '../components/common/MonthlyRank';
 import { LeagueModal } from '../components/common/LeagueModal';
 import { LeaderboardStats } from '../components/common/LeaderboardStats';
+import { Pagination, paginate } from '../components/common/Pagination';
 
 export const LeaderboardPage: React.FC = () => {
   const { t, lang, isOnline } = useSettings();
@@ -53,6 +54,8 @@ export const LeaderboardPage: React.FC = () => {
   const showPodium = !search.trim() && filtered.length >= 3;
   const podium = showPodium ? [filtered[1], filtered[0], filtered[2]] : [];
   const listEntries = showPodium ? filtered.slice(3) : filtered;
+  const [page, setPage] = React.useState(1);
+  const { pageItems, pageCount, page: safePage } = paginate(listEntries, page, 20);
 
   return (
     <div className="space-y-4">
@@ -118,7 +121,7 @@ export const LeaderboardPage: React.FC = () => {
           <div className="p-8 text-center text-sm txt-muted">{t.leaderboard.empty}</div>
         ) : (
           <div className="divide-y divide-[var(--border-hairline)]">
-            {listEntries.map((item) => (
+            {pageItems.map((item) => (
               <button
                 key={item.id}
                 type="button"
@@ -149,11 +152,27 @@ export const LeaderboardPage: React.FC = () => {
                     frame={item.equippedFrame}
                     effect={item.equippedEffect}
                     size="sm"
+                    showOnline
+                    userId={item.id}
                   />
                 </div>
                 <div className="shrink-0 max-w-[48%]"><LeaderboardStats entry={item} period={period} lang={lang} /></div>
               </button>
             ))}
+          </div>
+        )}
+        {!loading && !error && pageCount > 1 && (
+          <div className="border-t border-[var(--border-hairline)] px-3">
+            <Pagination
+              page={safePage}
+              pageCount={pageCount}
+              onChange={setPage}
+              labels={{
+                prev: lang === 'uz' ? 'Oldingi' : lang === 'ru' ? 'Назад' : 'Prev',
+                next: lang === 'uz' ? 'Keyingi' : lang === 'ru' ? 'Далее' : 'Next',
+                page: (p, total) => `${p} / ${total}`,
+              }}
+            />
           </div>
         )}
       </div>

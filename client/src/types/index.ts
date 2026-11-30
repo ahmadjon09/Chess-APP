@@ -94,6 +94,8 @@ export interface RatingHistoryPoint {
   delta: number;
   result: string;
   opponent: string;
+  opponentRating?: number | null;
+  myRatingBefore?: number;
   timeControl: string;
 }
 

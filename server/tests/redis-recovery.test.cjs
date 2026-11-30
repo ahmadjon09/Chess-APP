@@ -20,7 +20,7 @@ async function port() { const s = net.createServer(); await new Promise(r => s.l
 test('Redis checkpoint restores an active game after a sequential server crash', { skip: !redisUrl, timeout: 30000 }, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'farzin-recovery-'));
   const root = path.resolve(__dirname, '..');
-  for (const name of ['server.js', 'accountSql.js', 'sqlAutoMerge.js', 'schema.sql', 'gifUtils.js', 'avatarStorage.js', 'gameAnalysis.js', 'mongoAnalysis.js']) fs.copyFileSync(path.join(root, name), path.join(dir, name));
+  for (const name of ['server.js', 'accountSql.js', 'sqlAutoMerge.js', 'schema.sql', 'gifUtils.js', 'avatarStorage.js', 'gameAnalysis.js', 'mongoAnalysis.js', 'chatStore.js']) fs.copyFileSync(path.join(root, name), path.join(dir, name));
   fs.symlinkSync(path.join(root, 'node_modules'), path.join(dir, 'node_modules'), 'dir');
   const p = await port();
   const redis = new Redis(redisUrl);

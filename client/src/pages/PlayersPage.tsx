@@ -24,6 +24,8 @@ import { UserIdentity } from '../components/common/UserIdentity';
 import { ColorSwatch } from '../components/common/ColorSwatch';
 import { RatingBadge } from '../components/common/RatingBadge';
 import { BioMarkdown } from '../components/common/BioMarkdown';
+import { Pagination, paginate } from '../components/common/Pagination';
+import { PlayerStatsTable } from '../components/common/PlayerStatsTable';
 
 export const PlayersPage: React.FC = () => {
   const { username } = useParams<{ username?: string }>();
@@ -42,6 +44,8 @@ export const PlayersPage: React.FC = () => {
   const [showAllFriends, setShowAllFriends] = useState(false);
   useEffect(() => setShowAllFriends(false), [username]);
   const [historyTab, setHistoryTab] = useState<'online' | 'offline'>('online');
+  const [searchPage, setSearchPage] = useState(1);
+  const [historyPage, setHistoryPage] = useState(1);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedQuery(query), 180);
@@ -185,6 +189,8 @@ export const PlayersPage: React.FC = () => {
               frame={p.equippedFrame}
               effect={p.equippedEffect}
               size="profile"
+              showOnline
+              userId={p.id}
             />
             {user && user.id !== p.id && !p.isBanned && <div className="flex flex-wrap items-center gap-2">
               {(() => {
@@ -244,6 +250,8 @@ export const PlayersPage: React.FC = () => {
         <div className="lg:col-span-2"><RatingTrajectoryChart points={portfolio.ratingHistory} /></div>
         </div>
 
+        <PlayerStatsTable rating={p.rating} breakdown={portfolio.modeBreakdown} history={portfolio.ratingHistory} />
+
         {/* Optional details preserve statistics without forcing a long mobile scroll. */}
         <details className="rounded-xl apk-surface p-4">
         <summary className="cursor-pointer text-sm font-extrabold txt-primary">{lang === 'uz' ? 'Batafsil statistika' : lang === 'ru' ? 'Подробная статистика' : 'Detailed statistics'}</summary>
@@ -296,7 +304,7 @@ export const PlayersPage: React.FC = () => {
               <p className="p-6 text-center text-xs txt-muted">{t.players.noGamesYet}</p>
             ) : (
               <div className="divide-y divide-[var(--border-hairline)]">
-                {portfolio.games.map((g) => {
+                {paginate(portfolio.games, historyPage, 15).pageItems.map((g) => {
                   const isWhite = g.whiteId === p.id;
                   const won =
                     (isWhite && g.result === '1-0') || (!isWhite && g.result === '0-1');
@@ -347,7 +355,7 @@ export const PlayersPage: React.FC = () => {
             <p className="p-6 text-center text-xs txt-muted">{t.players.noGamesYet}</p>
           ) : (
             <div className="divide-y divide-[var(--border-hairline)]">
-              {portfolio.offlineGames.map((g) => (
+              {paginate(portfolio.offlineGames, historyPage, 15).pageItems.map((g) => (
                 <div
                   key={g.id}
                   className="flex items-center justify-between gap-3 px-4 py-2.5 text-xs"
@@ -386,6 +394,20 @@ export const PlayersPage: React.FC = () => {
                   </div>
                 </div>
               ))}
+            </div>
+          )}
+          {(historyTab === 'online' ? portfolio.games.length : portfolio.offlineGames.length) > 15 && (
+            <div className="border-t border-[var(--border-hairline)] px-3">
+              <Pagination
+                page={paginate(historyTab === 'online' ? portfolio.games : portfolio.offlineGames, historyPage, 15).page}
+                pageCount={paginate(historyTab === 'online' ? portfolio.games : portfolio.offlineGames, historyPage, 15).pageCount}
+                onChange={setHistoryPage}
+                labels={{
+                  prev: lang === 'uz' ? 'Oldingi' : lang === 'ru' ? 'Назад' : 'Prev',
+                  next: lang === 'uz' ? 'Keyingi' : lang === 'ru' ? 'Далее' : 'Next',
+                  page: (p, total) => `${p} / ${total}`,
+                }}
+              />
             </div>
           )}
         </section>
@@ -430,7 +452,7 @@ export const PlayersPage: React.FC = () => {
           <div className="p-8 text-center text-sm txt-muted">{t.players.noResults}</div>
         ) : (
           <div className="divide-y divide-[var(--border-hairline)]">
-            {results.map((p) => (
+            {paginate(results, searchPage, 15).pageItems.map((p) => (
               <button
                 key={p.id}
                 type="button"
@@ -439,7 +461,7 @@ export const PlayersPage: React.FC = () => {
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <span className="w-7 text-center font-mono text-xs font-black text-amber-500 shrink-0">
-                    {p.isBanned || !p.rank ? '—' : `#${p.rank}`}
+                    {p.isBanned || !p.rank ? '-' : `#${p.rank}`}
                   </span>
                   <UserIdentity
                     displayName={p.displayName}
@@ -452,6 +474,8 @@ export const PlayersPage: React.FC = () => {
                     frame={p.equippedFrame}
                     effect={p.equippedEffect}
                     size="sm"
+                    showOnline
+                    userId={p.id}
                   />
                 </div>
                 {p.isBanned && <span className="text-xs font-bold text-rose-500">{t.admin.bannedUsers}</span>}
@@ -467,6 +491,20 @@ export const PlayersPage: React.FC = () => {
                 </div>
               </button>
             ))}
+          </div>
+        )}
+        {results.length > 0 && (
+          <div className="border-t border-[var(--border-hairline)] px-3">
+            <Pagination
+              page={paginate(results, searchPage, 15).page}
+              pageCount={paginate(results, searchPage, 15).pageCount}
+              onChange={setSearchPage}
+              labels={{
+                prev: lang === 'uz' ? 'Oldingi' : lang === 'ru' ? 'Назад' : 'Prev',
+                next: lang === 'uz' ? 'Keyingi' : lang === 'ru' ? 'Далее' : 'Next',
+                page: (p, total) => `${p} / ${total}`,
+              }}
+            />
           </div>
         )}
       </div>

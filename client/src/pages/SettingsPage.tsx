@@ -29,6 +29,7 @@ export const SettingsPage: React.FC = () => {
     showCoords,
     allowPremove,
     reduceMotion,
+    blurEnabled,
     canInstallPwa,
     isInstalledPwa,
     promptInstallPwa,
@@ -184,6 +185,7 @@ export const SettingsPage: React.FC = () => {
             { key: 'showCoords' as const, label: t.settings.coordinates, val: showCoords },
             { key: 'allowPremove' as const, label: t.settings.premove, val: allowPremove },
             { key: 'reduceMotion' as const, label: lang === 'uz' ? 'Animatsiyalarni o‘chirish' : lang === 'ru' ? 'Отключить анимации' : 'Disable animations', val: reduceMotion },
+            { key: 'blurEnabled' as const, label: lang === 'uz' ? 'Fon blur effekti' : lang === 'ru' ? 'Размытие фона' : 'Background blur', val: blurEnabled },
           ].map((row) => (
             <button
               key={row.key}

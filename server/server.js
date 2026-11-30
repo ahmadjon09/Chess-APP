@@ -1,5 +1,5 @@
 /**
- * FARZIN CHESS PLATFORM — MONOLITHIC NODE.JS SERVER
+ * FARZIN CHESS PLATFORM - MONOLITHIC NODE.JS SERVER
  * --------------------------------------------------------------------------
  * Single-file Express + Socket.IO server intentionally structured with clear
  * section boundaries for future MVC / service-layer extraction:
@@ -45,6 +45,7 @@ const { countGifFrames } = require('./gifUtils');
 const { createAvatarStorage } = require('./avatarStorage');
 const { ENGINE_VERSION, analyzePgn } = require('./gameAnalysis');
 const { connectMongoAnalysis, RETENTION_MS } = require('./mongoAnalysis');
+const { conversationIdFor, MemoryChatStore, connectMongoChat } = require('./chatStore');
 const avatarStorage = createAvatarStorage();
 
 // ============================================================================
@@ -1930,6 +1931,8 @@ class PostgresStore {
 let db = new LocalJsonStore(path.join(__dirname, '.dev-store.json'));
 let dbMode = 'local-json';
 let mongoAnalysis = null;
+let chatStore = new MemoryChatStore();
+let chatStoreMode = 'memory';
 
 async function initDatabase() {
   if (!DATABASE_URL) {
@@ -2938,6 +2941,7 @@ function buildPlayerPortfolioAnalytics(user, onlineGames, offlineGames) {
     const ratingAfter = isWhite ? g.whiteRatingAfter : g.blackRatingAfter;
     const ratingBefore = isWhite ? g.whiteRatingBefore : g.blackRatingBefore;
     if (ratingAfter != null) {
+      const opponentRatingBefore = isWhite ? g.blackRatingBefore : g.whiteRatingBefore;
       ratingHistory.push({
         gameId: g.id,
         date: g.endedAt,
@@ -2945,6 +2949,8 @@ function buildPlayerPortfolioAnalytics(user, onlineGames, offlineGames) {
         delta: ratingBefore != null ? Math.round(ratingAfter - ratingBefore) : 0,
         result: g.result,
         opponent: isWhite ? g.blackName : g.whiteName,
+        opponentRating: opponentRatingBefore != null ? Math.round(opponentRatingBefore) : null,
+        myRatingBefore: ratingBefore != null ? Math.round(ratingBefore) : Math.round(ratingAfter),
         timeControl: g.timeControl,
       });
     }
@@ -3087,6 +3093,95 @@ app.delete('/api/friends/:id', requireAuth, async (req, res) => {
     io.to(`user:${relation.requesterId === req.user.id ? relation.addresseeId : relation.requesterId}`).emit('friends:changed');
     res.json({ ok: true });
   } catch (err) { console.error('[FRIEND DELETE]', err.message); res.status(500).json({ error: 'INTERNAL_ERROR' }); }
+});
+
+// Presence: batch online lookup for any visible user list (friends, chat, profiles).
+app.get('/api/presence', requireAuth, async (req, res) => {
+  try {
+    const ids = String(req.query.ids || '').split(',').map((s) => s.trim()).filter(Boolean).slice(0, 100);
+    res.json({ online: Object.fromEntries(ids.map((id) => [id, isUserOnline(id)])) });
+  } catch (err) { console.error('[PRESENCE]', err.message); res.status(500).json({ error: 'INTERNAL_ERROR' }); }
+});
+
+// Friend chat: conversation list (last message + unread counts).
+app.get('/api/chats', requireAuth, async (req, res) => {
+  try {
+    const relations = await db.listFriendsWithUsers(req.user.id);
+    const friends = relations.filter((f) => f.status === 'accepted');
+    const items = await db.listShopItems(true);
+    const itemMap = new Map(items.map((i) => [i.id, i]));
+    const { lastByConv, unreadByConv } = await chatStore.listConversations(req.user.id, friends.map((f) => f.other.id));
+    const conversations = friends.map((f) => {
+      const other = f.other;
+      const convId = conversationIdFor(req.user.id, other.id);
+      const last = lastByConv.get(convId) || null;
+      return {
+        user: {
+          id: other.id, username: other.username, displayName: other.displayName,
+          avatarUrl: other.avatarUrl || null, rating: Math.round(other.rating),
+          isBanned: Boolean(other.isBanned),
+          equippedFrame: other.equippedFrameId ? itemMap.get(other.equippedFrameId) || null : null,
+          equippedEffect: other.equippedEffectId ? itemMap.get(other.equippedEffectId) || null : null,
+          equippedAvatar: other.equippedAvatarId ? itemMap.get(other.equippedAvatarId) || null : null,
+        },
+        online: isUserOnline(other.id),
+        unread: unreadByConv.get(convId) || 0,
+        lastMessage: last ? { text: last.text, ts: last.ts, from: last.from } : null,
+      };
+    });
+    conversations.sort((a, b) => (b.lastMessage?.ts || 0) - (a.lastMessage?.ts || 0));
+    res.json({ conversations });
+  } catch (err) { console.error('[CHATS LIST]', err.message); res.status(500).json({ error: 'INTERNAL_ERROR' }); }
+});
+
+async function loadChatPeer(userId, otherId) {
+  if (!/^[0-9a-f-]{36}$/i.test(String(otherId || ''))) return null;
+  const relations = await db.listFriendsWithUsers(userId);
+  const relation = relations.find((f) => f.status === 'accepted' && f.other.id === otherId);
+  return relation ? relation.other : null;
+}
+
+// Messages: only one conversation window is fetched at a time (cursor paging),
+// so the client never downloads every chat history up front.
+app.get('/api/chats/:userId/messages', requireAuth, async (req, res) => {
+  try {
+    const peer = await loadChatPeer(req.user.id, req.params.userId);
+    if (!peer) return res.status(404).json({ error: 'CONVERSATION_NOT_FOUND' });
+    const before = req.query.before != null && Number.isFinite(Number(req.query.before)) ? Number(req.query.before) : null;
+    const limit = Math.min(60, Math.max(5, Number(req.query.limit) || 30));
+    const messages = await chatStore.getMessages(conversationIdFor(req.user.id, peer.id), before, limit);
+    res.json({ messages, peer: { id: peer.id, username: peer.username, displayName: peer.displayName, avatarUrl: peer.avatarUrl || null } });
+  } catch (err) { console.error('[CHAT MESSAGES]', err.message); res.status(500).json({ error: 'INTERNAL_ERROR' }); }
+});
+
+app.post('/api/chats/:userId/read', requireAuth, async (req, res) => {
+  try {
+    const peer = await loadChatPeer(req.user.id, req.params.userId);
+    if (!peer) return res.status(404).json({ error: 'CONVERSATION_NOT_FOUND' });
+    const count = await chatStore.markRead(req.user.id, peer.id);
+    io.to(`user:${peer.id}`).emit('chat:read', { by: req.user.id });
+    res.json({ ok: true, count });
+  } catch (err) { console.error('[CHAT READ]', err.message); res.status(500).json({ error: 'INTERNAL_ERROR' }); }
+});
+
+app.post('/api/chats/:userId/messages', requireAuth, async (req, res) => {
+  try {
+    const peer = await loadChatPeer(req.user.id, req.params.userId);
+    if (!peer) return res.status(404).json({ error: 'CONVERSATION_NOT_FOUND' });
+    const clean = String(req.body?.text || '').trim().replace(/[<>]/g, '').slice(0, 500);
+    if (!clean) return res.status(400).json({ error: 'INVALID_MESSAGE' });
+    const row = await chatStore.saveMessage({
+      conversation: conversationIdFor(req.user.id, peer.id),
+      from: req.user.id,
+      to: peer.id,
+      text: clean,
+      ts: Date.now(),
+    });
+    const payload = { id: `${row.conversation}:${row.seq}`, from: row.from, to: row.to, text: row.text, ts: row.ts };
+    io.to(`user:${peer.id}`).emit('chat:message', payload);
+    io.to(`user:${req.user.id}`).emit('chat:message', payload);
+    res.status(201).json({ message: payload });
+  } catch (err) { console.error('[CHAT POST]', err.message); res.status(500).json({ error: 'INTERNAL_ERROR' }); }
 });
 
 app.get('/api/players/:username', async (req, res) => {
@@ -4082,6 +4177,45 @@ function getSocketIdentityKey(socket) {
   return socket.data.userId ? `u:${socket.data.userId}` : `g:${socket.data.guestId}`;
 }
 
+// Live presence: userId -> open socket count (per process). Friends are
+// notified on the 0<->1 transition so clients can render online dots.
+const onlineUserSockets = new Map();
+
+function isUserOnline(userId) {
+  return (onlineUserSockets.get(String(userId)) || 0) > 0;
+}
+
+async function notifyFriendsPresence(userId, online) {
+  try {
+    const relations = await db.listFriendships(String(userId));
+    for (const rel of relations) {
+      if (rel.status !== 'accepted') continue;
+      const friendId = rel.requesterId === userId ? rel.addresseeId : rel.requesterId;
+      io.to(`user:${friendId}`).emit('presence:update', { userId, online });
+    }
+  } catch {
+    // presence notifications are best-effort
+  }
+}
+
+function retainUserSocket(userId) {
+  const key = String(userId);
+  const prev = onlineUserSockets.get(key) || 0;
+  onlineUserSockets.set(key, prev + 1);
+  if (prev === 0) void notifyFriendsPresence(key, true);
+}
+
+function releaseUserSocket(userId) {
+  const key = String(userId);
+  const prev = onlineUserSockets.get(key) || 0;
+  if (prev <= 1) {
+    onlineUserSockets.delete(key);
+    if (prev === 1) void notifyFriendsPresence(key, false);
+  } else {
+    onlineUserSockets.set(key, prev - 1);
+  }
+}
+
 function removeSocketFromQueues(socketId) {
   for (const [tc, queue] of matchmakingQueues.entries()) {
     const filtered = queue.filter((e) => e.socketId !== socketId);
@@ -4090,7 +4224,11 @@ function removeSocketFromQueues(socketId) {
 }
 
 io.on('connection', (socket) => {
-  if (socket.data.userId) socket.join(`user:${socket.data.userId}`);
+  if (socket.data.userId) {
+    socket.join(`user:${socket.data.userId}`);
+    retainUserSocket(socket.data.userId);
+    socket.data.presenceUserId = String(socket.data.userId);
+  }
   // Wrap registered event handlers rather than Socket.IO middleware so asynchronous
   // DB/Redis waits are included. The ack and payload are passed through unchanged.
   if (PERF_LOG) {
@@ -4127,8 +4265,16 @@ io.on('connection', (socket) => {
       if (user && !user.isBanned) {
         const previousIdentityKey = getSocketIdentityKey(socket);
         if (socket.data.userId && socket.data.userId !== user.id) socket.leave(`user:${socket.data.userId}`);
+        if (socket.data.presenceUserId && socket.data.presenceUserId !== String(user.id)) {
+          releaseUserSocket(socket.data.presenceUserId);
+          socket.data.presenceUserId = null;
+        }
         socket.data.userId = user.id;
         socket.join(`user:${user.id}`);
+        if (!socket.data.presenceUserId) {
+          socket.data.presenceUserId = String(user.id);
+          retainUserSocket(user.id);
+        }
         socket.data.username = user.username;
         const nextIdentityKey = getSocketIdentityKey(socket);
         if (previousIdentityKey !== nextIdentityKey) {
@@ -4536,11 +4682,60 @@ io.on('connection', (socket) => {
     if (typeof ack === 'function') ack({ ok: true });
   });
 
+  // Friend direct messages: persist to the chat store, then push in realtime
+  // to both participants (Telegram-style delivery).
+  socket.on('chat:send', async ({ toUserId, text, clientId } = {}, ack) => {
+    const reject = (reason) => {
+      if (typeof ack === 'function') ack({ ok: false, reason });
+      else socket.emit('error:toast', { code: reason });
+    };
+    if (!socket.data.userId) return reject('LOGIN_REQUIRED');
+    if (!(await allowSocketEvent(`dm:${socket.id}`, 20, 10))) return reject('CHAT_RATE_LIMITED');
+    const clean = String(text || '').trim().replace(/[<>]/g, '').slice(0, 500);
+    if (!clean) return reject('INVALID_MESSAGE');
+    try {
+      const peer = await loadChatPeer(socket.data.userId, toUserId);
+      if (!peer) return reject('CONVERSATION_NOT_FOUND');
+      const row = await chatStore.saveMessage({
+        conversation: conversationIdFor(socket.data.userId, peer.id),
+        from: socket.data.userId,
+        to: peer.id,
+        text: clean,
+        ts: Date.now(),
+        ...(typeof clientId === 'string' && /^[a-zA-Z0-9_-]{1,80}$/.test(clientId) ? { clientId } : {}),
+      });
+      const payload = { id: `${row.conversation}:${row.seq}`, from: row.from, to: row.to, text: row.text, ts: row.ts, clientId: row.clientId };
+      io.to(`user:${peer.id}`).emit('chat:message', payload);
+      io.to(`user:${socket.data.userId}`).emit('chat:message', payload);
+      if (typeof ack === 'function') ack({ ok: true, message: payload });
+    } catch (err) {
+      console.error('[CHAT SEND]', err.message);
+      reject('SEND_FAILED');
+    }
+  });
+
+  socket.on('chat:typing', async ({ toUserId } = {}, ack) => {
+    if (!socket.data.userId || !toUserId) {
+      if (typeof ack === 'function') ack({ ok: false });
+      return;
+    }
+    if (!(await allowSocketEvent(`dmt:${socket.id}`, 30, 10))) {
+      if (typeof ack === 'function') ack({ ok: false, reason: 'RATE_LIMITED' });
+      return;
+    }
+    io.to(`user:${toUserId}`).emit('chat:typing', { from: socket.data.userId });
+    if (typeof ack === 'function') ack({ ok: true });
+  });
+
   socket.on('disconnect', async () => {
     for (const scope of ['mm', 'ch', 'mv', 'chat']) {
       memoryRedisFallback.del(`rl:ws:${scope}:${socket.id}`);
     }
     removeSocketFromQueues(socket.id);
+    if (socket.data.presenceUserId) {
+      releaseUserSocket(socket.data.presenceUserId);
+      socket.data.presenceUserId = null;
+    }
     Promise.resolve(redisClient.srem('presence:online', getSocketIdentityKey(socket))).catch(() => {});
     for (const [code, room] of challengeRooms) {
       if (room.creatorSocketId === socket.id) {
@@ -4693,8 +4888,23 @@ const clockSweeperTimer = setInterval(async () => {
 async function start() {
   await initDatabase();
   if (process.env.MONGODB_URI) {
-    mongoAnalysis = await connectMongoAnalysis(process.env.MONGODB_URI, process.env.MONGODB_DB);
-    console.log('[MONGO] Analysis store connected');
+    try {
+      mongoAnalysis = await connectMongoAnalysis(process.env.MONGODB_URI, process.env.MONGODB_DB);
+      console.log('[MONGO] Analysis store connected');
+    } catch (err) {
+      console.warn('[MONGO] Analysis store unavailable:', err.message);
+    }
+    try {
+      chatStore = await connectMongoChat(process.env.MONGODB_URI, process.env.MONGODB_DB);
+      chatStoreMode = 'mongodb';
+      console.log('[MONGO] Chat store connected');
+    } catch (err) {
+      chatStore = new MemoryChatStore();
+      chatStoreMode = 'memory';
+      console.warn('[MONGO] Chat store unavailable, using memory:', err.message);
+    }
+  } else {
+    await chatStore.init();
   }
   await initRedis();
   const host = process.env.HOST || '0.0.0.0';
@@ -4713,6 +4923,7 @@ function shutdown(sig) {
   io.close();
   server.close(async () => {
     await mongoAnalysis?.close().catch((err) => console.warn('[MONGO CLOSE]', err.message));
+    await chatStore?.close().catch((err) => console.warn('[CHAT CLOSE]', err.message));
     process.exit(0);
   });
   setTimeout(() => process.exit(1), 5000).unref();

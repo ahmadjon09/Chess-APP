@@ -6,6 +6,7 @@ import { ChessBoard } from '../components/chess/ChessBoard';
 import { PlaybackBar } from '../components/chess/PlaybackBar';
 import { CustomSelect } from '../components/common/CustomSelect';
 import { GameAnalysisBadge, useGameAnalysis } from '../components/review/GameAnalysis';
+import { GameReport } from '../components/review/GameReport';
 import { useSettings } from '../context/SettingsContext';
 import type { PlayerPortfolioResponse, ShopItem } from '../types';
 import { ColorSwatch } from '../components/common/ColorSwatch';
@@ -68,6 +69,7 @@ export const ReplayContent: React.FC<{ game: ReplayGame; analysisGameId: string 
         <div className="grid max-h-80 grid-cols-2 gap-1 overflow-y-auto">{moves.map((move, i) => <button type="button" key={i} onClick={() => { setPlaying(false); setPly(i + 1); }} className={`rounded px-2 py-1.5 text-left text-sm ${ply === i + 1 ? 'bg-[#81B64C] text-white' : 'apk-elevated'}`}>{Math.floor(i / 2) + 1}{i % 2 ? '...' : '.'} {move.san}{analysis?.analysis?.annotations.find((item) => item.ply === i + 1)?.symbol || ''}</button>)}</div>
       </div>
     </div>
+    <GameReport data={analysis} whiteName={game.whiteName} blackName={game.blackName} />
   </div>;
 };
 

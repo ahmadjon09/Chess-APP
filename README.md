@@ -1,4 +1,4 @@
-# FARZIN — Chess Platform PWA
+# FARZIN - Chess Platform PWA
 
 A mobile-first chess platform PWA built in **O'zbekcha**, **Русский**, and **English**, featuring a high-contrast Chess.com-inspired Dark/Light interface, smooth piece glide animations, acoustic wooden sound effects, real-time Socket.IO multiplayer, offline Web Worker AI, automatic offline game syncing, player search & rich portfolios, Wi-Fi/Hotspot QR WebRTC + Chrome Web Bluetooth P2P play, Glicko-2 rankings, coin economy, rectangular `≤150×150` avatar frames, username CSS effects, and an Admin console.
 

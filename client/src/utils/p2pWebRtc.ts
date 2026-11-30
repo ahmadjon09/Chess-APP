@@ -384,7 +384,7 @@ function waitIceGatheringComplete(pc: RTCPeerConnection, hardTimeoutMs = 1800): 
         hostGraceTimer = setTimeout(finish, 850);
       }
       if (ev.candidate.candidate.includes(' typ srflx ')) {
-        // STUN succeeded — wait briefly for remaining interfaces, then finish fast.
+        // STUN succeeded - wait briefly for remaining interfaces, then finish fast.
         if (hostGraceTimer) clearTimeout(hostGraceTimer);
         hostGraceTimer = setTimeout(finish, 200);
       }
