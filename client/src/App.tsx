@@ -7,6 +7,8 @@ import { SocketProvider, useSocket } from './context/SocketContext';
 import { AppShell } from './components/layout/AppShell';
 import { HomePage } from './pages/HomePage';
 import { GameScreen } from './pages/GameScreen';
+import { LocalGamePage } from './pages/LocalGamePage';
+import { LocalConnectionModal } from './components/modals/LocalConnectionModal';
 import { WatchPage } from './pages/WatchPage';
 const ReplayPage = lazy(() => import('./pages/ReplayPage').then((m) => ({ default: m.ReplayPage })));
 const OnlineReplayPage = lazy(() => import('./pages/ReplayPage').then((m) => ({ default: m.OnlineReplayPage })));
@@ -64,13 +66,13 @@ const AppRoutes: React.FC = () => {
         <Route path="/uz" element={<SeoLangSync forceLang="uz" />} />
         <Route path="/ru" element={<SeoLangSync forceLang="ru" />} />
         <Route path="/play/bot" element={<Navigate to="/play/new" replace />} />
-        <Route path="/play/local" element={<Navigate to="/play/new" replace />} />
+        <Route path="/play/local" element={<HomePage />} />
         <Route path="/play/*" element={<HomePage />} />
         <Route path="/settings" element={<HomePage />} />
         <Route path="/auth/*" element={<ProfilePage />} />
         <Route path="/game/bot" element={<Navigate to="/play/new" replace />} />
         <Route path="/game/passplay" element={<Navigate to="/play/new" replace />} />
-        <Route path="/game/p2p" element={<Navigate to="/play/new" replace />} />
+        <Route path="/game/p2p" element={<LocalGamePage />} />
         <Route path="/game/ble" element={<Navigate to="/play/new" replace />} />
         <Route path="/game/:roomId" element={<GameScreen />} />
         <Route path="/game/:roomId/review" element={<Suspense fallback={null}><OnlineReplayPage /></Suspense>} />
@@ -96,6 +98,7 @@ const AppRoutes: React.FC = () => {
       {isModalRoute && (
         <Routes>
           <Route path="/play/new" element={<OnlineMatchmakingModal initialTab="queue" />} />
+          <Route path="/play/local" element={<LocalConnectionModal />} />
           <Route path="/play/friend" element={<OnlineMatchmakingModal initialTab="friend" />} />
           <Route path="/settings" element={<SettingsModal />} />
           <Route path="/auth/login" element={<AuthModal initialMode="login" />} />
