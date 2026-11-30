@@ -38,23 +38,6 @@ function openDb(): Promise<IDBDatabase> {
   });
 }
 
-export async function saveOfflineGame(record: OfflineGameRecord) {
-  try {
-    const db = await openDb();
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction('offline_games', 'readwrite');
-      tx.objectStore('offline_games').put({ synced: false, ...record });
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-    });
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('farzin:offline-game-saved'));
-    }
-  } catch {
-    // ignore storage quota errors
-  }
-}
-
 export async function listOfflineGames(limit = 30): Promise<OfflineGameRecord[]> {
   try {
     const db = await openDb();
@@ -71,39 +54,6 @@ export async function listOfflineGames(limit = 30): Promise<OfflineGameRecord[]>
     });
   } catch {
     return [];
-  }
-}
-
-export async function listUnsyncedOfflineGames(): Promise<OfflineGameRecord[]> {
-  try {
-    const all = await listOfflineGames(200);
-    return all.filter((g) => !g.synced);
-  } catch {
-    return [];
-  }
-}
-
-export async function markOfflineGamesSynced(ids: string[]) {
-  if (!ids.length) return;
-  try {
-    const idSet = new Set(ids);
-    const db = await openDb();
-    await new Promise<void>((resolve) => {
-      const tx = db.transaction('offline_games', 'readwrite');
-      const store = tx.objectStore('offline_games');
-      const req = store.getAll();
-      req.onsuccess = () => {
-        for (const rec of (req.result || []) as OfflineGameRecord[]) {
-          if (idSet.has(rec.id)) {
-            store.put({ ...rec, synced: true });
-          }
-        }
-      };
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
-    });
-  } catch {
-    // ignore
   }
 }
 
