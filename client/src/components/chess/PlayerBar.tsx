@@ -5,6 +5,7 @@ import type { GamePlayerMeta, PieceThemeId } from '../../types';
 import { UserIdentity } from '../common/UserIdentity';
 import { ChessPieceSvg } from './ChessPieces';
 import { useSettings } from '../../context/SettingsContext';
+import { ColorSwatch } from '../common/ColorSwatch';
 import type { CapturedPiece } from '../../utils/capturedPieces';
 
 interface PlayerBarProps {
@@ -53,7 +54,6 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
   captured = [],
 }) => {
   const { lang } = useSettings();
-  const colorLabel = color === 'w' ? (lang === 'uz' ? 'Oq' : lang === 'ru' ? 'Белые' : 'White') : (lang === 'uz' ? 'Qora' : lang === 'ru' ? 'Чёрные' : 'Black');
   const youLabel = lang === 'uz' ? 'Siz' : lang === 'ru' ? 'Вы' : 'You';
   const turnLabel = lang === 'uz' ? 'Navbat' : lang === 'ru' ? 'Ход' : 'Turn';
   const isLowTime = !untimed && isGameActive && clockMs < 15_000;
@@ -106,9 +106,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
             size="xs"
             onClick={onPlayerClick}
           />
-          <span className={`shrink-0 inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-extrabold ${color === 'w' ? 'bg-white text-neutral-900' : 'bg-neutral-900 text-white ring-1 ring-white/30'}`}>
-            <span aria-hidden="true" className={`h-2 w-2 rounded-full ${color === 'w' ? 'bg-neutral-700' : 'bg-neutral-100'}`} />{colorLabel}
-          </span>
+          <ColorSwatch color={color} />
           {isSelf && <span className="shrink-0 text-[10px] font-bold text-[#81B64C]">{youLabel}</span>}
           {isTurn && isGameActive && <span className="sr-only" role="status">{turnLabel}: {player.displayName}</span>}
           {disconnected && (

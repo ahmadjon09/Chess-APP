@@ -1,3 +1,4 @@
+import { ColorSwatch } from '../common/ColorSwatch';
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { RiRobot2Fill } from 'react-icons/ri';
@@ -60,6 +61,8 @@ export const BotSetupModal: React.FC = () => {
               <button
                 key={opt.id}
                 type="button"
+                aria-label={opt.label}
+                aria-pressed={side === opt.id}
                 onClick={() => setSide(opt.id)}
                 className={`rounded-lg py-2.5 text-xs font-bold border transition ${
                   side === opt.id
@@ -67,7 +70,7 @@ export const BotSetupModal: React.FC = () => {
                     : 'apk-elevated txt-secondary'
                 }`}
               >
-                {opt.label}
+                <ColorSwatch color={opt.id} />
               </button>
             ))}
           </div>

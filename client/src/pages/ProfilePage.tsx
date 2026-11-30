@@ -25,9 +25,12 @@ import {
   RatingTrajectoryChart,
 } from '../components/charts/PortfolioCharts';
 import { UserIdentity } from '../components/common/UserIdentity';
+import { ColorSwatch } from '../components/common/ColorSwatch';
 import { RatingBadge } from '../components/common/RatingBadge';
 import { LoginQrScanner } from '../components/common/LoginQrScanner';
 import { CountrySelect } from '../components/common/CountrySelect';
+import { UsernameFeedback } from '../components/common/UsernameFeedback';
+import { BioMarkdown } from '../components/common/BioMarkdown';
 
 const EMPTY_BREAKDOWN: ModeBreakdown = {
   bullet: { games: 0, wins: 0, draws: 0, losses: 0 },
@@ -211,10 +214,10 @@ export const ProfilePage: React.FC = () => {
       const res = await apiFetch<{ user: UserProfile }>('/api/users/me', {
         method: 'PATCH',
         body: JSON.stringify({
-          username: username.trim(),
+          ...(username.trim() !== user.username ? { username: username.trim() } : {}),
           email: email.trim(),
           displayName: displayName.trim(),
-          bio: bio.trim(),
+          ...(bio !== (user.bio || '') ? { bio: bio.trim() } : {}),
           preferredLang: lang,
           ...(country ? { country } : {}),
         }),
@@ -268,21 +271,24 @@ export const ProfilePage: React.FC = () => {
         <button type="button" onClick={() => navigate('/profile/avatar', { state: { backgroundLocation: location } })} className="btn-chess-secondary inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-bold"><RiCameraLine />{t.profile.uploadAvatar}</button>
         <form onSubmit={saveProfile} className="rounded-xl apk-surface p-4 space-y-3">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <label className="space-y-1">
-              <span className="block text-[11px] font-bold txt-muted">{t.profile.username}</span>
+            <div className="space-y-1">
+              <label htmlFor="profile-username" className="block text-[11px] font-bold txt-muted">{t.profile.username}</label>
               <input
                 type="text"
                 required
-                minLength={3}
+                minLength={username === user.username ? 1 : 4}
                 maxLength={20}
                 pattern="[a-zA-Z0-9_]+"
                 autoComplete="username"
+                id="profile-username"
+                aria-describedby="profile-username-rules"
                 value={username}
                 onChange={(event) => setUsername(event.target.value)}
                 disabled={!isOnline || saving}
                 className="w-full rounded-lg apk-input px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#81B64C]/50 disabled:opacity-60"
               />
-            </label>
+              <UsernameFeedback id="profile-username-rules" value={username} original={user.username} enabled={location.pathname === '/profile/edit'} />
+            </div>
             <label className="space-y-1">
               <span className="block text-[11px] font-bold txt-muted">{t.profile.email}</span>
               <input
@@ -314,14 +320,14 @@ export const ProfilePage: React.FC = () => {
               <span className="block text-[11px] font-bold txt-muted">{t.profile.bio}</span>
               <textarea
                 rows={3}
-                maxLength={280}
+                maxLength={200}
                 value={bio}
                 onChange={(event) => setBio(event.target.value)}
                 disabled={!isOnline || saving}
                 placeholder={t.profile.bioPlaceholder}
                 className="w-full resize-y rounded-lg apk-input px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#81B64C]/50 disabled:opacity-60"
               />
-              <span className="block text-right text-[10px] txt-muted">{bio.length}/280</span>
+              <span className="block text-[10px] txt-muted">Markdown: **bold**, *italic*, [link](https://...)</span><span className="block text-right text-[10px] txt-muted">{bio.length}/200</span>
             </label>
           </div>
           <CountrySelect value={country} onChange={setCountry} />
@@ -392,6 +398,7 @@ export const ProfilePage: React.FC = () => {
           </div>
         </div>
 
+        {user.bio && <BioMarkdown value={user.bio} />}
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
           <div className="profile-stat rounded-lg apk-elevated p-3 text-center">
             <div className="text-[11px] txt-muted">{t.status.rating}</div>
@@ -548,7 +555,7 @@ export const ProfilePage: React.FC = () => {
                 >
                   <div>
                     <div className="font-bold txt-primary">
-                      {g.whiteName} vs {g.blackName}
+                      <span className="inline-flex items-center gap-1"><ColorSwatch color="w" />{g.whiteName} <span className="txt-muted">vs</span> <ColorSwatch color="b" />{g.blackName}</span>
                     </div>
                     <div className="txt-muted font-mono">
                       {g.result} ({g.termination}) • {g.timeControl}
@@ -578,7 +585,7 @@ export const ProfilePage: React.FC = () => {
               >
                 <div className="min-w-0">
                   <div className="font-bold txt-primary truncate">
-                    {g.whiteName} vs {g.blackName}
+                    <span className="inline-flex items-center gap-1"><ColorSwatch color="w" />{g.whiteName} <span className="txt-muted">vs</span> <ColorSwatch color="b" />{g.blackName}</span>
                   </div>
                   <div className="txt-muted font-mono">
                     {g.mode.toUpperCase()} • {g.result} • {g.moveCount} {t.game.moves}

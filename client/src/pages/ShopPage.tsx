@@ -1,4 +1,5 @@
 import { BackgroundImage } from '../components/common/BackgroundImage';
+import { ButtonLoading } from '../components/common/ButtonLoading';
 import { CoinAmount } from '../components/common/CoinAmount';
 import { formatCoins } from '../utils/coins';
 import React, { useEffect, useState } from 'react';
@@ -186,7 +187,7 @@ export const ShopPage: React.FC = () => {
                 </div>
 
                 <div className="rounded-lg apk-elevated p-2 sm:p-4 flex flex-col items-center justify-center gap-2 min-h-[96px] sm:min-h-[116px]">
-                  {item.type === 'background' ? <BackgroundImage src={resolveAssetUrl(item.imageUrl)} label={lang === 'uz' ? 'Fon' : 'Background'} fit="cover" className="h-20 w-full rounded-lg" /> : item.type === 'frame' ? (
+                  {item.type === 'background' ? <BackgroundImage src={resolveAssetUrl(item.imageUrl)} label={lang === 'uz' ? 'Fon' : 'Background'} fit="contain" className="h-20 w-full rounded-lg" /> : item.type === 'frame' ? (
                     <BackgroundImage src={resolveAssetUrl(item.imageUrl)} label={t.shop.frames} className="h-20 w-20" />
                   ) : item.type === 'avatar' ? (
                     <AvatarWithFrame
@@ -211,6 +212,7 @@ export const ShopPage: React.FC = () => {
               <button
                 type="button"
                 disabled={Boolean(busyId) || !isOnline}
+                aria-busy={busyId === item.id}
                 onClick={() => { if (!user || owned) void buyOrEquip(item); else setConfirmItem(item); }}
                 className={`w-full flex items-center justify-center gap-1.5 rounded-lg py-2.5 text-xs font-extrabold transition ${
                   equipped
@@ -220,7 +222,7 @@ export const ShopPage: React.FC = () => {
                     : 'bg-amber-400 text-neutral-950 hover:bg-amber-300 border-b-[3px] border-amber-600'
                 }`}
               >
-                {equipped ? (
+                {busyId === item.id ? <ButtonLoading label={t.common.loading} /> : equipped ? (
                   <>
                     <RiCheckLine className="h-4 w-4" />
                     {t.shop.equipped}

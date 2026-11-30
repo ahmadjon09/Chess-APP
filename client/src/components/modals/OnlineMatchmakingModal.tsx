@@ -1,3 +1,4 @@
+import { ColorSwatch } from '../common/ColorSwatch';
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { RiCheckLine, RiFileCopyLine, RiLoader4Line, RiSwordFill, RiUserAddLine } from 'react-icons/ri';
@@ -193,6 +194,8 @@ export const OnlineMatchmakingModal: React.FC<{ initialTab?: 'queue' | 'friend' 
                   <button
                     key={c}
                     type="button"
+                    aria-label={c === 'white' ? t.playModal.sideWhite : c === 'black' ? t.playModal.sideBlack : t.playModal.sideRandom}
+                    aria-pressed={friendColor === c}
                     onClick={() => setFriendColor(c)}
                     className={`rounded-lg py-1.5 text-xs font-bold border ${
                       friendColor === c
@@ -200,11 +203,7 @@ export const OnlineMatchmakingModal: React.FC<{ initialTab?: 'queue' | 'friend' 
                         : 'border-[var(--border-hairline)] txt-muted'
                     }`}
                   >
-                    {c === 'white'
-                      ? t.playModal.sideWhite
-                      : c === 'black'
-                      ? t.playModal.sideBlack
-                      : t.playModal.sideRandom}
+                    <ColorSwatch color={c === 'white' ? 'w' : c === 'black' ? 'b' : 'random'} />
                   </button>
                 ))}
               </div>
