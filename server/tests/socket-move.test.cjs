@@ -45,8 +45,14 @@ test('authoritative game acknowledges legal and rejected moves and resynchronize
     const { code } = await created;
     const found = Promise.all([event(white, 'match:found'), event(black, 'match:found')]);
     black.emit('challenge:accept', { code });
-    const [match] = await found;
+    const [match, opponentMatch] = await found;
     assert.equal(match.playerSide, 'w');
+    assert.equal(opponentMatch.playerSide, 'b');
+    assert.equal(match.game.white.displayName, 'white-test');
+    assert.equal(match.game.black.displayName, 'black-test');
+    assert.equal(opponentMatch.game.white.displayName, 'white-test');
+    assert.equal(opponentMatch.game.black.displayName, 'black-test');
+    assert.equal(match.game.white.guestId, undefined);
     const state = event(black, 'game:state');
     assert.equal((await ack(white, 'game:move', { gameId: match.gameId, from: 'e2', to: 'e4' })).ok, true);
     assert.equal((await state).game.moves[0].san, 'e4');
@@ -70,7 +76,10 @@ test('authoritative game acknowledges legal and rejected moves and resynchronize
     await event(white, 'connect');
     const resumed = event(white, 'game:resume_found');
     white.emit('game:resume', { gameId: match.gameId });
-    assert.equal((await resumed).game.moves[0].san, 'e4');
+    const resumedMatch = await resumed;
+    assert.equal(resumedMatch.playerSide, 'w');
+    assert.equal(resumedMatch.game.moves[0].san, 'e4');
+    assert.equal(resumedMatch.game.black.displayName, 'black-test');
     const offer = event(black, 'game:state');
     assert.equal((await ack(white, 'game:draw_offer', { gameId: match.gameId })).ok, true);
     assert.equal((await offer).game.drawOfferBy, 'w');

@@ -183,10 +183,10 @@ export const GameScreen: React.FC = () => {
       if (!game || game.id !== roomId) return;
       hasOnlineState = true;
       if (pendingMoveRef.current && (game.moves.length >= pendingMoveRef.current.expectedPly || game.status !== 'active')) clearPendingMove();
-      if (playerSide) {
+      if (playerSide !== undefined) {
         onlineSideRef.current = playerSide;
         setOnlineSide(playerSide);
-        setActiveOnlineGameId(game.id);
+        if (playerSide) setActiveOnlineGameId(game.id);
       }
       cacheMatchState(game, playerSide);
 
@@ -371,7 +371,7 @@ export const GameScreen: React.FC = () => {
   }, [connected, onlineState, myOnlineSide, soundEnabled]);
 
   const baseOrientation: 'w' | 'b' = myOnlineSide || 'w';
-  const orientation: 'w' | 'b' = flipped ? (baseOrientation === 'w' ? 'b' : 'w') : baseOrientation;
+  const orientation: 'w' | 'b' = !myOnlineSide && flipped ? (baseOrientation === 'w' ? 'b' : 'w') : baseOrientation;
   const totalMoves = onlineState?.moves.length || 0;
   const isViewingHistory = viewPly !== null && viewPly < totalMoves;
   const displayedFen = useMemo(() => {
@@ -583,6 +583,7 @@ export const GameScreen: React.FC = () => {
         <PlayerBar
           player={topPlayer}
           color={topColor}
+          isSelf={myOnlineSide === topColor}
           clockMs={displayClocks[topColor]}
           isTurn={activeTurn === topColor}
           isGameActive={isGameActive}
@@ -636,6 +637,7 @@ export const GameScreen: React.FC = () => {
         <PlayerBar
           player={bottomPlayer}
           color={bottomColor}
+          isSelf={myOnlineSide === bottomColor}
           clockMs={displayClocks[bottomColor]}
           isTurn={activeTurn === bottomColor}
           isGameActive={isGameActive}
@@ -732,14 +734,14 @@ export const GameScreen: React.FC = () => {
 
         {/* Action Toolbar */}
         <div className="flex flex-wrap items-center gap-2">
-          <button
+          {!myOnlineSide && <button
             type="button"
             onClick={() => setFlipped((f) => !f)}
             className="btn-chess-secondary rounded-lg px-3 py-2 text-xs font-bold inline-flex items-center gap-1.5"
           >
             <RiExchangeLine className="h-4 w-4" />
             {t.game.flip}
-          </button>
+          </button>}
 
           {myOnlineSide && isGameActive && (
             <button
