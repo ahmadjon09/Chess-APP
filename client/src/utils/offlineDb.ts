@@ -144,6 +144,10 @@ export async function cacheImageAssets(rawUrls: Array<string | null | undefined>
   const resolved = Array.from(
     new Set(
       rawUrls
+        .flatMap((u) => {
+          if (!u || !/\/avatars\/[0-9a-f-]{36}\/original\.webp$/i.test(u)) return [u];
+          return [u.replace(/original\.webp$/, 'thumb.webp'), u.replace(/original\.webp$/, 'medium.webp')];
+        })
         .map((u) => resolveAssetUrl(u))
         .filter((u): u is string => Boolean(u && !u.startsWith('data:')))
     )
@@ -152,23 +156,58 @@ export async function cacheImageAssets(rawUrls: Array<string | null | undefined>
 
   try {
     const cache = await caches.open(IMAGE_CACHE_NAME);
-    await Promise.all(
-      resolved.map(async (url) => {
+    // Limit simultaneous image fetches on low-power devices.
+    for (let offset = 0; offset < resolved.length; offset += 4) {
+      if (!navigator.onLine) break;
+      await Promise.all(resolved.slice(offset, offset + 4).map(async (url) => {
         try {
           const existing = await cache.match(url);
           if (existing) return;
-          const isExternal = !url.startsWith(window.location.origin);
+          const isExternal = !new URL(url, window.location.origin).href.startsWith(window.location.origin + '/');
           const req = new Request(url, { mode: isExternal ? 'no-cors' : 'cors' });
           const res = await fetch(req);
-          if (res.ok || res.type === 'opaque') {
-            await cache.put(url, res);
-          }
-        } catch {
-          // ignore individual network failures
-        }
-      })
-    );
+          if (res.ok || res.type === 'opaque') await cache.put(url, res);
+        } catch { /* Individual remote images can be unavailable offline. */ }
+      }));
+    }
   } catch {
     // ignore storage limits
   }
+}
+
+// Public, read-only snapshots only. Keep the cache bounded; never persist tokens,
+// private user endpoints, or live game state here.
+const PUBLIC_PREFIX = 'public_snapshot:';
+export async function getPublicSnapshot<T>(path: string): Promise<T | null> {
+  try {
+    const db = await openDb();
+    return await new Promise((resolve) => {
+      const tx = db.transaction('kv_cache', 'readonly');
+      const request = tx.objectStore('kv_cache').get(PUBLIC_PREFIX + path);
+      request.onsuccess = () => {
+        const row = request.result;
+        resolve(row && Number.isFinite(row.updatedAt) && Date.now() - row.updatedAt <= 7 * 24 * 60 * 60 * 1000 ? row.value : null);
+      };
+      request.onerror = () => resolve(null);
+    });
+  } catch { return null; }
+}
+export async function setPublicSnapshot<T>(path: string, value: T): Promise<void> {
+  try {
+    const db = await openDb();
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction('kv_cache', 'readwrite');
+      const store = tx.objectStore('kv_cache');
+      store.put({ key: PUBLIC_PREFIX + path, value, updatedAt: Date.now() });
+      const all = store.getAll();
+      all.onsuccess = () => {
+        const entries = (all.result || []).filter((entry) => typeof entry.key === 'string' && entry.key.startsWith(PUBLIC_PREFIX));
+        entries.sort((a, b) => b.updatedAt - a.updatedAt);
+        for (const entry of entries.slice(64)) store.delete(entry.key);
+      };
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+      tx.onabort = () => resolve();
+    });
+  } catch { /* Storage may be unavailable or full. */ }
 }

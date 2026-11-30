@@ -363,7 +363,7 @@ export const ProfilePage: React.FC = () => {
             rating={user.rating}
             frame={user.equippedFrame}
             effect={user.equippedEffect}
-            size="lg"
+            size="profile"
             onClick={() => navigate('/profile/avatar', { state: { backgroundLocation: location } })}
           />
           <div className="flex flex-wrap gap-2">

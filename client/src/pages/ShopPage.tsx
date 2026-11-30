@@ -1,3 +1,4 @@
+import { BackgroundImage } from '../components/common/BackgroundImage';
 import React, { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { FaCoins } from 'react-icons/fa6';
@@ -163,7 +164,7 @@ export const ShopPage: React.FC = () => {
 
                 <div className="rounded-lg apk-elevated p-2 sm:p-4 flex flex-col items-center justify-center gap-2 min-h-[96px] sm:min-h-[116px]">
                   {item.type === 'frame' ? (
-                    <img src={resolveAssetUrl(item.imageUrl)} alt={t.shop.frames} className="h-20 w-20 object-contain" loading="lazy" />
+                    <BackgroundImage src={resolveAssetUrl(item.imageUrl)} label={t.shop.frames} className="h-20 w-20" />
                   ) : item.type === 'avatar' ? (
                     <AvatarWithFrame
                       avatarUrl={item.imageUrl}

@@ -18,11 +18,42 @@ export function setAccessToken(token: string | null) {
   }
 }
 
-/** Shared SWR fetcher; tuple keys may include an identity scope without changing the URL. */
+/** Only publicly readable, non-live GET data can be persisted offline. */
+export function isPublicSnapshotPath(path: string): boolean {
+  const url = new URL(path, 'https://offline.invalid');
+  if (url.origin !== 'https://offline.invalid') return false;
+  if (url.pathname === '/api/leaderboard') return ['weekly', 'monthly', 'alltime'].includes(url.searchParams.get('period') || '');
+  if (url.pathname === '/api/shop') return !url.search;
+  if (url.pathname === '/api/players') return !url.searchParams.get('q');
+  return false;
+}
+/** Shared SWR fetcher. Failed authentication and server errors never fall back
+ * to cached data. Public snapshots are stale read-only data, not game state. */
 export async function apiSWRFetcher<T = unknown>(key: string | readonly unknown[]): Promise<T> {
   const path = Array.isArray(key) ? key[0] : key;
   if (typeof path !== 'string') throw new Error('INVALID_API_CACHE_KEY');
-  return apiFetch<T>(path);
+  if (!isPublicSnapshotPath(path)) return apiFetch<T>(path);
+  const { getPublicSnapshot, setPublicSnapshot } = await import('./offlineDb');
+  const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+  if (offline) {
+    const saved = await getPublicSnapshot<T>(path);
+    if (saved !== null) return saved;
+  }
+  try {
+    const value = await apiFetch<T>(path);
+    void setPublicSnapshot(path, value);
+    if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('farzin:fresh-snapshot', { detail: path }));
+    return value;
+  } catch (error) {
+    if (!(error instanceof Error) || !('status' in error)) {
+      const saved = await getPublicSnapshot<T>(path);
+      if (saved !== null) {
+        if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('farzin:cached-snapshot', { detail: path }));
+        return saved;
+      }
+    }
+    throw error;
+  }
 }
 
 export function setHybridRefreshToken(token: string | null) {

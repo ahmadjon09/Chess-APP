@@ -1,3 +1,4 @@
+import { BackgroundImage } from '../common/BackgroundImage';
 import React, { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 import { useNavigate } from 'react-router-dom';
@@ -122,7 +123,7 @@ export const AuthModal: React.FC<{ initialMode?: 'login' | 'register' }> = ({
     <RouteModal title={mode === 'login' ? t.auth.loginTitle : t.auth.registerTitle}>
       {qrMode ? <div className="space-y-4 text-center">
         <p className="text-sm txt-muted">{t.profile.qrInstructions}</p>
-        {qr && <img src={qr.image} width={280} height={280} className="mx-auto w-full max-w-[280px] rounded-xl bg-white" alt={t.profile.qrLogin} />}
+        {qr && <BackgroundImage src={qr.image} label={t.profile.qrLogin} className="mx-auto aspect-square w-full max-w-[280px] rounded-xl bg-white" />}
         {qrError && <p className="text-sm text-rose-500">{t.profile.qrExpired}</p>}
         {!qr && <button type="button" disabled={busy} onClick={startQr} className="btn-chess-primary w-full rounded-lg py-3 font-bold">{busy ? t.common.loading : t.profile.qrRefresh}</button>}
         <button type="button" onClick={() => { setQrMode(false); setQr(null); }} className="btn-chess-secondary w-full rounded-lg py-3">{t.common.cancel}</button>

@@ -11,27 +11,36 @@ import { LoadingSkeleton } from '../components/common/LoadingState';
 import { UserIdentity, AvatarWithFrame, UsernameStyled } from '../components/common/UserIdentity';
 import { RatingBadge } from '../components/common/RatingBadge';
 import { MonthlyRank } from '../components/common/MonthlyRank';
+import { LeagueModal } from '../components/common/LeagueModal';
 
 export const LeaderboardPage: React.FC = () => {
-  const { t, lang } = useSettings();
+  const { t, lang, isOnline } = useSettings();
   const navigate = useNavigate();
   const { user } = useAuth();
   const { data: ownProfile } = useSWR<{ monthlyRank?: import('../types').MonthlyRank }>(user ? (['/api/users/me/monthly-rank', user.id] as const) : null, { revalidateOnFocus: false });
   const ownRank = ownProfile?.monthlyRank || user?.monthlyRank;
-  const nextThreshold = [5, 15, 30, 50].find((value) => value > (ownRank?.points || 0));
   const [period, setPeriod] = useState<'weekly' | 'monthly' | 'alltime'>('alltime');
   const [search, setSearch] = useState('');
-  const { data, error, isLoading, mutate } = useSWR<{ entries: LeaderboardEntry[] }>(
-    `/api/leaderboard?period=${period}`
-  );
+  const [fallbacks, setFallbacks] = useState<Record<string, boolean>>({});
+  useEffect(() => {
+    const stale = (event: Event) => { const path = String((event as CustomEvent).detail); if (path.startsWith('/api/leaderboard')) setFallbacks((old) => ({ ...old, [path]: true })); };
+    const fresh = (event: Event) => { const path = String((event as CustomEvent).detail); if (path.startsWith('/api/leaderboard')) setFallbacks((old) => old[path] ? { ...old, [path]: false } : old); };
+    window.addEventListener('farzin:cached-snapshot', stale); window.addEventListener('farzin:fresh-snapshot', fresh);
+    return () => { window.removeEventListener('farzin:cached-snapshot', stale); window.removeEventListener('farzin:fresh-snapshot', fresh); };
+  }, []);
+  const networkFallback = Boolean(fallbacks[`/api/leaderboard?period=${period}`]);
+  // Warm every period while online, so switching tabs also works offline.
+  const weekly = useSWR<{ entries: LeaderboardEntry[] }>('/api/leaderboard?period=weekly');
+  const monthly = useSWR<{ entries: LeaderboardEntry[] }>('/api/leaderboard?period=monthly');
+  const alltime = useSWR<{ entries: LeaderboardEntry[] }>('/api/leaderboard?period=alltime');
+  const { data, error, isLoading, mutate } = { weekly, monthly, alltime }[period];
   const entries = data?.entries || [];
   const loading = isLoading && !data;
 
   useEffect(() => {
-    if (data?.entries) {
-      cacheImageAssets(data.entries.flatMap((e) => [e.avatarUrl, e.equippedAvatar?.imageUrl, e.equippedFrame?.imageUrl, e.equippedEffect?.imageUrl]));
-    }
-  }, [data]);
+    const allEntries = [weekly.data, monthly.data, alltime.data].flatMap((result) => result?.entries || []);
+    if (allEntries.length) void cacheImageAssets(allEntries.flatMap((entry) => [entry.avatarUrl, entry.equippedAvatar?.imageUrl, entry.equippedFrame?.imageUrl, entry.equippedEffect?.imageUrl]));
+  }, [weekly.data, monthly.data, alltime.data]);
 
   const filtered = entries.filter(
     (e) =>
@@ -71,8 +80,8 @@ export const LeaderboardPage: React.FC = () => {
         </div>
       </div>
 
-      <div className="rounded-xl apk-surface p-4 text-xs txt-secondary space-y-1"><div className="font-bold txt-primary">{lang === 'uz' ? 'Oylik liga · UTC' : lang === 'ru' ? 'Месячная лига · UTC' : 'Monthly league · UTC'}</div><p>{lang === 'uz' ? 'Reytingli o‘yinda g‘alaba 3, durang 1 ochko. Har oyning 1-kuni ochkolar yangilanadi.' : lang === 'ru' ? 'Рейтинговая победа — 3 очка, ничья — 1. Сброс первого числа каждого месяца.' : 'Rated wins earn 3 points, draws 1. Points reset on the first of each month.'}</p><p className="txt-muted">Bronze 0 · Silver 5 · Gold 15 · Ruby 30 · Diamond 50</p><p className="txt-muted">{lang === 'uz' ? 'Jadval haftalik 7 kun, oylik 30 kunlik reyting va faollik hisobiga asoslanadi; liga ochkolari esa kalendar oy bo‘yicha.' : lang === 'ru' ? 'Таблица учитывает рейтинг и активность за 7 или 30 дней; очки лиги — за календарный месяц.' : 'The table scores rating and activity over 7 or 30 days; league points use the calendar month.'}</p></div>
-      {ownRank && <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl apk-surface p-4"><div><div className="mb-2 text-xs font-bold txt-muted">{lang === 'uz' ? 'Sizning oylik ligangiz' : lang === 'ru' ? 'Ваша месячная лига' : 'Your monthly league'}</div><MonthlyRank rank={ownRank} large /></div><div className="text-right text-xs txt-secondary"><div className="font-bold">{nextThreshold ? `${ownRank.points} / ${nextThreshold}` : 'MAX'}</div><div className="mt-1 txt-muted">{lang === 'uz' ? 'Mavsum tugashi' : lang === 'ru' ? 'Конец сезона' : 'Season ends'}: {ownRank.endsAt.slice(0, 10)} UTC</div></div></div>}
+      {(!isOnline || networkFallback) && <div role="status" className="rounded-lg bg-amber-500/10 px-3 py-2 text-xs font-semibold text-amber-500">{lang === 'uz' ? 'Internet yo‘q: avval saqlangan ma’lumot ko‘rsatilmoqda, u eskirgan bo‘lishi mumkin.' : lang === 'ru' ? 'Нет сети: показаны сохранённые данные, они могут устареть.' : 'Offline: showing saved data, which may be out of date.'}</div>}
+      <LeagueModal rank={ownRank} lang={lang} offline={!isOnline || networkFallback} />
       <div className="relative">
         <RiSearchLine className="absolute left-3.5 top-3 h-4 w-4 txt-muted" />
         <input

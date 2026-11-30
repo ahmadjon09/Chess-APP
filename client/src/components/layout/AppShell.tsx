@@ -1,3 +1,4 @@
+import { BackgroundImage } from '../common/BackgroundImage';
 import React, { useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { FaCoins } from 'react-icons/fa6';
@@ -59,7 +60,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             onClick={() => navigate('/')}
             className="flex items-center gap-2.5 px-2 py-2 rounded-lg hover:bg-[var(--bg-elevated)] w-full text-left transition"
           >
-            <img src="/icons/farzin-icon-192.png" alt="" className="h-9 w-9 shrink-0 rounded-md" />
+            <BackgroundImage src="/icons/farzin-icon-192.png" className="h-9 w-9 shrink-0 rounded-md" />
             <div className={`${sidebarOpen ? 'block' : 'hidden'} min-w-0`}>
               <div className="font-black tracking-tight text-lg leading-none txt-primary">
                 {t.appName}
@@ -205,9 +206,19 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
       {mobileSidebarOpen && <div className="md:hidden fixed inset-0 z-50 flex" role="dialog" aria-modal="true" aria-label="Navigation">
         <div className="w-64 max-w-[80vw] h-[100dvh] overflow-hidden apk-surface p-3 flex flex-col gap-3">
-          <div className="flex items-center justify-between"><strong>{t.appName}</strong><button type="button" onClick={() => toggleMobileSidebar(false)} aria-label="Close sidebar" className="rounded-lg p-2 apk-elevated"><RiCloseLine className="h-5 w-5" /></button></div>
-          <nav className="space-y-1">{navItems.map((item) => { const Icon = item.icon; return <NavLink key={item.to} to={item.to} end={item.matchExact} onClick={() => toggleMobileSidebar(false)} className={({ isActive }) => `flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-bold ${isActive ? 'apk-elevated text-[#81B64C]' : 'txt-secondary'}`}><Icon className="h-5 w-5" />{item.label}</NavLink>; })}
-          {user?.role === 'admin' && <NavLink to="/admin" onClick={() => toggleMobileSidebar(false)} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-bold text-amber-500"><RiShieldKeyholeLine className="h-5 w-5" />{t.nav.admin}</NavLink>}</nav>
+          <div className="flex items-center justify-between gap-2">
+            <button type="button" onClick={() => { toggleMobileSidebar(false); navigate('/'); }} className="flex min-w-0 items-center gap-2 text-left">
+              <BackgroundImage src="/icons/farzin-icon-192.png" className="h-9 w-9 shrink-0 rounded-md" />
+              <span className="min-w-0"><strong className="block truncate txt-primary">{t.appName}</strong><span className="block truncate text-[11px] txt-muted">{t.tagline}</span></span>
+            </button>
+            <button type="button" onClick={() => toggleMobileSidebar(false)} aria-label="Close sidebar" className="shrink-0 rounded-lg p-2 apk-elevated"><RiCloseLine className="h-5 w-5" /></button>
+          </div>
+          <nav className="space-y-1">{navItems.map((item) => { const Icon = item.icon; return <NavLink key={item.to} to={item.to} end={item.matchExact} onClick={() => toggleMobileSidebar(false)} className={({ isActive }) => `flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-bold ${isActive ? 'apk-elevated text-[#81B64C]' : 'txt-secondary'}`}><Icon className="h-5 w-5" />{item.label}</NavLink>; })}
+          {user?.role === 'admin' && <NavLink to="/admin" onClick={() => toggleMobileSidebar(false)} className="flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-bold text-amber-500"><RiShieldKeyholeLine className="h-5 w-5" />{t.nav.admin}</NavLink>}</nav>
+          <div className="mt-auto flex gap-2">
+            <button type="button" onClick={() => { toggleMobileSidebar(false); navigate('/settings', { state: { backgroundLocation: location } }); }} className="flex items-center gap-2 rounded-lg apk-elevated px-3 py-2 text-sm font-semibold txt-secondary"><RiSettings4Line className="h-5 w-5" />{t.nav.settings}</button>
+            {canInstallPwa && <button type="button" onClick={() => { toggleMobileSidebar(false); void promptInstallPwa(); }} aria-label={t.status.installApp} className="rounded-lg btn-chess-primary p-2"><RiDownload2Line className="h-5 w-5" /></button>}
+          </div>
         </div><button type="button" aria-label="Close sidebar" className="flex-1 bg-black/60" onClick={() => toggleMobileSidebar(false)} />
       </div>}
 
@@ -216,15 +227,6 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
         {/* Compact Mobile Top Header */}
         <header className="md:hidden sticky top-0 z-30 apk-surface border-t-0 border-x-0 px-3 py-2 flex items-center justify-between gap-2 safe-top">
           <button type="button" onClick={() => toggleMobileSidebar(true)} className="rounded-lg p-1.5 txt-primary" aria-label="Open sidebar" aria-expanded={mobileSidebarOpen}><LuMenu className="h-5 w-5" /></button>
-          <button
-            type="button"
-            onClick={() => navigate('/')}
-            className="flex items-center gap-2"
-          >
-            <img src="/icons/farzin-icon-192.png" alt="" className="h-8 w-8 shrink-0 rounded-md" />
-            <span className="font-black tracking-tight text-base txt-primary">{t.appName}</span>
-          </button>
-
           <div className="flex items-center gap-1.5">
             {!isOnline ? (
               <span className="inline-flex items-center gap-1 rounded bg-amber-500/20 px-2 py-1 text-[11px] font-bold text-amber-500">
@@ -242,10 +244,10 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
               <button
                 type="button"
                 onClick={() => navigate('/shop')}
-                className="inline-flex items-center gap-1 rounded-md apk-elevated px-2 py-1 text-xs font-mono font-bold text-amber-500"
+                className="inline-flex max-w-[90px] min-w-0 items-center gap-1 rounded-md apk-elevated px-2 py-1 text-xs font-mono font-bold text-amber-500"
               >
                 <FaCoins className="h-3 w-3" />
-                {user.coins}
+                <span className="truncate">{user.coins}</span>
               </button>
             )}
 
@@ -265,27 +267,11 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
             <CustomSelect label="Language" value={lang} onChange={(value) => updateSettings({ lang: value as Language })} className="px-2 py-1.5 text-xs" options={[{ value: 'uz', label: 'UZ', icon: <CountryFlag country="UZ" /> }, { value: 'ru', label: 'RU', icon: <CountryFlag country="RU" /> }, { value: 'en', label: 'EN', icon: <CountryFlag country="GB" /> }]} />
 
-            {canInstallPwa && (
-              <button
-                type="button"
-                onClick={promptInstallPwa}
-                aria-label={t.status.installApp}
-                className="rounded-md bg-[#81B64C] p-1.5 text-white"
-              >
-                <RiDownload2Line className="h-4 w-4" />
-              </button>
-            )}
 
-            <button
-              type="button"
-              onClick={() => navigate('/settings', { state: { backgroundLocation: location } })}
-              aria-label={t.nav.settings}
-              className="rounded-md p-1.5 txt-secondary hover:bg-[var(--bg-elevated)]"
-            >
-              <RiSettings4Line className="h-5 w-5" />
-            </button>
           </div>
         </header>
+
+        {!isOnline && <div role="status" className="bg-amber-500/10 px-4 py-2 text-center text-xs font-semibold text-amber-500">{lang === 'uz' ? 'Internet yo‘q — faqat avval saqlangan ma’lumotlar mavjud, ular eskirgan bo‘lishi mumkin.' : lang === 'ru' ? 'Нет сети — доступны только сохранённые данные, они могут устареть.' : 'Offline — only previously saved data is available and may be out of date.'}</div>}
 
         {/* Active Matchmaking Floating Bar */}
         {searchingTc && (
