@@ -2306,7 +2306,7 @@ function requireAdmin(req, res, next) {
 
 const countrySchema = z.string().length(2).refine((value) => countries.isValid(value.toUpperCase())).transform((value) => value.toUpperCase());
 const registerSchema = z.object({
-  username: z.string().trim().min(3).max(20).regex(/^[a-zA-Z0-9_]+$/),
+  username: z.string().trim().min(4).max(20).regex(/^[a-zA-Z0-9_]+$/),
   email: z.string().trim().email().max(255).transform((value) => value.toLowerCase()),
   password: z.string().min(8).max(128),
   displayName: z.string().trim().min(2).max(40).optional(),
@@ -2321,6 +2321,15 @@ function getUserUniqueConflict(err) {
   if (constraint.includes('username')) return 'USERNAME_EXISTS';
   return null;
 }
+
+// Availability is advisory; the unique constraint remains authoritative at registration/update.
+const usernameCheckLimiter = rateLimit({ windowMs: 60 * 1000, max: 60, standardHeaders: true, legacyHeaders: false, message: { error: 'RATE_LIMITED' } });
+app.get('/api/auth/username-available', usernameCheckLimiter, async (req, res) => {
+  const username = typeof req.query.username === 'string' ? req.query.username : '';
+  if (!/^[a-zA-Z0-9_]{4,20}$/.test(username)) return res.status(400).json({ error: 'VALIDATION_ERROR' });
+  try { res.set('Cache-Control', 'no-store').json({ available: !(await db.findUserByUsername(username)) }); }
+  catch { res.status(500).json({ error: 'INTERNAL_ERROR' }); }
+});
 
 app.post('/api/auth/register', authLimiter, async (req, res) => {
   try {
@@ -2490,7 +2499,7 @@ app.post('/api/auth/google', authLimiter, async (req, res) => {
         const baseName = (payload.email.split('@')[0] || 'player')
           .replace(/[^a-zA-Z0-9_]/g, '_')
           .slice(0, 14);
-        let candidate = baseName.length >= 3 ? baseName : `user_${baseName}`;
+        let candidate = baseName.length >= 4 ? baseName : `user_${baseName}`;
         let tries = 0;
         while (await db.findUserByUsername(candidate)) {
           tries += 1;
@@ -2853,9 +2862,9 @@ app.post('/api/users/me/daily-bonus', requireAuth, async (req, res) => {
 app.patch('/api/users/me', requireAuth, async (req, res) => {
   try {
     const schema = z.object({
-      username: z.string().trim().min(3).max(20).regex(/^[a-zA-Z0-9_]+$/).optional(),
+      username: z.string().trim().min(4).max(20).regex(/^[a-zA-Z0-9_]+$/).optional(),
       email: z.string().trim().email().max(255).transform((value) => value.toLowerCase()).optional(),
-      bio: z.string().trim().max(280).optional(),
+      bio: z.string().trim().max(200).optional(),
       country: countrySchema.optional(),
       displayName: z.string().trim().min(2).max(40).optional(),
       preferredLang: z.enum(['uz', 'ru', 'en']).optional(),

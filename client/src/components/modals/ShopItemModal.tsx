@@ -1,4 +1,5 @@
 import { BackgroundImage } from '../common/BackgroundImage';
+import { ButtonLoading } from '../common/ButtonLoading';
 import { CoinAmount } from '../common/CoinAmount';
 import { formatCoins } from '../../utils/coins';
 import React, { useEffect, useState } from 'react';
@@ -127,7 +128,7 @@ export const ShopItemModal: React.FC = () => {
           <span className="text-[11px] uppercase tracking-wider font-extrabold txt-muted">
             {t.shop.previewTitle}
           </span>
-          {item.type === 'background' ? <BackgroundImage src={resolveAssetUrl(item.imageUrl)} label={t.shop.previewTitle} fit="cover" className="h-36 w-full rounded-lg" /> : item.type === 'frame' ? (
+          {item.type === 'background' ? <BackgroundImage src={resolveAssetUrl(item.imageUrl)} label={t.shop.previewTitle} fit="contain" className="h-36 w-full rounded-lg" /> : item.type === 'frame' ? (
             <BackgroundImage src={resolveAssetUrl(item.imageUrl)} label={t.shop.frames} className="h-20 w-20" />
           ) : <UserIdentity
             displayName={user?.displayName || 'Farzin Grandmaster'}
@@ -161,19 +162,21 @@ export const ShopItemModal: React.FC = () => {
           <button
             type="button"
             disabled={busy || !isOnline}
+            aria-busy={busy}
             onClick={() => handleEquip(false)}
             className="w-full btn-chess-secondary rounded-lg py-3 text-sm font-bold"
           >
-            {isOnline ? t.shop.unequip : t.shop.offlineReadOnly}
+            {busy ? <ButtonLoading label={t.common.loading} /> : isOnline ? t.shop.unequip : t.shop.offlineReadOnly}
           </button>
         ) : isOwned ? (
           <button
             type="button"
             disabled={busy || !isOnline}
+            aria-busy={busy}
             onClick={() => handleEquip(true)}
             className="w-full btn-chess-primary rounded-lg py-3 text-sm font-extrabold"
           >
-            {isOnline ? t.shop.equip : t.shop.offlineReadOnly}
+            {busy ? <ButtonLoading label={t.common.loading} /> : isOnline ? t.shop.equip : t.shop.offlineReadOnly}
           </button>
         ) : (
           <button

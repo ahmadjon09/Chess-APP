@@ -8,6 +8,7 @@ import { CustomSelect } from '../components/common/CustomSelect';
 import { GameAnalysisBadge, useGameAnalysis } from '../components/review/GameAnalysis';
 import { useSettings } from '../context/SettingsContext';
 import type { PlayerPortfolioResponse, ShopItem } from '../types';
+import { ColorSwatch } from '../components/common/ColorSwatch';
 import { UserIdentity } from '../components/common/UserIdentity';
 import { replayStepSound } from '../utils/replaySound';
 import { soundEngine } from '../utils/sound';
@@ -55,9 +56,9 @@ export const ReplayContent: React.FC<{ game: ReplayGame; analysisGameId: string 
     <div className="flex items-center justify-between gap-3"><button type="button" className="btn-chess-secondary rounded-lg px-3 py-2 text-xs font-bold" onClick={() => navigate(backPath)}>← {labels[0]}</button><span className="rounded-lg apk-surface px-3 py-2 font-mono text-xs font-bold">{game.result}</span></div>
     <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(270px,360px)]">
       <div className="mx-auto w-full max-w-[620px] space-y-2">
-        <div className="rounded-lg apk-surface px-3 py-2 flex items-center gap-3"><span className="text-xs font-bold txt-muted">{lang === 'uz' ? 'QORA' : lang === 'ru' ? 'ЧЁРНЫЕ' : 'BLACK'}</span><UserIdentity displayName={game.blackName} username={game.blackPlayer?.username} avatarUrl={game.blackPlayer?.avatarUrl} avatarItem={game.blackPlayer?.equippedAvatar} frame={game.blackPlayer?.equippedFrame} effect={game.blackPlayer?.equippedEffect} size="sm" showRating={false} /></div>
+        <div className="rounded-lg apk-surface px-3 py-2 flex items-center gap-3"><ColorSwatch color="b" /><UserIdentity displayName={game.blackName} username={game.blackPlayer?.username} avatarUrl={game.blackPlayer?.avatarUrl} avatarItem={game.blackPlayer?.equippedAvatar} frame={game.blackPlayer?.equippedFrame} effect={game.blackPlayer?.equippedEffect} size="sm" showRating={false} /></div>
         <div className="board-stage"><ChessBoard fen={fen} orientation="w" pieceTheme={pieceTheme} boardTheme={boardTheme} showCoords={showCoords} allowPremove={false} lastMove={last ? { from: last.from, to: last.to } : null} analysisMarker={last && annotation ? { square: last.to, kind: annotation.kind, symbol: annotation.symbol } : null} promoteTitle="" onMove={() => {}} /></div>
-        <div className="rounded-lg apk-surface px-3 py-2 flex items-center gap-3"><span className="text-xs font-bold txt-muted">{lang === 'uz' ? 'OQ' : lang === 'ru' ? 'БЕЛЫЕ' : 'WHITE'}</span><UserIdentity displayName={game.whiteName} username={game.whitePlayer?.username} avatarUrl={game.whitePlayer?.avatarUrl} avatarItem={game.whitePlayer?.equippedAvatar} frame={game.whitePlayer?.equippedFrame} effect={game.whitePlayer?.equippedEffect} size="sm" showRating={false} /></div>
+        <div className="rounded-lg apk-surface px-3 py-2 flex items-center gap-3"><ColorSwatch color="w" /><UserIdentity displayName={game.whiteName} username={game.whitePlayer?.username} avatarUrl={game.whitePlayer?.avatarUrl} avatarItem={game.whitePlayer?.equippedAvatar} frame={game.whitePlayer?.equippedFrame} effect={game.whitePlayer?.equippedEffect} size="sm" showRating={false} /></div>
         <GameAnalysisBadge data={analysis} ply={ply} />
       </div>
       <div className="space-y-3 rounded-xl apk-surface p-4 lg:sticky lg:top-4">

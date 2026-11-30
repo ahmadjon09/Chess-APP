@@ -13,6 +13,7 @@ import { RouteModal } from '../layout/RouteModal';
 import { LoginQrScanner } from '../common/LoginQrScanner';
 import { CountrySelect } from '../common/CountrySelect';
 import { CountryFlag } from '../common/CountryFlag';
+import { UsernameFeedback } from '../common/UsernameFeedback';
 import countries from 'i18n-iso-countries';
 
 const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID || '';
@@ -163,16 +164,18 @@ export const AuthModal: React.FC<{ initialMode?: 'login' | 'register' }> = ({
                   <input
                     type="text"
                     required
-                    minLength={3}
+                    minLength={4}
                     maxLength={20}
                     pattern="[a-zA-Z0-9_]+"
                     autoComplete="username"
+                    aria-describedby="register-username-rules"
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
                     placeholder="shaxmatchi_uz"
                     className="w-full rounded-lg apk-input pl-9 pr-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#81B64C]/50"
                   />
                 </div>
+                <UsernameFeedback id="register-username-rules" value={username} enabled={mode === 'register' && step === 0} />
               </div>
               <div>
                 <label className="block text-xs font-bold txt-muted mb-1">

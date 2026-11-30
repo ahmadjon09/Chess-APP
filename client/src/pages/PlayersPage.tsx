@@ -21,7 +21,9 @@ import {
   RatingTrajectoryChart,
 } from '../components/charts/PortfolioCharts';
 import { UserIdentity } from '../components/common/UserIdentity';
+import { ColorSwatch } from '../components/common/ColorSwatch';
 import { RatingBadge } from '../components/common/RatingBadge';
+import { BioMarkdown } from '../components/common/BioMarkdown';
 
 export const PlayersPage: React.FC = () => {
   const { username } = useParams<{ username?: string }>();
@@ -202,7 +204,7 @@ export const PlayersPage: React.FC = () => {
             </div>}
           </div>
           {p.isBanned && <div role="status" className="rounded-lg bg-rose-500/15 px-3 py-2 text-sm font-bold text-rose-500">{t.admin.bannedUsers}</div>}
-          {p.bio && <p className="text-sm leading-relaxed txt-secondary whitespace-pre-wrap break-words">{p.bio}</p>}
+          {p.bio && <BioMarkdown value={p.bio} />}
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
             <div className="profile-stat rounded-lg apk-elevated p-3">
@@ -306,7 +308,7 @@ export const PlayersPage: React.FC = () => {
                     >
                       <div className="min-w-0">
                         <div className="font-bold txt-primary truncate">
-                          {g.whiteName} vs {g.blackName}
+                          <span className="inline-flex items-center gap-1"><ColorSwatch color="w" />{g.whiteName} <span className="txt-muted">vs</span> <ColorSwatch color="b" />{g.blackName}</span>
                         </div>
                         <div className="txt-muted font-mono mt-0.5">
                           {g.timeControl} • {g.result} ({g.termination})
@@ -352,7 +354,7 @@ export const PlayersPage: React.FC = () => {
                 >
                   <div className="min-w-0">
                     <div className="font-bold txt-primary truncate">
-                      {g.whiteName} vs {g.blackName}
+                      <span className="inline-flex items-center gap-1"><ColorSwatch color="w" />{g.whiteName} <span className="txt-muted">vs</span> <ColorSwatch color="b" />{g.blackName}</span>
                     </div>
                     <div className="txt-muted font-mono mt-0.5">
                       {g.mode.toUpperCase()} • {g.result} ({g.moveCount} {t.game.moves})

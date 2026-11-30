@@ -674,7 +674,7 @@ export const AdminPage: React.FC = () => {
                 </div>
                 {frameImageUrl && (
                   <div className="flex items-center gap-3 rounded-lg apk-elevated p-2">
-                    {newType === 'background' ? <BackgroundImage src={resolveAssetUrl(frameImageUrl)} fit="cover" className="h-12 w-24 rounded" /> : newType === 'frame' ? (
+                    {newType === 'background' ? <BackgroundImage src={resolveAssetUrl(frameImageUrl)} fit="contain" className="h-12 w-24 rounded" /> : newType === 'frame' ? (
                       <BackgroundImage src={resolveAssetUrl(frameImageUrl)} label={t.shop.frames} className="h-10 w-10" />
                     ) : (
                       <AvatarWithFrame
@@ -743,7 +743,7 @@ export const AdminPage: React.FC = () => {
                     <article key={item.id} className="p-3.5">
                       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
                         <div className="flex min-w-0 items-center gap-3">
-                          {item.type === 'background' ? <BackgroundImage src={resolveAssetUrl(item.imageUrl)} fit="cover" className="h-12 w-20 shrink-0 rounded-lg" /> : item.type === 'frame' ? (
+                          {item.type === 'background' ? <BackgroundImage src={resolveAssetUrl(item.imageUrl)} fit="contain" className="h-12 w-20 shrink-0 rounded-lg" /> : item.type === 'frame' ? (
                             <BackgroundImage src={resolveAssetUrl(item.imageUrl)} label={t.shop.frames} className="h-12 w-12 shrink-0" />
                           ) : item.type === 'avatar' ? (
                             <AvatarWithFrame

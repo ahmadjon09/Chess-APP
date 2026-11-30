@@ -64,7 +64,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   };
 
   return (
-    <GameFocusContext.Provider value={setGameFocused}><div className={`min-h-[100dvh] flex flex-col md:flex-row ${backgroundUrl ? 'farzin-scene' : ''} ${gameFocused ? 'game-focus' : ''}`} style={backgroundUrl ? { backgroundImage: `linear-gradient(rgba(6,15,25,.76), rgba(6,15,25,.84)), url(${JSON.stringify(backgroundUrl)})` } : undefined}>
+    <GameFocusContext.Provider value={setGameFocused}><div className={`min-h-[100dvh] flex flex-col md:flex-row ${backgroundUrl ? 'farzin-scene' : ''} ${gameFocused ? 'game-focus' : ''}`} style={backgroundUrl ? { '--scene-image': `url(${JSON.stringify(backgroundUrl)})` } as React.CSSProperties : undefined}>
       {/* Desktop Left Navigation Rail (Chess.com matte charcoal / crisp stone light) */}
       <aside className={`${gameFocused ? '!hidden' : ''} hidden md:flex ${sidebarOpen ? 'w-56' : 'w-[72px]'} shrink-0 flex-col justify-between apk-surface border-t-0 border-b-0 border-l-0 sticky top-0 h-[100dvh] overflow-hidden p-2.5`}>
         <div className="space-y-3">

@@ -11,8 +11,8 @@ const SOUND_ASSETS = [
   '/sounds/game-end.wav',
   '/sounds/low-time.wav',
 ];
-const CACHE_VERSION = 'farzin-v8-settings';
-const IMAGE_CACHE = 'farzin-images-v1';
+const CACHE_VERSION = 'farzin-v9-identity';
+const IMAGE_CACHE = 'farzin-images-v2';
 
 const SHELL_ASSETS = [
   '/',
