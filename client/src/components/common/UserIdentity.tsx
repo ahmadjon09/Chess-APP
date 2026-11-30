@@ -6,6 +6,7 @@ import { getUsernameEffectProps } from '../../utils/usernameEffects';
 import { RatingBadge } from './RatingBadge';
 import { CountryFlag } from './CountryFlag';
 import { MonthlyRank } from './MonthlyRank';
+import { BackgroundImage } from './BackgroundImage';
 
 interface UserIdentityProps {
   username?: string;
@@ -17,7 +18,7 @@ interface UserIdentityProps {
   rating?: number;
   frame?: ShopItem | null;
   effect?: ShopItem | null;
-  size?: 'xs' | 'sm' | 'md' | 'lg';
+  size?: 'xs' | 'sm' | 'md' | 'lg' | 'profile';
   showRating?: boolean;
   onClick?: () => void;
 }
@@ -27,6 +28,7 @@ const SIZE_MAP = {
   sm: { box: 'w-10 h-10', text: 'text-sm', sub: 'text-xs' },
   md: { box: 'w-12 h-12', text: 'text-base', sub: 'text-xs' },
   lg: { box: 'w-20 h-20', text: 'text-xl', sub: 'text-sm' },
+  profile: { box: 'w-[172.27px] h-[172.27px]', text: 'text-xl', sub: 'text-sm' },
 };
 
 export const AvatarWithFrame: React.FC<{
@@ -34,32 +36,28 @@ export const AvatarWithFrame: React.FC<{
   avatarItem?: ShopItem | null;
   displayName: string;
   frame?: ShopItem | null;
-  size?: 'xs' | 'sm' | 'md' | 'lg';
+  size?: 'xs' | 'sm' | 'md' | 'lg' | 'profile';
 }> = ({ avatarUrl, avatarItem, displayName, frame, size = 'sm' }) => {
   const s = SIZE_MAP[size];
   const imgSrc = resolveAssetUrl(avatarItem?.imageUrl || avatarUrl);
   const frameSrc = resolveAssetUrl(frame?.imageUrl);
-  const srcSet = imgSrc && /\/avatars\/[0-9a-f-]{36}\/original\.webp$/i.test(imgSrc)
-    ? `${imgSrc.replace(/original\.webp$/, 'thumb.webp')} 96w, ${imgSrc.replace(/original\.webp$/, 'medium.webp')} 256w, ${imgSrc} 512w`
-    : undefined;
+  const displaySrc = imgSrc && /\/avatars\/[0-9a-f-]{36}\/original\.webp$/i.test(imgSrc)
+    ? imgSrc.replace(/original\.webp$/, size === 'lg' || size === 'profile' ? 'medium.webp' : 'thumb.webp') : imgSrc;
 
   const initials = (displayName || 'F').slice(0, 2).toUpperCase();
 
-  const shapeRadius =
-    frame?.frameShape === 'chamfered'
-      ? 'rounded-sm'
-      : frame?.frameShape === 'pixel'
-      ? 'rounded-none'
-      : 'rounded-md';
-  const avatarInset = frameSrc ? 'inset-[1px]' : 'inset-0';
+  // Built-in 150px frames have an approximately 128px central opening.
+  // Scale that opening for every display size and leave an extra 1px gap.
+  const avatarInset = frameSrc ? 'calc(7.333333% + 1px)' : size === 'profile' ? '13.635px' : '0px';
 
   return (
-    <div className={`relative shrink-0 select-none ${s.box}`}>
+    <div onContextMenu={(event) => event.preventDefault()} className={`relative shrink-0 select-none ${s.box}`}>
       <div
-        className={`absolute ${avatarInset} overflow-hidden ${shapeRadius} bg-[var(--bg-elevated)] flex items-center justify-center`}
+        className="absolute overflow-hidden rounded-[5px] bg-[var(--bg-elevated)] flex items-center justify-center"
+        style={{ inset: avatarInset }}
       >
         {imgSrc ? (
-          <img src={imgSrc} srcSet={srcSet} sizes={size === 'lg' ? '80px' : size === 'md' ? '48px' : size === 'sm' ? '40px' : '32px'} alt={displayName} className="h-full w-full object-cover" loading="lazy" />
+          <BackgroundImage src={displaySrc} label={displayName} fit="cover" className="h-full w-full" />
         ) : (
           <span className="font-bold txt-secondary flex items-center justify-center">
             {size === 'xs' ? initials : <FaChessKing className="w-1/2 h-1/2 text-[#81B64C]" />}
@@ -67,12 +65,7 @@ export const AvatarWithFrame: React.FC<{
         )}
       </div>
       {frameSrc && (
-        <img
-          src={frameSrc}
-          alt=""
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 h-full w-full object-fill"
-        />
+        <BackgroundImage src={frameSrc} fit="fill" className="pointer-events-none absolute inset-0 h-full w-full" />
       )}
     </div>
   );

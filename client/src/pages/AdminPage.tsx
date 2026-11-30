@@ -1,3 +1,4 @@
+import { BackgroundImage } from '../components/common/BackgroundImage';
 import React, { useEffect, useMemo, useState } from 'react';
 import { FaCoins } from 'react-icons/fa6';
 import {
@@ -673,7 +674,7 @@ export const AdminPage: React.FC = () => {
                 {frameImageUrl && (
                   <div className="flex items-center gap-3 rounded-lg apk-elevated p-2">
                     {newType === 'frame' ? (
-                      <img src={resolveAssetUrl(frameImageUrl)} alt={t.shop.frames} className="h-10 w-10 object-contain" />
+                      <BackgroundImage src={resolveAssetUrl(frameImageUrl)} label={t.shop.frames} className="h-10 w-10" />
                     ) : (
                       <AvatarWithFrame
                         avatarUrl={frameImageUrl}
@@ -741,7 +742,7 @@ export const AdminPage: React.FC = () => {
                       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
                         <div className="flex min-w-0 items-center gap-3">
                           {item.type === 'frame' ? (
-                            <img src={resolveAssetUrl(item.imageUrl)} alt={t.shop.frames} className="h-12 w-12 shrink-0 object-contain" loading="lazy" />
+                            <BackgroundImage src={resolveAssetUrl(item.imageUrl)} label={t.shop.frames} className="h-12 w-12 shrink-0" />
                           ) : item.type === 'avatar' ? (
                             <AvatarWithFrame
                               avatarUrl={item.imageUrl}

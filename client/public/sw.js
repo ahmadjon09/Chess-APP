@@ -9,7 +9,7 @@ const SOUND_ASSETS = [
   '/sounds/game-end.wav',
   '/sounds/low-time.wav',
 ];
-const CACHE_VERSION = 'farzin-v3-20261129';
+const CACHE_VERSION = 'farzin-v4-20261130';
 const IMAGE_CACHE = 'farzin-images-v1';
 
 const SHELL_ASSETS = [
@@ -23,6 +23,7 @@ const SHELL_ASSETS = [
   '/frames/samarkand-turquoise.png',
   '/frames/cyber-neon.png',
   '/frames/pixel-emerald.png',
+  '/ranks/image-1.png', '/ranks/image-2.png', '/ranks/image-3.png', '/ranks/image-4.png', '/ranks/image-5.png',
   ...SOUND_ASSETS,
 ];
 
@@ -83,7 +84,7 @@ self.addEventListener('fetch', (event) => {
   if (isImageRequest(request, url)) {
     event.respondWith(
       caches.open(IMAGE_CACHE).then(async (cache) => {
-        const cached = await cache.match(request);
+        const cached = (await cache.match(request)) || (await caches.match(request));
         const fetchPromise = fetch(request)
           .then((fresh) => {
             if (fresh && (fresh.ok || fresh.type === 'opaque')) {

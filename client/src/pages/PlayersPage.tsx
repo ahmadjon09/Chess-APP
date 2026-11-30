@@ -172,7 +172,7 @@ export const PlayersPage: React.FC = () => {
               rating={p.rating}
               frame={p.equippedFrame}
               effect={p.equippedEffect}
-              size="lg"
+              size="profile"
             />
             <div className="flex items-center gap-2">
               <button

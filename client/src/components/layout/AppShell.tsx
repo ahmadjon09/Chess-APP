@@ -1,3 +1,4 @@
+import { BackgroundImage } from '../common/BackgroundImage';
 import React, { useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { FaCoins } from 'react-icons/fa6';
@@ -59,7 +60,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             onClick={() => navigate('/')}
             className="flex items-center gap-2.5 px-2 py-2 rounded-lg hover:bg-[var(--bg-elevated)] w-full text-left transition"
           >
-            <img src="/icons/farzin-icon-192.png" alt="" className="h-9 w-9 shrink-0 rounded-md" />
+            <BackgroundImage src="/icons/farzin-icon-192.png" className="h-9 w-9 shrink-0 rounded-md" />
             <div className={`${sidebarOpen ? 'block' : 'hidden'} min-w-0`}>
               <div className="font-black tracking-tight text-lg leading-none txt-primary">
                 {t.appName}
@@ -221,7 +222,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             onClick={() => navigate('/')}
             className="flex items-center gap-2"
           >
-            <img src="/icons/farzin-icon-192.png" alt="" className="h-8 w-8 shrink-0 rounded-md" />
+            <BackgroundImage src="/icons/farzin-icon-192.png" className="h-8 w-8 shrink-0 rounded-md" />
             <span className="font-black tracking-tight text-base txt-primary">{t.appName}</span>
           </button>
 
@@ -286,6 +287,8 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             </button>
           </div>
         </header>
+
+        {!isOnline && <div role="status" className="bg-amber-500/10 px-4 py-2 text-center text-xs font-semibold text-amber-500">{lang === 'uz' ? 'Internet yo‘q — faqat avval saqlangan ma’lumotlar mavjud, ular eskirgan bo‘lishi mumkin.' : lang === 'ru' ? 'Нет сети — доступны только сохранённые данные, они могут устареть.' : 'Offline — only previously saved data is available and may be out of date.'}</div>}
 
         {/* Active Matchmaking Floating Bar */}
         {searchingTc && (

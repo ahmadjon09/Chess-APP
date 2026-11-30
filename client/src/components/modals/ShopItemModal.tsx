@@ -1,3 +1,4 @@
+import { BackgroundImage } from '../common/BackgroundImage';
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { FaCoins } from 'react-icons/fa6';
@@ -117,7 +118,7 @@ export const ShopItemModal: React.FC = () => {
             {t.shop.previewTitle}
           </span>
           {item.type === 'frame' ? (
-            <img src={resolveAssetUrl(item.imageUrl)} alt={t.shop.frames} className="h-20 w-20 object-contain" loading="lazy" />
+            <BackgroundImage src={resolveAssetUrl(item.imageUrl)} label={t.shop.frames} className="h-20 w-20" />
           ) : <UserIdentity
             displayName={user?.displayName || 'Farzin Grandmaster'}
             username={user?.username || 'farzin_pro'}

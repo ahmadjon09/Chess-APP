@@ -1,3 +1,4 @@
+import { BackgroundImage } from '../common/BackgroundImage';
 import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import QRCode from 'qrcode';
@@ -493,11 +494,7 @@ export const LocalP2PModal: React.FC = () => {
             {qrDataUrl && (
               <div className="rounded-xl apk-elevated p-4 text-center space-y-3">
                 <p className="text-xs txt-secondary">{t.localModal.offerReady}</p>
-                <img
-                  src={qrDataUrl}
-                  alt="Host QR"
-                  className="mx-auto rounded-lg bg-white p-2.5 w-full max-w-[270px]"
-                />
+                <BackgroundImage src={qrDataUrl} label="Host QR" inset="calc(100% - 20px)" className="mx-auto aspect-square rounded-lg bg-white w-full max-w-[270px]" />
                 <div className="flex items-center justify-center gap-2">
                   <button
                     type="button"
@@ -617,11 +614,7 @@ export const LocalP2PModal: React.FC = () => {
                   </p>
                 )}
                 <p className="text-xs txt-secondary">{t.localModal.answerReady}</p>
-                <img
-                  src={qrDataUrl}
-                  alt="Reply QR"
-                  className="mx-auto rounded-lg bg-white p-2.5 w-full max-w-[270px]"
-                />
+                <BackgroundImage src={qrDataUrl} label="Reply QR" inset="calc(100% - 20px)" className="mx-auto aspect-square rounded-lg bg-white w-full max-w-[270px]" />
                 <button
                   type="button"
                   onClick={copyToken}
