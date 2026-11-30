@@ -3127,47 +3127,6 @@ app.get('/api/users/me/games', requireAuth, async (req, res) => {
   }
 });
 
-app.post('/api/users/me/sync-offline', requireAuth, async (req, res) => {
-  try {
-    const schema = z.object({
-      games: z
-        .array(
-          z.object({
-            clientGameId: z.string().trim().min(3).max(96),
-            mode: z.enum(['bot', 'p2p', 'ble', 'passplay']),
-            whiteName: z.string().trim().min(1).max(48),
-            blackName: z.string().trim().min(1).max(48),
-            userColor: z.enum(['w', 'b']).default('w'),
-            userOutcome: z.enum(['win', 'draw', 'loss']),
-            result: z.string().trim().min(1).max(10),
-            termination: z.string().trim().min(1).max(32).default('normal'),
-            moveCount: z.number().int().min(0).max(600).default(0),
-            pgn: z.string().max(15000).default(''),
-            fen: z.string().max(200).default(''),
-            endedAt: z.string().datetime({ offset: true }).or(z.string().min(10)),
-          })
-        )
-        .min(1)
-        .max(50),
-    });
-    const parsed = schema.safeParse(req.body);
-    if (!parsed.success) {
-      return res.status(400).json({ error: 'VALIDATION_ERROR', details: parsed.error.flatten() });
-    }
-    const result = await db.syncOfflineGames(req.user.id, parsed.data.games);
-    res.json({
-      syncedCount: result.syncedCount,
-      skippedCount: result.skippedCount,
-      coinsAwarded: result.coinsAwarded,
-      user: await buildAuthUserPayload(result.user),
-      syncedGames: result.syncedGames,
-    });
-  } catch (err) {
-    console.error('[SYNC OFFLINE]', err);
-    res.status(500).json({ error: 'INTERNAL_ERROR' });
-  }
-});
-
 app.get('/api/players', async (req, res) => {
   try {
     const q = String(req.query.q || '').slice(0, 64);
