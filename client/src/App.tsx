@@ -20,8 +20,6 @@ import { ChallengeAlerts } from './components/social/ChallengeAlerts';
 import { AdminPage } from './pages/AdminPage';
 import { AboutPage } from './pages/AboutPage';
 import { OnlineMatchmakingModal } from './components/modals/OnlineMatchmakingModal';
-import { BotSetupModal } from './components/modals/BotSetupModal';
-import { LocalP2PModal } from './components/modals/LocalP2PModal';
 import { SettingsModal } from './components/modals/SettingsModal';
 import { AuthModal } from './components/modals/AuthModal';
 import { AvatarCropModal } from './components/modals/AvatarCropModal';
@@ -65,9 +63,15 @@ const AppRoutes: React.FC = () => {
         <Route path="/" element={<HomePage />} />
         <Route path="/uz" element={<SeoLangSync forceLang="uz" />} />
         <Route path="/ru" element={<SeoLangSync forceLang="ru" />} />
+        <Route path="/play/bot" element={<Navigate to="/play/new" replace />} />
+        <Route path="/play/local" element={<Navigate to="/play/new" replace />} />
         <Route path="/play/*" element={<HomePage />} />
         <Route path="/settings" element={<HomePage />} />
         <Route path="/auth/*" element={<ProfilePage />} />
+        <Route path="/game/bot" element={<Navigate to="/play/new" replace />} />
+        <Route path="/game/passplay" element={<Navigate to="/play/new" replace />} />
+        <Route path="/game/p2p" element={<Navigate to="/play/new" replace />} />
+        <Route path="/game/ble" element={<Navigate to="/play/new" replace />} />
         <Route path="/game/:roomId" element={<GameScreen />} />
         <Route path="/game/:roomId/review" element={<Suspense fallback={null}><OnlineReplayPage /></Suspense>} />
         <Route path="/watch" element={<WatchPage />} />
@@ -93,8 +97,6 @@ const AppRoutes: React.FC = () => {
         <Routes>
           <Route path="/play/new" element={<OnlineMatchmakingModal initialTab="queue" />} />
           <Route path="/play/friend" element={<OnlineMatchmakingModal initialTab="friend" />} />
-          <Route path="/play/bot" element={<BotSetupModal />} />
-          <Route path="/play/local" element={<LocalP2PModal />} />
           <Route path="/settings" element={<SettingsModal />} />
           <Route path="/auth/login" element={<AuthModal initialMode="login" />} />
           <Route path="/auth/register" element={<AuthModal initialMode="register" />} />
