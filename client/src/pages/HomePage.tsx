@@ -8,6 +8,7 @@ import {
   RiSwordFill,
   RiUserAddLine,
   RiWifiLine,
+  RiRobot2Fill,
 } from 'react-icons/ri';
 import { useAuth } from '../context/AuthContext';
 import { useSettings } from '../context/SettingsContext';
@@ -259,6 +260,7 @@ export const HomePage: React.FC = () => {
                 </div>
               </button>
 
+              <button type="button" onClick={() => navigate('/play/bot', { state: { backgroundLocation: location } })} className="btn-chess-secondary rounded-xl p-3 flex items-center gap-3 text-left"><div className="rounded-lg bg-amber-500/15 p-2 text-amber-500"><RiRobot2Fill className="h-5 w-5" /></div><div className="min-w-0"><div className="text-sm font-extrabold">{t.home.playBot}</div><div className="text-[11px] txt-muted">{t.home.playBotDesc}</div></div></button>
               <button type="button" onClick={() => navigate('/play/local', { state: { backgroundLocation: location } })} className="btn-chess-secondary rounded-xl p-3 flex items-center gap-3 text-left">
                 <div className="rounded-lg bg-sky-500/15 p-2 text-sky-500"><RiWifiLine className="h-5 w-5" /></div><div className="min-w-0"><div className="text-sm font-extrabold">{lang === 'uz' ? 'Lokal ulanish' : lang === 'ru' ? 'Локальное соединение' : 'Local connection'}</div><div className="text-[11px] txt-muted">Wi‑Fi / QR</div></div>
               </button>
