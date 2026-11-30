@@ -8,6 +8,9 @@ import {
 } from 'react-icons/ri';
 import { useAuth } from '../context/AuthContext';
 import { useSettings } from '../context/SettingsContext';
+import { useSocket } from '../context/SocketContext';
+import { useToast } from '../context/ToastContext';
+import { apiFetch } from '../utils/api';
 import type { PlayerPortfolioResponse, PlayerSearchResult } from '../types';
 import useSWR from 'swr';
 import { cacheImageAssets } from '../utils/offlineDb';
@@ -24,6 +27,11 @@ export const PlayersPage: React.FC = () => {
   const { username } = useParams<{ username?: string }>();
   const { user } = useAuth();
   const { t, lang } = useSettings();
+  const { socket, connected } = useSocket();
+  const { pushToast } = useToast();
+  const [inviteBusy, setInviteBusy] = useState(false);
+  const { data: friendsData, mutate: mutateFriends } = useSWR<{ friends: Array<{ id: string; status: string; incoming: boolean; user: { id: string } }> }>(user && username ? '/api/friends' : null);
+  useEffect(() => { if (!socket) return; const update = () => { void mutateFriends(); }; socket.on('friends:changed', update); return () => { socket.off('friends:changed', update); }; }, [socket, mutateFriends]);
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -174,16 +182,22 @@ export const PlayersPage: React.FC = () => {
               effect={p.equippedEffect}
               size="profile"
             />
-            <div className="flex items-center gap-2">
-              <button
-                disabled={p.isBanned}
-                type="button"
-                onClick={() => navigate('/play/friend', { state: { backgroundLocation: location } })}
-                className="btn-chess-primary rounded-lg px-4 py-2.5 text-xs font-extrabold"
-              >
-                {t.home.playFriend}
-              </button>
-            </div>
+            {user && user.id !== p.id && !p.isBanned && <div className="flex flex-wrap items-center gap-2">
+              {(() => {
+                const relation = friendsData?.friends.find(friend => friend.user.id === p.id);
+                const label = relation?.status === 'accepted' ? (lang === 'uz' ? 'Do‘st' : lang === 'ru' ? 'Друг' : 'Friend') : relation?.incoming ? (lang === 'uz' ? 'So‘rovni qabul qilish' : lang === 'ru' ? 'Принять запрос' : 'Accept request') : relation ? (lang === 'uz' ? 'So‘rov yuborilgan' : lang === 'ru' ? 'Запрос отправлен' : 'Request sent') : (lang === 'uz' ? 'Do‘stlikka taklif' : lang === 'ru' ? 'Добавить в друзья' : 'Add friend');
+                return <button type="button" disabled={inviteBusy || !friendsData || Boolean(relation && (relation.status === 'accepted' || !relation.incoming))} className="btn-chess-secondary rounded-lg px-4 py-2.5 text-xs font-bold disabled:opacity-50" onClick={async () => { setInviteBusy(true); try { if (relation?.incoming) await apiFetch(`/api/friends/${relation.id}/accept`, { method: 'POST' }); else await apiFetch('/api/friends/request', { method: 'POST', body: JSON.stringify({ username: p.username }) }); await mutateFriends(); pushToast(lang === 'uz' ? 'Bajarildi' : lang === 'ru' ? 'Готово' : 'Done', 'success'); } catch (err: any) { pushToast(err?.message || t.common.error, 'error'); } finally { setInviteBusy(false); } }}>{label}</button>;
+              })()}
+              <button type="button" disabled={inviteBusy} className="btn-chess-primary rounded-lg px-4 py-2.5 text-xs font-extrabold disabled:opacity-50" onClick={() => {
+                if (!socket || !connected) { pushToast(t.status.reconnecting, 'error'); return; }
+                setInviteBusy(true);
+                socket.timeout(5000).emit('challenge:player', { userId: p.id, timeControl: '5+0' }, (err: Error | null, response?: { ok: boolean; reason?: string }) => {
+                  setInviteBusy(false);
+                  const message = err ? t.status.reconnecting : response?.ok ? (lang === 'uz' ? 'Taklif yuborildi' : lang === 'ru' ? 'Приглашение отправлено' : 'Invitation sent') : response?.reason === 'PLAYER_OFFLINE' ? (lang === 'uz' ? 'Foydalanuvchi online emas' : lang === 'ru' ? 'Игрок не в сети' : 'Player is offline') : response?.reason === 'PLAYER_BUSY' ? (lang === 'uz' ? 'O‘yinchi hozir o‘yinda' : lang === 'ru' ? 'Игрок занят' : 'Player is busy') : t.common.error;
+                  pushToast(message, response?.ok ? 'success' : 'error');
+                });
+              }}>{lang === 'uz' ? 'O‘yinga chaqirish' : lang === 'ru' ? 'Вызвать на игру' : 'Challenge to a game'}</button>
+            </div>}
           </div>
           {p.isBanned && <div role="status" className="rounded-lg bg-rose-500/15 px-3 py-2 text-sm font-bold text-rose-500">{t.admin.bannedUsers}</div>}
           {p.bio && <p className="text-sm leading-relaxed txt-secondary whitespace-pre-wrap break-words">{p.bio}</p>}

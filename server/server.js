@@ -4101,26 +4101,29 @@ io.on('connection', (socket) => {
 
   // Live friend challenges are targeted; the six-digit room code alone is not
   // sufficient for another account to accept an invite.
-  socket.on('challenge:friend', async ({ userId, timeControl = '5+0' } = {}, ack) => {
+  const sendTargetedChallenge = (friendsOnly) => async ({ userId, timeControl = '5+0' } = {}, ack) => {
     const reply = (data) => { if (typeof ack === 'function') ack(data); };
     try {
       if (!(await allowSocketEvent(`ch:${socket.id}`, 10, 60))) return reply({ ok: false, reason: 'RATE_LIMITED' });
       if (!socket.data.userId || typeof userId !== 'string' || !/^[0-9a-f-]{36}$/i.test(userId) || userId === socket.data.userId) return reply({ ok: false, reason: 'INVALID_USER' });
       const [relation, sender, target] = await Promise.all([db.findFriendship(socket.data.userId, userId), db.findUserById(socket.data.userId), db.findUserById(userId)]);
-      if (!relation || relation.status !== 'accepted' || !sender || !target || sender.isBanned || target.isBanned) return reply({ ok: false, reason: 'FRIENDS_ONLY' });
+      if (!sender || !target || sender.isBanned || target.isBanned) return reply({ ok: false, reason: 'PLAYER_UNAVAILABLE' });
+      if (friendsOnly && (!relation || relation.status !== 'accepted')) return reply({ ok: false, reason: 'FRIENDS_ONLY' });
       if ([...liveGames.values()].some((g) => g.status === 'active' && [g.white.userId, g.black.userId].some((id) => id && (id === userId || id === sender.id)))) return reply({ ok: false, reason: 'PLAYER_BUSY' });
       if (!io.sockets.adapter.rooms.get(`user:${userId}`)?.size) return reply({ ok: false, reason: 'PLAYER_OFFLINE' });
       const code = crypto.randomBytes(3).toString('hex').toUpperCase();
       const creator = await buildSocketPlayerInfo(sender.id, sender.username, '');
       const tc = TIME_CONTROLS[timeControl] ? timeControl : '5+0';
       const createdAt = Date.now();
-      challengeRooms.set(code, { code, creatorSocketId: socket.id, creatorIdentityKey: getSocketIdentityKey(socket), creator, timeControl: tc, color: 'random', rated: false, targetUserId: userId, createdAt });
+      challengeRooms.set(code, { code, creatorSocketId: socket.id, creatorIdentityKey: getSocketIdentityKey(socket), creator, timeControl: tc, color: 'random', rated: false, targetUserId: userId, friendsOnly, createdAt });
       const expiry = setTimeout(() => { const room = challengeRooms.get(code); if (room && room.createdAt === createdAt) { challengeRooms.delete(code); io.to(`user:${userId}`).emit('challenge:expired', { code }); } }, 120000);
       expiry.unref();
       io.to(`user:${userId}`).emit('challenge:incoming', { code, from: { username: sender.username, displayName: sender.displayName }, timeControl: tc, expiresAt: createdAt + 120000 });
       reply({ ok: true });
     } catch (err) { console.error('[FRIEND CHALLENGE]', err.message); reply({ ok: false, reason: 'INTERNAL_ERROR' }); }
-  });
+  };
+  socket.on('challenge:friend', sendTargetedChallenge(true));
+  socket.on('challenge:player', sendTargetedChallenge(false));
   socket.on('challenge:decline', ({ code } = {}) => {
     const room = challengeRooms.get(String(code || '').toUpperCase());
     if (!room || !room.targetUserId || room.targetUserId !== socket.data.userId) return;
@@ -4171,7 +4174,7 @@ io.on('connection', (socket) => {
         db.findFriendship(room.creator.userId, room.targetUserId),
         db.findUserById(room.creator.userId), db.findUserById(room.targetUserId),
       ]);
-      if (!relation || relation.status !== 'accepted' || !sender || !target || sender.isBanned || target.isBanned ||
+      if ((room.friendsOnly && (!relation || relation.status !== 'accepted')) || !sender || !target || sender.isBanned || target.isBanned ||
           [...liveGames.values()].some((g) => g.status === 'active' && [g.white.userId, g.black.userId].some((id) => id && (id === sender.id || id === target.id)))) {
         return socket.emit('error:toast', { code: 'CHALLENGE_NOT_AVAILABLE' });
       }

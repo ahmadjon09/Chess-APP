@@ -47,13 +47,14 @@ function getGuestId(): string {
 
 export function SocketProvider({ children }: { children: React.ReactNode }) {
   const { user, loading: authLoading } = useAuth();
-  const { isOnline, t } = useSettings();
+  const { isOnline, t, lang } = useSettings();
   const { pushToast } = useToast();
 
   const socketRef = useRef<Socket | null>(null);
   const cachedMatchesRef = useRef<Map<string, CachedMatchEntry>>(new Map());
-  const stringsRef = useRef({ guest: t.status.guest, loginNeeded: t.playModal.loginNeededRated });
-  stringsRef.current = { guest: t.status.guest, loginNeeded: t.playModal.loginNeededRated };
+  const declined = lang === 'uz' ? 'O‘yin taklifi rad etildi' : lang === 'ru' ? 'Приглашение отклонено' : 'Challenge declined';
+  const stringsRef = useRef({ guest: t.status.guest, loginNeeded: t.playModal.loginNeededRated, declined });
+  stringsRef.current = { guest: t.status.guest, loginNeeded: t.playModal.loginNeededRated, declined };
 
   const [socket, setSocket] = useState<Socket | null>(null);
   const [connected, setConnected] = useState(false);
@@ -150,6 +151,7 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
     s.on('lobby:live_games', (games: LiveGameSummary[]) => {
       setLiveGames(Array.isArray(games) ? games : []);
     });
+    s.on('challenge:declined', () => pushToast(stringsRef.current.declined, 'info'));
     s.on('match:found', handleMatchFound);
     s.on('game:resume_found', handleResumeFound);
     s.on('game:resume_none', () => setActiveOnlineGameId(null));
