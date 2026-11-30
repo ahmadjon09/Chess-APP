@@ -1,8 +1,8 @@
 /**
  * Serverless Local Wi-Fi / Hotspot WebRTC P2P Transport
  * ---------------------------------------------------------------------------
- * Supports pure offline Wi-Fi / Hotspot connections AND online Wi-Fi with STUN
- * fallback (bounded gather timeout so offline hotspots never hang waiting for STUN).
+ * Uses host ICE candidates for direct Wi-Fi / hotspot connections, with a
+ * bounded gathering timeout so offline hotspots do not hang.
  * Encodes SDP offers/answers into a compact ~200-char `F2|` token so phone cameras
  * scan crisp low-density QR codes reliably, while preserving legacy `v: 1` decoding.
  */

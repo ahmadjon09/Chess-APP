@@ -14,10 +14,12 @@ export const SignalScanner: React.FC<{ onScan: (value: string) => void; label: s
     let active = true, frame = 0, stream: MediaStream | undefined;
     const canvas = document.createElement('canvas');
     const context = canvas.getContext('2d', { willReadFrequently: true });
+    let lastScan = 0;
     const scan = () => {
       const v = video.current;
       if (!active || !v) return;
-      if (v.readyState >= 2 && v.videoWidth && v.videoHeight && context) {
+      if (Date.now() - lastScan >= 150 && v.readyState >= 2 && v.videoWidth && v.videoHeight && context) {
+        lastScan = Date.now();
         const scale = Math.min(1, 640 / Math.max(v.videoWidth, v.videoHeight));
         canvas.width = Math.round(v.videoWidth * scale); canvas.height = Math.round(v.videoHeight * scale);
         context.drawImage(v, 0, 0, canvas.width, canvas.height);

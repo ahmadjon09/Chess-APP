@@ -29,10 +29,12 @@ export const LoginQrScanner: React.FC = () => {
     const canvas = document.createElement('canvas');
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
     const stop = () => { active = false; cancelAnimationFrame(frame); stream?.getTracks().forEach((track) => track.stop()); };
+    let lastScan = 0;
     const scan = () => {
       const video = videoRef.current;
       if (!active || !video) return;
-      if (video.readyState >= 2 && video.videoWidth && video.videoHeight && ctx) {
+      if (Date.now() - lastScan >= 150 && video.readyState >= 2 && video.videoWidth && video.videoHeight && ctx) {
+        lastScan = Date.now();
         // Limit pixel processing on low-powered devices.
         const scale = Math.min(1, 640 / Math.max(video.videoWidth, video.videoHeight));
         canvas.width = Math.round(video.videoWidth * scale); canvas.height = Math.round(video.videoHeight * scale);
