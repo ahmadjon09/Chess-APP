@@ -1040,6 +1040,20 @@ class LocalJsonStore {
     this.data.gameAnalysis[id] = result;
     this._save();
   }
+  async getLastRatingChanges(userIds) {
+    const wanted = new Set(userIds);
+    const changes = {};
+    const games = this.data.games.filter(g => g.rated && g.status === 'completed')
+      .slice().sort((a, b) => new Date(b.endedAt) - new Date(a.endedAt) || String(b.id).localeCompare(String(a.id)));
+    for (const game of games) {
+      for (const color of ['white', 'black']) {
+        const id = game[`${color}Id`], before = game[`${color}RatingBefore`], after = game[`${color}RatingAfter`];
+        if (wanted.has(id) && !(id in changes) && before != null && after != null) changes[id] = Math.round(after) - Math.round(before);
+      }
+      if (Object.keys(changes).length === wanted.size) break;
+    }
+    return changes;
+  }
   async getLeaderboard(period = 'alltime', limit = 50) {
     const itemsMap = new Map(this.data.shopItems.map((i) => [i.id, i]));
     const activeUsers = this.data.users.filter((u) => !u.isBanned && u.role !== 'admin');
@@ -1608,6 +1622,23 @@ class PostgresStore {
   async saveGameAnalysis(id, result) {
     await this.pool.query(`INSERT INTO game_analysis (game_id, engine_version, result) VALUES ($1, $2, $3::jsonb)
       ON CONFLICT (game_id) DO UPDATE SET engine_version = EXCLUDED.engine_version, result = EXCLUDED.result, created_at = NOW()`, [id, ENGINE_VERSION, JSON.stringify(result)]);
+  }
+  async getLastRatingChanges(userIds) {
+    if (!userIds.length) return {};
+    const { rows } = await this.pool.query(
+      `SELECT ids.uid, recent.before_rating, recent.after_rating
+       FROM unnest($1::uuid[]) AS ids(uid)
+       LEFT JOIN LATERAL (
+         SELECT before_rating, after_rating FROM (
+           SELECT id, ended_at, white_rating_before AS before_rating, white_rating_after AS after_rating
+           FROM games WHERE white_id = ids.uid AND rated = TRUE AND status = 'completed' AND white_rating_before IS NOT NULL AND white_rating_after IS NOT NULL
+           UNION ALL
+           SELECT id, ended_at, black_rating_before AS before_rating, black_rating_after AS after_rating
+           FROM games WHERE black_id = ids.uid AND rated = TRUE AND status = 'completed' AND black_rating_before IS NOT NULL AND black_rating_after IS NOT NULL
+         ) changes ORDER BY ended_at DESC NULLS LAST, id DESC LIMIT 1
+       ) recent ON TRUE`, [userIds]);
+    return Object.fromEntries(rows.filter(r => r.before_rating != null && r.after_rating != null)
+      .map(r => [r.uid, Math.round(Number(r.after_rating)) - Math.round(Number(r.before_rating))]));
   }
   async getLeaderboard(period = 'alltime', limit = 50) {
     const items = await this.listShopItems(true);
@@ -3053,14 +3084,18 @@ app.get('/api/players/:username', async (req, res) => {
   try {
     const user = await db.findUserByUsername(req.params.username);
     if (!user) return res.status(404).json({ error: 'PLAYER_NOT_FOUND' });
-    const [items, games, offlineGames, rank, monthlyRanks] = await Promise.all([
+    const [items, games, offlineGames, rank, monthlyRanks, friendships] = await Promise.all([
       db.listShopItems(true),
       db.getGamesForUser(user.id, 30),
       db.getOfflineGamesForUser(user.id, 30),
       db.getUserRank(user.id),
       getMonthlyRanks([user.id]),
+      db.listFriendsWithUsers(user.id),
     ]);
     const map = new Map(items.map((i) => [i.id, i]));
+    // Pending relationships are private; administrators are not public discovery results.
+    const visibleFriends = friendships.filter(f => f.status === 'accepted' && f.other.role !== 'admin');
+    const friends = visibleFriends.slice(0, 100).map(({ other }) => ({ id: other.id, username: other.username, displayName: other.displayName, avatarUrl: other.avatarUrl || null, rating: Math.round(other.rating), equippedFrame: map.get(other.equippedFrameId) || null, equippedAvatar: map.get(other.equippedAvatarId) || null, equippedEffect: map.get(other.equippedEffectId) || null }));
     const analytics = buildPlayerPortfolioAnalytics(user, games, offlineGames);
     res.json({
       player: {
@@ -3086,11 +3121,14 @@ app.get('/api/players/:username', async (req, res) => {
         equippedFrame: user.equippedFrameId ? map.get(user.equippedFrameId) || null : null,
         equippedEffect: user.equippedEffectId ? map.get(user.equippedEffectId) || null : null,
         equippedAvatar: user.equippedAvatarId ? map.get(user.equippedAvatarId) || null : null,
+        equippedBackground: user.equippedBackgroundId ? map.get(user.equippedBackgroundId) || null : null,
         lastSeenAt: user.lastSeenAt,
         createdAt: user.createdAt,
       },
       games,
       offlineGames,
+      friends,
+      friendCount: visibleFriends.length,
       ...analytics,
     });
   } catch (err) {
@@ -3099,11 +3137,27 @@ app.get('/api/players/:username', async (req, res) => {
   }
 });
 
+async function replayPlayerMetadata(game) {
+  const [white, black, items] = await Promise.all([
+    game.whiteId ? db.findUserById(game.whiteId) : null,
+    game.blackId ? db.findUserById(game.blackId) : null,
+    db.listShopItems(true),
+  ]);
+  const itemMap = new Map(items.map(item => [item.id, item]));
+  const player = (user, displayName) => user ? {
+    userId: user.id, username: user.username, displayName, avatarUrl: user.avatarUrl || null,
+    equippedFrame: itemMap.get(user.equippedFrameId) || null,
+    equippedAvatar: itemMap.get(user.equippedAvatarId) || null,
+    equippedEffect: itemMap.get(user.equippedEffectId) || null,
+  } : { userId: null, username: '', displayName, avatarUrl: null, equippedFrame: null, equippedAvatar: null, equippedEffect: null };
+  return { whitePlayer: player(white, game.whiteName), blackPlayer: player(black, game.blackName) };
+}
+
 app.get('/api/games/history/:id', async (req, res) => {
   try {
     const game = await db.getGameById(req.params.id);
     if (!game) return res.status(404).json({ error: 'GAME_NOT_FOUND' });
-    res.json({ game });
+    res.json({ game: { ...game, ...await replayPlayerMetadata(game) } });
   } catch {
     res.status(500).json({ error: 'INTERNAL_ERROR' });
   }
@@ -3169,7 +3223,9 @@ app.get('/api/leaderboard', async (req, res) => {
       : 'alltime';
     let cached = leaderboardCache.get(period);
     if (!cached || cached.expires <= Date.now()) {
-      cached = { entries: await db.getLeaderboard(period, 50), expires: Date.now() + 30000 };
+      const entries = await db.getLeaderboard(period, 50);
+      const changes = await db.getLastRatingChanges(entries.map(entry => entry.id));
+      cached = { entries: entries.map(entry => ({ ...entry, lastRatingDelta: changes[entry.id] ?? null })), expires: Date.now() + 30000 };
       leaderboardCache.set(period, cached);
     }
     const entries = cached.entries;

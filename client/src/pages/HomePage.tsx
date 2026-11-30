@@ -1,3 +1,4 @@
+import { formatCoins } from '../utils/coins';
 import React, { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Chess } from 'chess.js';
@@ -99,7 +100,7 @@ export const HomePage: React.FC = () => {
         { method: 'POST' }
       );
       setUserState(res.user);
-      pushToast(`+${res.awarded} ${t.status.coins}`, 'success');
+      pushToast(`+${formatCoins(res.awarded)} ${t.status.coins}`, 'success');
     } catch {
       pushToast(t.home.dailyClaimed, 'info');
     } finally {

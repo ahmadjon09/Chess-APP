@@ -21,7 +21,11 @@ import { AvatarWithFrame } from '../common/UserIdentity';
 import { CountryFlag } from '../common/CountryFlag';
 import { CustomSelect } from '../common/CustomSelect';
 import { RatingBadge } from '../common/RatingBadge';
+import { CoinAmount } from '../common/CoinAmount';
 import { resolveAssetUrl } from '../../utils/api';
+import useSWR from 'swr';
+import type { PlayerPortfolioResponse } from '../../types';
+import { GameFocusContext } from '../../context/GameFocusContext';
 
 export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user } = useAuth();
@@ -46,7 +50,13 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     { to: '/profile', label: t.nav.profile, icon: LuUserRound },
   ];
 
-  const backgroundUrl = resolveAssetUrl(user?.equippedBackground?.imageUrl);
+  const profileMatch = location.pathname.match(/^\/players\/([^/]+)\/?$/);
+  let profileName: string | null = null;
+  try { profileName = profileMatch ? decodeURIComponent(profileMatch[1]) : null; } catch { /* Invalid URL encoding: do not load a profile. */ }
+  const { data: portfolio } = useSWR<PlayerPortfolioResponse>(profileName ? `/api/players/${encodeURIComponent(profileName)}` : null, { keepPreviousData: false });
+  const profile = profileName && portfolio?.player.username.toLowerCase() === profileName.toLowerCase() ? portfolio.player : null;
+  const backgroundUrl = resolveAssetUrl(profileName ? profile?.equippedBackground?.imageUrl : user?.equippedBackground?.imageUrl);
+  const [gameFocused, setGameFocused] = useState(false);
   const isGameScreen = location.pathname.startsWith('/game/');
 
   const toggleTheme = () => {
@@ -54,9 +64,9 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   };
 
   return (
-    <div className={`min-h-[100dvh] flex flex-col md:flex-row ${backgroundUrl ? 'farzin-scene' : ''}`} style={backgroundUrl ? { backgroundImage: `linear-gradient(rgba(6,15,25,.76), rgba(6,15,25,.84)), url(${JSON.stringify(backgroundUrl)})` } : undefined}>
+    <GameFocusContext.Provider value={setGameFocused}><div className={`min-h-[100dvh] flex flex-col md:flex-row ${backgroundUrl ? 'farzin-scene' : ''} ${gameFocused ? 'game-focus' : ''}`} style={backgroundUrl ? { backgroundImage: `linear-gradient(rgba(6,15,25,.76), rgba(6,15,25,.84)), url(${JSON.stringify(backgroundUrl)})` } : undefined}>
       {/* Desktop Left Navigation Rail (Chess.com matte charcoal / crisp stone light) */}
-      <aside className={`hidden md:flex ${sidebarOpen ? 'w-56' : 'w-[72px]'} shrink-0 flex-col justify-between apk-surface border-t-0 border-b-0 border-l-0 sticky top-0 h-[100dvh] overflow-hidden p-2.5`}>
+      <aside className={`${gameFocused ? '!hidden' : ''} hidden md:flex ${sidebarOpen ? 'w-56' : 'w-[72px]'} shrink-0 flex-col justify-between apk-surface border-t-0 border-b-0 border-l-0 sticky top-0 h-[100dvh] overflow-hidden p-2.5`}>
         <div className="space-y-3">
           <button
             type="button"
@@ -164,7 +174,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
           <button
             type="button"
-            onClick={() => navigate('/settings', { state: { backgroundLocation: location } })}
+            onClick={() => navigate('/settings')}
             className="w-full flex items-center justify-center lg:justify-start gap-3 rounded-lg px-3 py-2 text-sm font-semibold txt-muted hover:bg-[var(--bg-elevated)] hover:txt-primary transition"
           >
             <RiSettings4Line className="h-5 w-5 shrink-0" />
@@ -188,7 +198,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 <div className="text-xs font-bold truncate txt-primary">{user.displayName}</div>
                 <div className="flex items-center gap-1.5 text-[11px] text-amber-500 font-mono font-bold">
                   <FaCoins className="h-3 w-3" />
-                  <span>{user.coins}</span>
+                  <span><CoinAmount value={user.coins} /></span>
                   <span className="txt-muted">•</span>
                   <RatingBadge rating={user.rating} />
                 </div>
@@ -207,7 +217,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
         </div>
       </aside>
 
-      {mobileSidebarOpen && <div className="md:hidden fixed inset-0 z-50 flex" role="dialog" aria-modal="true" aria-label="Navigation">
+      {!gameFocused && mobileSidebarOpen && <div className="md:hidden fixed inset-0 z-50 flex" role="dialog" aria-modal="true" aria-label="Navigation">
         <div className="w-64 max-w-[80vw] h-[100dvh] overflow-hidden apk-surface p-3 flex flex-col gap-3">
           <div className="flex items-center justify-between gap-2">
             <button type="button" onClick={() => { toggleMobileSidebar(false); navigate('/'); }} className="flex min-w-0 items-center gap-2 text-left">
@@ -219,7 +229,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
           <nav className="space-y-1">{navItems.map((item) => { const Icon = item.icon; return <NavLink key={item.to} to={item.to} end={item.matchExact} onClick={() => toggleMobileSidebar(false)} className={({ isActive }) => `flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-bold ${isActive ? 'apk-elevated text-[#81B64C]' : 'txt-secondary'}`}><Icon className="h-5 w-5" />{item.label}</NavLink>; })}
           {user?.role === 'admin' && <NavLink to="/admin" onClick={() => toggleMobileSidebar(false)} className="flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-bold text-amber-500"><RiShieldKeyholeLine className="h-5 w-5" />{t.nav.admin}</NavLink>}</nav>
           <div className="mt-auto flex gap-2">
-            <button type="button" onClick={() => { toggleMobileSidebar(false); navigate('/settings', { state: { backgroundLocation: location } }); }} className="flex items-center gap-2 rounded-lg apk-elevated px-3 py-2 text-sm font-semibold txt-secondary"><RiSettings4Line className="h-5 w-5" />{t.nav.settings}</button>
+            <button type="button" onClick={() => { toggleMobileSidebar(false); navigate('/settings'); }} className="flex items-center gap-2 rounded-lg apk-elevated px-3 py-2 text-sm font-semibold txt-secondary"><RiSettings4Line className="h-5 w-5" />{t.nav.settings}</button>
             {canInstallPwa && <button type="button" onClick={() => { toggleMobileSidebar(false); void promptInstallPwa(); }} aria-label={t.status.installApp} className="rounded-lg btn-chess-primary p-2"><RiDownload2Line className="h-5 w-5" /></button>}
           </div>
         </div><button type="button" aria-label="Close sidebar" className="flex-1 bg-black/60" onClick={() => toggleMobileSidebar(false)} />
@@ -228,7 +238,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Compact Mobile Top Header */}
-        <header className="md:hidden sticky top-0 z-30 apk-surface border-t-0 border-x-0 px-3 py-2 flex items-center justify-between gap-2 safe-top">
+        <header className={`${gameFocused ? '!hidden' : ''} md:hidden sticky top-0 z-30 apk-surface border-t-0 border-x-0 px-3 py-2 flex items-center justify-between gap-2 safe-top`}>
           <button type="button" onClick={() => toggleMobileSidebar(true)} className="rounded-lg p-1.5 txt-primary" aria-label="Open sidebar" aria-expanded={mobileSidebarOpen}><LuMenu className="h-5 w-5" /></button>
           <div className="flex items-center gap-1.5">
             {!isOnline ? (
@@ -250,7 +260,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 className="inline-flex max-w-[90px] min-w-0 items-center gap-1 rounded-md apk-elevated px-2 py-1 text-xs font-mono font-bold text-amber-500"
               >
                 <FaCoins className="h-3 w-3" />
-                <span className="truncate">{user.coins}</span>
+                <span className="truncate"><CoinAmount value={user.coins} /></span>
               </button>
             )}
 
@@ -274,10 +284,10 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
           </div>
         </header>
 
-        {!isOnline && <div role="status" className="bg-amber-500/10 px-4 py-2 text-center text-xs font-semibold text-amber-500">{lang === 'uz' ? 'Internet yo‘q — faqat avval saqlangan ma’lumotlar mavjud, ular eskirgan bo‘lishi mumkin.' : lang === 'ru' ? 'Нет сети — доступны только сохранённые данные, они могут устареть.' : 'Offline — only previously saved data is available and may be out of date.'}</div>}
+        {!gameFocused && !isOnline && <div role="status" className="bg-amber-500/10 px-4 py-2 text-center text-xs font-semibold text-amber-500">{lang === 'uz' ? 'Internet yo‘q — faqat avval saqlangan ma’lumotlar mavjud, ular eskirgan bo‘lishi mumkin.' : lang === 'ru' ? 'Нет сети — доступны только сохранённые данные, они могут устареть.' : 'Offline — only previously saved data is available and may be out of date.'}</div>}
 
         {/* Active Matchmaking Floating Bar */}
-        {searchingTc && (
+        {!gameFocused && searchingTc && (
           <div className="bg-[#81B64C]/20 border-b border-[#81B64C]/40 px-4 py-2 flex items-center justify-between text-xs font-bold txt-primary">
             <span>
               {t.playModal.searching} ({searchingTc})
@@ -294,7 +304,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
         <main
           className={`flex-1 w-full max-w-[1160px] mx-auto px-3 sm:px-6 py-4 ${
-            isGameScreen ? 'pb-20 md:pb-6' : 'pb-24 md:pb-8'
+            gameFocused ? 'game-focus-main !p-2' : isGameScreen ? 'pb-20 md:pb-6' : 'pb-24 md:pb-8'
           }`}
         >
           {children}
@@ -302,7 +312,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
       </div>
 
       {/* Mobile Native APK Bottom Tab Bar */}
-      <nav className="md:hidden fixed inset-x-0 bottom-0 z-40 apk-surface border-b-0 border-x-0 px-1.5 pt-1.5 safe-bottom">
+      <nav className={`${gameFocused ? '!hidden' : ''} md:hidden fixed inset-x-0 bottom-0 z-40 apk-surface border-b-0 border-x-0 px-1.5 pt-1.5 safe-bottom`}>
         <div className="grid grid-cols-4 gap-1">
           {navItems.filter((item) => ['/', '/friends', '/leaderboard', '/profile'].includes(item.to)).map((item) => {
             const Icon = item.icon;
@@ -324,6 +334,6 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
           })}
         </div>
       </nav>
-    </div>
+    </div></GameFocusContext.Provider>
   );
 };

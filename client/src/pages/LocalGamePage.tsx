@@ -11,6 +11,7 @@ import { localSession } from '../utils/localSession';
 import { capturedPieces } from '../utils/capturedPieces';
 import { applyPeerMove } from '../utils/localMove';
 import { soundEngine } from '../utils/sound';
+import { useGameFocus } from '../context/GameFocusContext';
 import type { GamePlayerMeta } from '../types';
 
 export const LocalGamePage: React.FC = () => {
@@ -38,6 +39,7 @@ export const LocalGamePage: React.FC = () => {
     window.addEventListener('beforeunload', beforeUnload);
     return () => window.removeEventListener('beforeunload', beforeUnload);
   }, [side, disconnected, result]);
+  useGameFocus(Boolean(side && !result && !disconnected));
   const localPlayer: GamePlayerMeta = { userId: user?.id || null, username: user?.username || '', displayName: name, avatarUrl: user?.avatarUrl || null, rating: user?.rating || 0, equippedFrame: user?.equippedFrame || null, equippedEffect: user?.equippedEffect || null, equippedAvatar: user?.equippedAvatar || null, isGuest: !user };
   const peerPlayer: GamePlayerMeta = { userId: null, username: '', displayName: peerName, avatarUrl: null, rating: 0, equippedFrame: null, equippedEffect: null, isGuest: true };
   const sync = () => {
@@ -84,7 +86,7 @@ export const LocalGamePage: React.FC = () => {
   const last = history[history.length - 1];
   const active = !result && !disconnected;
   const status = disconnected ? (lang === 'uz' ? 'Ulanish uzildi. Yangi lokal o‘yin boshlang.' : lang === 'ru' ? 'Соединение потеряно. Начните новую локальную игру.' : 'Connection lost. Start a new local game.') : result ? `${t.game.gameOver}: ${result}` : chess.current.turn() === side ? t.game.yourTurn : t.game.opponentTurn;
-  return <div className="mx-auto max-w-xl space-y-3">
+  return <div className={`mx-auto max-w-xl space-y-3 ${active ? 'focus-local-board' : ''}`}>
     <Dialog.Root open={blocker.state === 'blocked'} onOpenChange={(open) => { if (!open && blocker.state === 'blocked') blocker.reset(); }}><Dialog.Portal><Dialog.Overlay className="fixed inset-0 z-[200] bg-black/70" /><Dialog.Content className="fixed left-1/2 top-1/2 z-[201] w-[calc(100%-2rem)] max-w-sm -translate-x-1/2 -translate-y-1/2 rounded-xl apk-surface p-5 shadow-2xl focus:outline-none"><Dialog.Title className="text-lg font-black">{t.game.confirmResign}</Dialog.Title><Dialog.Description className="mt-2 text-sm txt-muted">{lang === 'uz' ? 'Lokal o‘yindan chiqish taslim bo‘lish hisoblanadi. Ilovani yopganda lokal aloqa uziladi.' : lang === 'ru' ? 'Выход из локальной игры означает сдачу. При закрытии приложения соединение прервётся.' : 'Leaving the local game means resigning. Closing the app disconnects the local session.'}</Dialog.Description><div className="mt-5 flex gap-2"><button type="button" className="btn-chess-secondary flex-1 rounded-lg py-2" onClick={() => blocker.state === 'blocked' && blocker.reset()}>{t.common.cancel}</button><button type="button" className="btn-chess-primary flex-1 rounded-lg py-2" onClick={() => { if (blocker.state !== 'blocked') return; if (!result && activeLocalP2P.dc?.readyState === 'open') { activeLocalP2P.send({ type: 'resign' }); finished.current = true; } blocker.proceed(); }}>{t.game.resign}</button></div></Dialog.Content></Dialog.Portal></Dialog.Root>
     <Dialog.Root open={resultShown} onOpenChange={setResultShown}><Dialog.Portal><Dialog.Overlay className="fixed inset-0 z-[100] bg-black/70" /><Dialog.Content className="fixed left-1/2 top-1/2 z-[101] w-[calc(100%-2rem)] max-w-sm -translate-x-1/2 -translate-y-1/2 rounded-xl apk-surface p-5 text-center shadow-2xl focus:outline-none"><Dialog.Title className="text-xl font-black">{t.game.gameOver}</Dialog.Title><Dialog.Description className="mt-2 font-bold txt-secondary">{result}</Dialog.Description><div className="mt-4 flex gap-2"><Dialog.Close asChild><button type="button" className="btn-chess-secondary flex-1 rounded-lg py-2">{t.game.reviewBoard}</button></Dialog.Close><button type="button" className="btn-chess-primary flex-1 rounded-lg py-2" onClick={() => navigate('/play/local')}>{t.game.newGame}</button></div></Dialog.Content></Dialog.Portal></Dialog.Root>
     <div className="flex items-center justify-between"><h1 className="text-lg font-black">{lang === 'uz' ? 'Lokal o‘yin' : lang === 'ru' ? 'Локальная игра' : 'Local game'}</h1><button type="button" onClick={() => navigate('/')} className="btn-chess-secondary rounded-lg px-3 py-2 text-sm">{t.game.backHome}</button></div>
@@ -94,6 +96,6 @@ export const LocalGamePage: React.FC = () => {
     <PlayerBar player={localPlayer} color={side || 'w'} isSelf clockMs={0} untimed isTurn={chess.current.turn() === side} isGameActive={active} fen={fen} pieceTheme={pieceTheme} captured={captures[side || 'w']} />
     {active && <button type="button" className="btn-chess-secondary rounded-lg px-4 py-2 text-sm" onClick={() => { if (!window.confirm(t.game.confirmResign)) return; activeLocalP2P.send({ type: 'resign' }); finished.current = true; setResignedBy(side); setShowFlag(true); setResult(side === 'w' ? '0-1' : '1-0'); }}>{t.game.resign}</button>}
     {result && !resultShown && <button type="button" className="btn-chess-secondary rounded-lg px-4 py-2" onClick={() => setResultShown(true)}>{t.game.gameOver}</button>}
-    <div className="rounded-lg apk-surface p-3 text-sm"><strong>{t.game.moves}</strong><div className="mt-2 flex flex-wrap gap-2">{history.map((m, i) => <span key={i}>{Math.floor(i / 2) + 1}{i % 2 ? '…' : '.'} {m.san}</span>)}</div></div>
+    <div className={`${active ? 'hidden' : ''} rounded-lg apk-surface p-3 text-sm`}><strong>{t.game.moves}</strong><div className="mt-2 flex flex-wrap gap-2">{history.map((m, i) => <span key={i}>{Math.floor(i / 2) + 1}{i % 2 ? '…' : '.'} {m.san}</span>)}</div></div>
   </div>;
 };

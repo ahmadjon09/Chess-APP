@@ -1,4 +1,6 @@
 import { BackgroundImage } from '../components/common/BackgroundImage';
+import { CoinAmount } from '../components/common/CoinAmount';
+import { formatCoins } from '../utils/coins';
 import React, { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { FaCoins } from 'react-icons/fa6';
@@ -106,7 +108,7 @@ export const ShopPage: React.FC = () => {
           <div className="inline-flex items-center gap-2 rounded-lg apk-surface px-4 py-2">
             <FaCoins className="h-4 w-4 text-amber-500" />
             <span className="text-xs txt-muted">{t.status.coins}:</span>
-            <span className="font-mono text-base font-black text-amber-500">{user.coins}</span>
+            <span className="font-mono text-base font-black text-amber-500"><CoinAmount value={user.coins} /></span>
             {!isOnline && <span className="text-[10px] font-semibold text-amber-500">{t.shop.offlineReadOnly}</span>}
           </div>
         )}
@@ -179,7 +181,7 @@ export const ShopPage: React.FC = () => {
                 <div className="flex items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1 font-mono text-xs font-extrabold text-amber-500">
                     <FaCoins className="h-3.5 w-3.5" />
-                    {item.priceCoins}
+                    <CoinAmount value={item.priceCoins} />
                   </span>
                 </div>
 
@@ -230,7 +232,7 @@ export const ShopPage: React.FC = () => {
                 ) : owned ? (
                   t.shop.equip
                 ) : (
-                  `${t.shop.buy} (${item.priceCoins})`
+                  `${t.shop.buy} (${formatCoins(item.priceCoins)})`
                 )}
               </button>
             </div>

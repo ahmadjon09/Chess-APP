@@ -20,7 +20,7 @@ export const RatingTrajectoryChart: React.FC<RatingChartProps> = ({ points }) =>
                 {
                   ...points[0],
                   gameId: 'base',
-                  rating: Math.max(400, points[0].rating - points[0].delta),
+                  rating: Math.max(100, points[0].rating - points[0].delta),
                   delta: 0,
                 },
                 points[0],
@@ -29,7 +29,7 @@ export const RatingTrajectoryChart: React.FC<RatingChartProps> = ({ points }) =>
                 {
                   gameId: 'b1',
                   date: new Date().toISOString(),
-                  rating: 1200,
+                  rating: 400,
                   delta: 0,
                   result: '*',
                   opponent: '-',
@@ -38,7 +38,7 @@ export const RatingTrajectoryChart: React.FC<RatingChartProps> = ({ points }) =>
                 {
                   gameId: 'b2',
                   date: new Date().toISOString(),
-                  rating: 1200,
+                  rating: 400,
                   delta: 0,
                   result: '*',
                   opponent: '-',
@@ -51,7 +51,7 @@ export const RatingTrajectoryChart: React.FC<RatingChartProps> = ({ points }) =>
   const rawMin = Math.min(...ratings);
   const rawMax = Math.max(...ratings);
   const pad = Math.max(25, Math.round((rawMax - rawMin) * 0.25));
-  const minR = Math.max(350, rawMin - pad);
+  const minR = Math.max(0, rawMin - pad);
   const maxR = rawMax + pad;
   const span = Math.max(1, maxR - minR);
 

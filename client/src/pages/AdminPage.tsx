@@ -1,4 +1,5 @@
 import { BackgroundImage } from '../components/common/BackgroundImage';
+import { CoinAmount } from '../components/common/CoinAmount';
 import React, { useEffect, useMemo, useState } from 'react';
 import { FaCoins } from 'react-icons/fa6';
 import {
@@ -564,7 +565,7 @@ export const AdminPage: React.FC = () => {
                           {t.admin.email}: {adminUser.email}
                         </div>
                         <div className="mt-0.5 font-mono txt-muted">
-                          {t.admin.gamesPlayed}: {adminUser.gamesPlayed} • {t.status.coins}: {adminUser.coins} • {adminUser.role}
+                          {t.admin.gamesPlayed}: {adminUser.gamesPlayed} • {t.status.coins}: <CoinAmount value={adminUser.coins} /> • {adminUser.role}
                         </div>
                         {adminUser.banReason && adminUser.isBanned && (
                           <div className="mt-0.5 truncate text-rose-400">{adminUser.banReason}</div>
@@ -763,7 +764,7 @@ export const AdminPage: React.FC = () => {
                               </span>
                             </div>
                             <div className="mt-0.5 text-[10px] txt-muted">
-                              {item.priceCoins} {t.status.coins}
+                              <CoinAmount value={item.priceCoins} /> {t.status.coins}
                             </div>
                           </div>
                         </div>

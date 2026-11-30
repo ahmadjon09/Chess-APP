@@ -1,3 +1,4 @@
+import { CoinAmount } from '../common/CoinAmount';
 import React, { useEffect } from 'react';
 import { FaChessKing, FaCoins, FaCrown } from 'react-icons/fa6';
 import {
@@ -187,7 +188,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
               </div>
               {myCoins !== null && myCoins > 0 && (
                 <div className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-extrabold text-amber-500 font-mono">
-                  <FaCoins className="h-3 w-3" /> +{myCoins}
+                  <FaCoins className="h-3 w-3" /> +<CoinAmount value={myCoins} />
                 </div>
               )}
 

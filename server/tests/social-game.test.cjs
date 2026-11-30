@@ -38,7 +38,8 @@ test('friends, targeted invites, no-move abort, bans and required country', { ti
     assert.equal((await http(`/api/admin/shop/items/${madeBg.body.item.id}`, 'DELETE', null, a.accessToken)).status, 200);
     const shop = await http('/api/shop?type=background'); const bg = shop.body.items.find(i => i.slug === 'background-atlas-night'); assert.ok(bg);
     const purchase = await http(`/api/shop/buy/${bg.id}`, 'POST', {}, registered.body.accessToken); assert.equal(purchase.status, 200); assert.equal(purchase.body.user.equippedBackgroundId, bg.id); assert.equal(purchase.body.user.equippedBackground.imageUrl, bg.imageUrl);
-    const unequip = await http('/api/users/me/equip', 'POST', { type: 'background', itemId: null }, registered.body.accessToken); assert.equal(unequip.body.user.equippedBackground, null);
+    const publicProfile = await http('/api/players/countrytest'); assert.equal(publicProfile.body.player.equippedBackground.id, bg.id); assert.equal(publicProfile.body.player.equippedBackground.imageUrl, bg.imageUrl);
+    const unequip = await http('/api/users/me/equip', 'POST', { type: 'background', itemId: null }, registered.body.accessToken); assert.equal(unequip.body.user.equippedBackground, null); assert.equal((await http('/api/players/countrytest')).body.player.equippedBackground, null);
     const reEquip = await http('/api/users/me/equip', 'POST', { type: 'background', itemId: bg.id }, registered.body.accessToken); assert.equal(reEquip.body.user.equippedBackground.id, bg.id);
     assert.equal((await http('/api/users/me', 'PATCH', { country: 'XX' }, registered.body.accessToken)).status, 400);
     assert.equal(registered.body.user.monthlyRank.tier, 'bronze');
@@ -57,6 +58,13 @@ test('friends, targeted invites, no-move abort, bans and required country', { ti
     assert.equal(pending.incoming, true); assert.equal(pending.status, 'pending');
     assert.equal((await http(`/api/friends/${pending.id}/accept`, 'POST', {}, c.accessToken)).status, 404);
     assert.equal((await http(`/api/friends/${pending.id}/accept`, 'POST', {}, b.accessToken)).status, 200);
+    assert.equal((await http('/api/friends/request', 'POST', { username: 'samarkand_queen' }, b.accessToken)).status, 201);
+    let details = (await http('/api/players/nodir_uz')).body;
+    assert.equal(details.friends.length, 0); assert.equal(details.friendCount, 0); // pending and admin are not public
+    const cInvite = (await http('/api/friends', 'GET', null, c.accessToken)).body.friends.find(f => f.user.id === b.user.id);
+    assert.equal((await http(`/api/friends/${cInvite.id}/accept`, 'POST', {}, c.accessToken)).status, 200);
+    details = (await http('/api/players/nodir_uz')).body;
+    assert.equal(details.friendCount, 1); assert.equal(details.friends[0].username, 'samarkand_queen'); assert.ok(details.friends[0].equippedFrame); assert.equal(details.friends[0].email, undefined);
     const friend = (await http('/api/friends', 'GET', null, a.accessToken)).body.friends[0].user;
     assert.ok(friend.equippedFrame?.imageUrl); assert.ok(friend.equippedEffect); assert.ok(friend.monthlyRank);
     const connect = async (token) => { const s = io(`http://127.0.0.1:${port}`, { transports: ['websocket'], auth: { token }, reconnection: false }); sockets.push(s); await event(s, 'connect'); return s; };
@@ -98,7 +106,14 @@ test('friends, targeted invites, no-move abort, bans and required country', { ti
     assert.equal((await ack(sa, 'game:move', { gameId: rated.gameId, from: 'e2', to: 'e4' })).ok, true);
     assert.equal((await ack(sb, 'game:move', { gameId: rated.gameId, from: 'e7', to: 'e5' })).ok, true);
     const finished = event(sa, 'game:over'); assert.equal((await ack(sb, 'game:resign', { gameId: rated.gameId })).ok, true); const ratedResult = await finished;
+    const replay = await http(`/api/games/history/${rated.gameId}`); assert.equal(replay.status, 200);
+    assert.equal(replay.body.game.whitePlayer.userId, a.user.id); assert.equal(replay.body.game.blackPlayer.userId, b.user.id);
+    assert.ok(replay.body.game.whitePlayer.equippedFrame?.imageUrl); assert.ok(replay.body.game.blackPlayer.equippedFrame?.imageUrl);
+    assert.equal(replay.body.game.whitePlayer.passwordHash, undefined);
     const changes = ratedResult.game.ratingChanges;
+    const leaderboard = await http('/api/leaderboard?period=alltime');
+    const entry = leaderboard.body.entries.find(e => e.id === b.user.id);
+    assert.equal(entry.lastRatingDelta, changes.black.after - changes.black.before); assert.equal(entry.score, changes.black.after);
     assert.ok(changes); assert.ok(changes.white.after > changes.white.before); assert.ok(changes.black.after < changes.black.before);
     assert.equal(ratedResult.ratingDelta.white, changes.white.after - changes.white.before);
     assert.equal(ratedResult.ratingDelta.black, changes.black.after - changes.black.before);

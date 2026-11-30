@@ -12,6 +12,7 @@ import { UserIdentity, AvatarWithFrame, UsernameStyled } from '../components/com
 import { RatingBadge } from '../components/common/RatingBadge';
 import { MonthlyRank } from '../components/common/MonthlyRank';
 import { LeagueModal } from '../components/common/LeagueModal';
+import { LeaderboardStats } from '../components/common/LeaderboardStats';
 
 export const LeaderboardPage: React.FC = () => {
   const { t, lang, isOnline } = useSettings();
@@ -101,7 +102,7 @@ export const LeaderboardPage: React.FC = () => {
               <div className={`mx-auto inline-flex items-center gap-1 rounded-full px-2 py-1 text-[10px] font-black ${index === 1 ? 'bg-amber-500/20 text-amber-500' : 'apk-elevated txt-secondary'}`}><LuMedal aria-hidden="true" /> #{item.rank}</div>
               <div className="mt-3 flex justify-center"><AvatarWithFrame avatarUrl={item.avatarUrl} avatarItem={item.equippedAvatar} frame={item.equippedFrame} displayName={item.displayName} size={index === 1 ? 'md' : 'sm'} /></div>
               <div className="mt-3 min-w-0 truncate text-xs sm:text-sm"><UsernameStyled displayName={item.displayName} effect={item.equippedEffect} /></div>
-              <div className="mt-2"><RatingBadge rating={item.rating} /></div><div className="mt-2"><MonthlyRank rank={item.monthlyRank} /></div>
+              <div className="mt-2"><RatingBadge rating={item.rating} /></div><div className="mt-2"><MonthlyRank rank={item.monthlyRank} /></div><div className="mt-2"><LeaderboardStats entry={item} period={period} lang={lang} compact /></div>
             </button>
           ))}
         </div>
@@ -150,14 +151,7 @@ export const LeaderboardPage: React.FC = () => {
                     size="sm"
                   />
                 </div>
-                <div className="text-right shrink-0">
-                  <div className="text-xs font-mono font-bold text-[#81B64C]">
-                    {period === 'alltime' ? `${item.gamesWon}W` : `${item.periodWins}W (${item.score})`}
-                  </div>
-                  <div className="text-[11px] txt-muted font-mono">
-                    {period === 'alltime' ? item.gamesPlayed : item.periodGames} {t.profile.games} · {period === 'alltime' ? `${item.gamesPlayed ? Math.round(item.gamesWon / item.gamesPlayed * 100) : 0}%` : `${item.periodDelta >= 0 ? '+' : ''}${item.periodDelta}`}
-                  </div>
-                </div>
+                <div className="shrink-0 max-w-[48%]"><LeaderboardStats entry={item} period={period} lang={lang} /></div>
               </button>
             ))}
           </div>

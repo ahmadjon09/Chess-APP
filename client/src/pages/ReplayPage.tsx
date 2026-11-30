@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Chess } from 'chess.js';
 import { useParams, useNavigate } from 'react-router-dom';
 import useSWR from 'swr';
@@ -7,13 +7,17 @@ import { PlaybackBar } from '../components/chess/PlaybackBar';
 import { CustomSelect } from '../components/common/CustomSelect';
 import { GameAnalysisBadge, useGameAnalysis } from '../components/review/GameAnalysis';
 import { useSettings } from '../context/SettingsContext';
-import type { PlayerPortfolioResponse } from '../types';
+import type { PlayerPortfolioResponse, ShopItem } from '../types';
+import { UserIdentity } from '../components/common/UserIdentity';
+import { replayStepSound } from '../utils/replaySound';
+import { soundEngine } from '../utils/sound';
 
-interface ReplayGame { id: string; pgn: string; whiteName: string; blackName: string; result: string }
+interface ReplayPlayer { username?: string; displayName: string; avatarUrl?: string | null; equippedFrame?: ShopItem | null; equippedAvatar?: ShopItem | null; equippedEffect?: ShopItem | null }
+interface ReplayGame { id: string; pgn: string; whiteName: string; blackName: string; result: string; whitePlayer?: ReplayPlayer | null; blackPlayer?: ReplayPlayer | null }
 
-const ReplayContent: React.FC<{ game: ReplayGame; analysisGameId: string | null; backPath: string }> = ({ game, analysisGameId, backPath }) => {
+export const ReplayContent: React.FC<{ game: ReplayGame; analysisGameId: string | null; backPath: string }> = ({ game, analysisGameId, backPath }) => {
   const navigate = useNavigate();
-  const { t, lang, pieceTheme, boardTheme, showCoords } = useSettings();
+  const { t, lang, pieceTheme, boardTheme, showCoords, soundEnabled } = useSettings();
   const analysis = useGameAnalysis(analysisGameId);
   const moves = useMemo(() => {
     if (!game.pgn) return null;
@@ -26,7 +30,15 @@ const ReplayContent: React.FC<{ game: ReplayGame; analysisGameId: string | null;
   const [ply, setPly] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
+  const lastPlayed = useRef({ gameId: game.id, ply: 0 });
   useEffect(() => { setPly(0); setPlaying(false); }, [game.id]);
+  useEffect(() => {
+    const prev = lastPlayed.current;
+    lastPlayed.current = { gameId: game.id, ply };
+    if (prev.gameId !== game.id || !soundEnabled) return;
+    const kind = replayStepSound(prev.ply, ply, moves?.[ply - 1]);
+    if (kind) soundEngine.play(kind);
+  }, [game.id, ply, moves, soundEnabled]);
   useEffect(() => {
     if (!playing || !moves) return;
     if (ply >= moves.length) { setPlaying(false); return; }
@@ -43,9 +55,9 @@ const ReplayContent: React.FC<{ game: ReplayGame; analysisGameId: string | null;
     <div className="flex items-center justify-between gap-3"><button type="button" className="btn-chess-secondary rounded-lg px-3 py-2 text-xs font-bold" onClick={() => navigate(backPath)}>← {labels[0]}</button><span className="rounded-lg apk-surface px-3 py-2 font-mono text-xs font-bold">{game.result}</span></div>
     <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(270px,360px)]">
       <div className="mx-auto w-full max-w-[620px] space-y-2">
-        <div className="rounded-lg apk-surface px-3 py-2 text-sm font-bold"><span className="mr-2 text-xs txt-muted">{lang === 'uz' ? 'QORA' : lang === 'ru' ? 'ЧЁРНЫЕ' : 'BLACK'}</span>{game.blackName}</div>
+        <div className="rounded-lg apk-surface px-3 py-2 flex items-center gap-3"><span className="text-xs font-bold txt-muted">{lang === 'uz' ? 'QORA' : lang === 'ru' ? 'ЧЁРНЫЕ' : 'BLACK'}</span><UserIdentity displayName={game.blackName} username={game.blackPlayer?.username} avatarUrl={game.blackPlayer?.avatarUrl} avatarItem={game.blackPlayer?.equippedAvatar} frame={game.blackPlayer?.equippedFrame} effect={game.blackPlayer?.equippedEffect} size="sm" showRating={false} /></div>
         <div className="board-stage"><ChessBoard fen={fen} orientation="w" pieceTheme={pieceTheme} boardTheme={boardTheme} showCoords={showCoords} allowPremove={false} lastMove={last ? { from: last.from, to: last.to } : null} analysisMarker={last && annotation ? { square: last.to, kind: annotation.kind, symbol: annotation.symbol } : null} promoteTitle="" onMove={() => {}} /></div>
-        <div className="rounded-lg apk-surface px-3 py-2 text-sm font-bold"><span className="mr-2 text-xs txt-muted">{lang === 'uz' ? 'OQ' : lang === 'ru' ? 'БЕЛЫЕ' : 'WHITE'}</span>{game.whiteName}</div>
+        <div className="rounded-lg apk-surface px-3 py-2 flex items-center gap-3"><span className="text-xs font-bold txt-muted">{lang === 'uz' ? 'OQ' : lang === 'ru' ? 'БЕЛЫЕ' : 'WHITE'}</span><UserIdentity displayName={game.whiteName} username={game.whitePlayer?.username} avatarUrl={game.whitePlayer?.avatarUrl} avatarItem={game.whitePlayer?.equippedAvatar} frame={game.whitePlayer?.equippedFrame} effect={game.whitePlayer?.equippedEffect} size="sm" showRating={false} /></div>
         <GameAnalysisBadge data={analysis} ply={ply} />
       </div>
       <div className="space-y-3 rounded-xl apk-surface p-4 lg:sticky lg:top-4">
@@ -63,7 +75,12 @@ export const ReplayPage: React.FC = () => {
   const { username, gameId } = useParams<{ username: string; gameId: string }>();
   const { t } = useSettings();
   const { data, error, isLoading } = useSWR<PlayerPortfolioResponse>(username ? `/api/players/${encodeURIComponent(username)}` : null);
-  const game = [...(data?.games || []), ...(data?.offlineGames || [])].find((item) => item.id === gameId);
+  const onlineGame = data?.games?.find((item) => item.id === gameId);
+  const offlineGame = data?.offlineGames?.find((item) => item.id === gameId);
+  const { data: archived } = useSWR<{ game: ReplayGame }>(onlineGame && gameId ? `/api/games/history/${encodeURIComponent(gameId)}` : null, { keepPreviousData: false });
+  const owner = data?.player;
+  const offlineOwner = owner && { displayName: owner.displayName, username: owner.username, avatarUrl: owner.avatarUrl, equippedAvatar: owner.equippedAvatar, equippedFrame: owner.equippedFrame, equippedEffect: owner.equippedEffect };
+  const game = onlineGame ? (archived && archived.game.id === gameId ? archived.game : onlineGame) : offlineGame ? { ...offlineGame, whitePlayer: offlineGame.userColor === 'w' ? offlineOwner : null, blackPlayer: offlineGame.userColor === 'b' ? offlineOwner : null } : null;
   if (isLoading) return <div className="p-6">{t.common.loading}</div>;
   if (error || !game) return <div className="p-6">{t.common.error}</div>;
   return <ReplayContent game={game} analysisGameId={data?.games?.some((item) => item.id === gameId) ? gameId || null : null} backPath={`/players/${encodeURIComponent(username || '')}`} />;

@@ -7,15 +7,15 @@ import {
   RiVolumeMuteLine,
   RiVolumeUpLine,
 } from 'react-icons/ri';
-import { useSettings } from '../../context/SettingsContext';
-import type { BoardThemeId, Language, PieceThemeId } from '../../types';
-import { BOARD_PALETTES } from '../chess/ChessBoard';
-import { ChessPieceSvg } from '../chess/ChessPieces';
-import { RouteModal } from '../layout/RouteModal';
-import { Link } from 'react-router-dom';
-import { soundEngine, type MoveSoundTheme } from '../../utils/sound';
+import { useSettings } from '../context/SettingsContext';
+import type { BoardThemeId, Language, PieceThemeId } from '../types';
+import { BOARD_PALETTES } from '../components/chess/ChessBoard';
+import { ChessPieceSvg } from '../components/chess/ChessPieces';
 
-export const SettingsModal: React.FC = () => {
+import { Link } from 'react-router-dom';
+import { soundEngine, type MoveSoundTheme } from '../utils/sound';
+
+export const SettingsPage: React.FC = () => {
   const {
     t,
     lang,
@@ -39,7 +39,7 @@ export const SettingsModal: React.FC = () => {
   const boardThemes: BoardThemeId[] = ['emerald', 'walnut', 'obsidian', 'registan', 'oak', 'rosewood', 'maple', 'ocean', 'sand', 'artisan'];
 
   return (
-    <RouteModal title={t.settings.title} maxWidth="max-w-xl">
+    <section className="mx-auto w-full max-w-3xl space-y-4"><h1 className="text-2xl font-black txt-primary">{t.settings.title}</h1><div className="rounded-xl apk-surface p-4 sm:p-6">
       <div className="space-y-5">
         <div>
           <label className="block text-xs font-extrabold uppercase tracking-wider txt-muted mb-2">
@@ -234,6 +234,6 @@ export const SettingsModal: React.FC = () => {
           </div>
         ) : null}
       </div>
-    </RouteModal>
+    </div></section>
   );
 };

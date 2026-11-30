@@ -37,6 +37,8 @@ export const PlayersPage: React.FC = () => {
 
   const [query, setQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
+  const [showAllFriends, setShowAllFriends] = useState(false);
+  useEffect(() => setShowAllFriends(false), [username]);
   const [historyTab, setHistoryTab] = useState<'online' | 'offline'>('online');
 
   useEffect(() => {
@@ -73,7 +75,7 @@ export const PlayersPage: React.FC = () => {
 
   useEffect(() => {
     if (portfolioData) {
-      cacheImageAssets([portfolioData.player.avatarUrl, portfolioData.player.equippedAvatar?.imageUrl, portfolioData.player.equippedFrame?.imageUrl, portfolioData.player.equippedEffect?.imageUrl]);
+      cacheImageAssets([portfolioData.player.avatarUrl, portfolioData.player.equippedAvatar?.imageUrl, portfolioData.player.equippedFrame?.imageUrl, portfolioData.player.equippedEffect?.imageUrl, portfolioData.player.equippedBackground?.imageUrl, ...(portfolioData.friends || []).flatMap(f => [f.avatarUrl, f.equippedAvatar?.imageUrl, f.equippedFrame?.imageUrl])]);
     }
   }, [portfolioData]);
 
@@ -230,11 +232,20 @@ export const PlayersPage: React.FC = () => {
           </div>
         </section>
 
-        {/* Rating Chart */}
-        <RatingTrajectoryChart points={portfolio.ratingHistory} />
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 items-start">
+        <section className="rounded-xl apk-surface p-4 space-y-3 lg:col-span-1">
+          <h2 className="text-sm font-extrabold txt-primary">{lang === 'uz' ? 'Do‘stlar' : lang === 'ru' ? 'Друзья' : 'Friends'} ({portfolio.friendCount ?? portfolio.friends?.length ?? 0})</h2>
+          {!portfolio.friends?.length ? <p className="text-xs txt-muted">{lang === 'uz' ? 'Hozircha do‘stlar yo‘q' : lang === 'ru' ? 'Пока нет друзей' : 'No friends yet'}</p> : <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-1 gap-2">{(showAllFriends ? portfolio.friends : portfolio.friends.slice(0, 6)).map(friend => <button key={friend.id} type="button" onClick={() => navigate(`/players/${encodeURIComponent(friend.username)}`)} className="min-w-0 rounded-lg apk-elevated p-2 text-left hover:bg-[var(--bg-hover)]"><UserIdentity size="xs" displayName={friend.displayName} username={friend.username} avatarUrl={friend.avatarUrl} avatarItem={friend.equippedAvatar} frame={friend.equippedFrame} effect={friend.equippedEffect} rating={friend.rating} /></button>)}</div>}
+          {(portfolio.friends?.length || 0) > 6 && <button type="button" onClick={() => setShowAllFriends(!showAllFriends)} className="text-xs font-bold text-[#81B64C]">{showAllFriends ? (lang === 'uz' ? 'Kamroq' : lang === 'ru' ? 'Скрыть' : 'Show less') : (lang === 'uz' ? 'Ko‘proq' : lang === 'ru' ? 'Показать ещё' : 'Show more')}</button>}
+          {(portfolio.friendCount || 0) > 100 && <p className="text-xs txt-muted">{lang === 'uz' ? 'Birinchi 100 ta ko‘rsatilgan' : lang === 'ru' ? 'Показаны первые 100' : 'Showing first 100'}</p>}
+        </section>
+        <div className="lg:col-span-2"><RatingTrajectoryChart points={portfolio.ratingHistory} /></div>
+        </div>
 
-        {/* W/D/L Breakdown & Time Control / Color Split Charts */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        {/* Optional details preserve statistics without forcing a long mobile scroll. */}
+        <details className="rounded-xl apk-surface p-4">
+        <summary className="cursor-pointer text-sm font-extrabold txt-primary">{lang === 'uz' ? 'Batafsil statistika' : lang === 'ru' ? 'Подробная статистика' : 'Detailed statistics'}</summary>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mt-4">
           <OutcomeBreakdownChart
             online={{
               games: p.gamesPlayed,
@@ -250,7 +261,7 @@ export const PlayersPage: React.FC = () => {
             }}
           />
           <ModeAndColorChart breakdown={portfolio.modeBreakdown} />
-        </div>
+        </div></details>
 
         {/* Online & Offline Game History */}
         <section className="rounded-xl apk-surface overflow-hidden">

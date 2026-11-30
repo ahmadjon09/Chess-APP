@@ -288,3 +288,21 @@
 .profile-stat { border-color: rgba(129,182,76,.12); box-shadow: inset 0 1px rgba(255,255,255,.025); }
 .board-stage { border-radius: .65rem; box-shadow: 0 14px 36px rgba(0,0,0,.22); }
 .playback-dock { position: fixed; z-index: 35; left: .75rem; right: .75rem; bottom: calc(4.5rem + env(safe-area-inset-bottom, 0px)); padding: .5rem; border-radius: .85rem; border: 1px solid var(--border-strong); background: var(--bg-surface); box-shadow: 0 8px 30px rgba(0,0,0,.35); }
+
+/* Blur the scenery behind panels, never the text or chess pieces themselves. */
+.farzin-scene .apk-surface, .farzin-scene .apk-elevated {
+  background-color: color-mix(in srgb, var(--bg-surface) 78%, transparent);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+.game-focus { min-height: 100dvh; }
+.game-focus-main { max-width: 100%; }
+@media (min-height: 480px) {
+  html.game-focus-lock, html.game-focus-lock body { overflow: hidden; overscroll-behavior: none; }
+  .game-focus { height: 100dvh; overflow: hidden; }
+  .game-focus-main { height: 100dvh; overflow: hidden; }
+  .focus-board-column, .focus-local-board { max-width: min(580px, calc(100dvh - 255px)); }
+  .focus-workbench { display: block; }
+}
+.focus-details { position: fixed; z-index: 60; inset: 1rem; max-width: 480px; max-height: calc(100dvh - 2rem); margin: auto; overflow-y: auto; padding: .75rem; border-radius: 1rem; background: var(--bg-surface); box-shadow: 0 0 0 100vmax rgba(0,0,0,.65); }
+.focus-details > * + * { margin-top: .75rem; }

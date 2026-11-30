@@ -1,3 +1,4 @@
+import { CoinAmount } from '../components/common/CoinAmount';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { FaCoins } from 'react-icons/fa6';
@@ -399,7 +400,7 @@ export const ProfilePage: React.FC = () => {
           <div className="profile-stat rounded-lg apk-elevated p-3 text-center">
             <div className="text-[11px] txt-muted">{t.status.coins}</div>
             <div className="font-mono text-lg font-black text-amber-500 flex items-center justify-center gap-1">
-              <FaCoins className="h-4 w-4" /> {user.coins}
+              <FaCoins className="h-4 w-4" /> <CoinAmount value={user.coins} />
             </div>
           </div>
           <div className="profile-stat rounded-lg apk-elevated p-3 text-center">

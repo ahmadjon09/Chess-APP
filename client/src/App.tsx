@@ -25,7 +25,7 @@ import { ChallengeAlerts } from './components/social/ChallengeAlerts';
 import { AdminPage } from './pages/AdminPage';
 import { AboutPage } from './pages/AboutPage';
 import { OnlineMatchmakingModal } from './components/modals/OnlineMatchmakingModal';
-import { SettingsModal } from './components/modals/SettingsModal';
+import { SettingsPage } from './pages/SettingsPage';
 import { AuthModal } from './components/modals/AuthModal';
 import { AvatarCropModal } from './components/modals/AvatarCropModal';
 import { ShopItemModal } from './components/modals/ShopItemModal';
@@ -56,7 +56,6 @@ const AppRoutes: React.FC = () => {
 
   const isModalRoute =
     location.pathname.startsWith('/play/') ||
-    location.pathname === '/settings' ||
     location.pathname.startsWith('/auth/') ||
     location.pathname === '/profile/avatar' ||
     (location.pathname.startsWith('/shop/') && location.pathname !== '/shop');
@@ -71,7 +70,7 @@ const AppRoutes: React.FC = () => {
         <Route path="/play/bot" element={<HomePage />} />
         <Route path="/play/local" element={<HomePage />} />
         <Route path="/play/*" element={<HomePage />} />
-        <Route path="/settings" element={<HomePage />} />
+        <Route path="/settings" element={<SettingsPage />} />
         <Route path="/auth/*" element={<ProfilePage />} />
         <Route path="/game/bot" element={<BotGamePage />} />
         <Route path="/game/passplay" element={<Navigate to="/play/new" replace />} />
@@ -105,7 +104,6 @@ const AppRoutes: React.FC = () => {
           <Route path="/play/local" element={<LocalConnectionModal />} />
           <Route path="/play/bot" element={<BotSetupModal />} />
           <Route path="/play/friend" element={<OnlineMatchmakingModal initialTab="friend" />} />
-          <Route path="/settings" element={<SettingsModal />} />
           <Route path="/auth/login" element={<AuthModal initialMode="login" />} />
           <Route path="/auth/register" element={<AuthModal initialMode="register" />} />
           <Route path="/profile/avatar" element={<AvatarCropModal />} />

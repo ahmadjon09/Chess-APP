@@ -8,6 +8,7 @@ import { ChessBoard } from '../components/chess/ChessBoard';
 import { PlayerBar } from '../components/chess/PlayerBar';
 import { capturedPieces } from '../utils/capturedPieces';
 import { soundEngine } from '../utils/sound';
+import { useGameFocus } from '../context/GameFocusContext';
 import { loadBotSnapshot, saveBotSnapshot, type BotResult } from '../utils/botSession';
 import { isCurrentBotResponse, type BotRequest, type BotResponse } from '../workers/botProtocol';
 import type { GamePlayerMeta } from '../types';
@@ -81,8 +82,9 @@ export const BotGamePage: React.FC = () => {
   const own: GamePlayerMeta = { userId: user?.id || null, username: user?.username || '', displayName: user?.displayName || t.status.guest, avatarUrl: user?.avatarUrl || null, rating: user?.rating || 0, equippedFrame: user?.equippedFrame || null, equippedEffect: user?.equippedEffect || null, equippedAvatar: user?.equippedAvatar || null, isGuest: !user };
   const bot: GamePlayerMeta = { userId: null, username: '', displayName: `Bot · L${level}`, avatarUrl: null, rating: 0, equippedFrame: null, equippedEffect: null, isGuest: true };
   const captures = capturedPieces(moves); const last = moves[moves.length - 1]; const active = !result;
+  useGameFocus(!result);
   const status = result ? (result.reason === 'timeout' ? text.timeout : t.game.gameOver) : workerError ? text.unavailable : thinking ? text.thinking : t.game.yourTurn;
-  return <div className="mx-auto max-w-xl space-y-3">
+  return <div className={`mx-auto max-w-xl space-y-3 ${active ? 'focus-local-board' : ''}`}>
     <Dialog.Root open={blocker.state === 'blocked'} onOpenChange={open => { if (!open && blocker.state === 'blocked') blocker.reset(); }}><Dialog.Portal><Dialog.Overlay className="fixed inset-0 z-[200] bg-black/70" /><Dialog.Content className="fixed left-1/2 top-1/2 z-[201] w-[calc(100%-2rem)] max-w-sm -translate-x-1/2 -translate-y-1/2 rounded-xl apk-surface p-5 shadow-2xl"><Dialog.Title className="font-black">{text.resignLeave}</Dialog.Title><Dialog.Description className="mt-2 text-sm txt-muted">{text.saved}</Dialog.Description><div className="mt-4 flex gap-2"><button className="btn-chess-secondary flex-1 rounded-lg py-2" onClick={() => blocker.state === 'blocked' && blocker.reset()}>{t.common.cancel}</button><button className="btn-chess-primary flex-1 rounded-lg py-2" onClick={() => { if (blocker.state !== 'blocked') return; finish({ result: side === 'w' ? '0-1' : '1-0', reason: 'resignation' }); persist(); blocker.proceed(); }}>{t.game.resign}</button></div></Dialog.Content></Dialog.Portal></Dialog.Root>
     <Dialog.Root open={showResult} onOpenChange={setShowResult}><Dialog.Portal><Dialog.Overlay className="fixed inset-0 z-[100] bg-black/70" /><Dialog.Content className="fixed left-1/2 top-1/2 z-[101] w-[calc(100%-2rem)] max-w-sm -translate-x-1/2 -translate-y-1/2 rounded-xl apk-surface p-5 text-center shadow-2xl"><Dialog.Title className="text-xl font-black">{t.game.gameOver}</Dialog.Title><Dialog.Description className="mt-2 txt-secondary">{result?.result} · {result?.reason === 'timeout' ? text.timeout : result?.reason === 'resignation' ? t.game.terminations.resignation : result?.reason === 'checkmate' ? t.game.terminations.checkmate : t.game.drawResult}</Dialog.Description><div className="mt-4 flex gap-2"><Dialog.Close asChild><button className="btn-chess-secondary flex-1 rounded-lg py-2">{t.game.reviewBoard}</button></Dialog.Close><button className="btn-chess-primary flex-1 rounded-lg py-2" onClick={() => navigate('/play/bot')}>{t.game.newGame}</button></div></Dialog.Content></Dialog.Portal></Dialog.Root>
     <div className="flex items-center justify-between"><div><h1 className="text-lg font-black">{text.title}</h1><p className="text-xs txt-muted">{text.note}</p></div><button className="btn-chess-secondary rounded-lg px-3 py-2 text-sm" onClick={() => navigate('/')}>{t.game.backHome}</button></div>
@@ -93,6 +95,6 @@ export const BotGamePage: React.FC = () => {
     <PlayerBar player={own} color={side} isSelf clockMs={clocks[side]} untimed={tc === 'untimed'} isTurn={chess.current.turn() === side} isGameActive={active} fen={fen} pieceTheme={pieceTheme} captured={captures[side]} />
     {active && <button className="btn-chess-secondary rounded-lg px-4 py-2 text-sm" onClick={() => { if (window.confirm(t.game.confirmResign)) finish({ result: side === 'w' ? '0-1' : '1-0', reason: 'resignation' }); }}>{t.game.resign}</button>}
     {result && <button className="btn-chess-secondary rounded-lg px-4 py-2 text-sm" onClick={() => setShowResult(true)}>{t.game.gameOver}</button>}
-    <div className="rounded-lg apk-surface p-3 text-sm"><strong>{t.game.moves}</strong><div className="mt-2 flex flex-wrap gap-2">{moves.map((m, i) => <span key={i}>{Math.floor(i / 2) + 1}{i % 2 ? '…' : '.'} {m.san}</span>)}</div></div>
+    <div className={`${active ? 'hidden' : ''} rounded-lg apk-surface p-3 text-sm`}><strong>{t.game.moves}</strong><div className="mt-2 flex flex-wrap gap-2">{moves.map((m, i) => <span key={i}>{Math.floor(i / 2) + 1}{i % 2 ? '…' : '.'} {m.san}</span>)}</div></div>
   </div>;
 };
