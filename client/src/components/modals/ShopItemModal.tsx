@@ -66,7 +66,8 @@ export const ShopItemModal: React.FC = () => {
   const isEquipped =
     user?.equippedFrameId === item.id ||
     user?.equippedEffectId === item.id ||
-    user?.equippedAvatarId === item.id;
+    user?.equippedAvatarId === item.id ||
+    user?.equippedBackgroundId === item.id;
 
   const handleBuy = async () => {
     if (!user) {
@@ -124,7 +125,7 @@ export const ShopItemModal: React.FC = () => {
           <span className="text-[11px] uppercase tracking-wider font-extrabold txt-muted">
             {t.shop.previewTitle}
           </span>
-          {item.type === 'frame' ? (
+          {item.type === 'background' ? <BackgroundImage src={resolveAssetUrl(item.imageUrl)} label={t.shop.previewTitle} fit="cover" className="h-36 w-full rounded-lg" /> : item.type === 'frame' ? (
             <BackgroundImage src={resolveAssetUrl(item.imageUrl)} label={t.shop.frames} className="h-20 w-20" />
           ) : <UserIdentity
             displayName={user?.displayName || 'Farzin Grandmaster'}

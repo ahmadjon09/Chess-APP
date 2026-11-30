@@ -1,13 +1,13 @@
 export interface MonthlyRank { tier: 'bronze' | 'silver' | 'gold' | 'ruby' | 'diamond'; points: number; season: string; endsAt: string }
 export type Language = 'uz' | 'ru' | 'en';
-export type PieceThemeId = 'neo' | 'samarkand' | 'staunton' | 'bauhaus' | 'cyber' | 'wood' | 'chessnut' | 'fantasy' | 'spatial' | 'celtic';
-export type BoardThemeId = 'walnut' | 'emerald' | 'obsidian' | 'registan' | 'oak' | 'rosewood' | 'maple' | 'ocean' | 'sand';
+export type PieceThemeId = 'neo' | 'samarkand' | 'staunton' | 'bauhaus' | 'cyber' | 'wood' | 'chessnut' | 'fantasy' | 'spatial' | 'celtic' | 'rhosgfx';
+export type BoardThemeId = 'walnut' | 'emerald' | 'obsidian' | 'registan' | 'oak' | 'rosewood' | 'maple' | 'ocean' | 'sand' | 'artisan';
 export type TimeControlKey = '1+0' | '3+2' | '5+0' | '10+0' | '15+10';
 
 export interface ShopItem {
   id: string;
   slug: string;
-  type: 'frame' | 'effect' | 'avatar';
+  type: 'frame' | 'effect' | 'avatar' | 'background';
   nameUz: string;
   nameRu: string;
   nameEn: string;
@@ -54,9 +54,11 @@ export interface UserProfile {
   equippedFrameId: string | null;
   equippedEffectId: string | null;
   equippedAvatarId: string | null;
+  equippedBackgroundId: string | null;
   equippedFrame: ShopItem | null;
   equippedEffect: ShopItem | null;
   equippedAvatar: ShopItem | null;
+  equippedBackground: ShopItem | null;
   ownedItemIds: string[];
   ownedItems: ShopItem[];
   canClaimDailyBonus?: boolean;

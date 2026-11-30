@@ -9,7 +9,7 @@ export interface PieceProps {
 }
 
 const PALETTES: Record<
-  Exclude<PieceThemeId, 'chessnut' | 'fantasy' | 'spatial' | 'celtic'>,
+  Exclude<PieceThemeId, 'chessnut' | 'fantasy' | 'spatial' | 'celtic' | 'rhosgfx'>,
   {
     wTop: string;
     wBot: string;
@@ -80,7 +80,7 @@ export const ChessPieceSvg: React.FC<PieceProps> = ({
   theme = 'neo',
   className = 'w-full h-full',
 }) => {
-  if (theme === 'chessnut' || theme === 'fantasy' || theme === 'spatial' || theme === 'celtic') {
+  if (theme === 'chessnut' || theme === 'fantasy' || theme === 'spatial' || theme === 'celtic' || theme === 'rhosgfx') {
     return <span aria-hidden="true" className={`block ${className}`} style={{ backgroundImage: `url(/pieces/${theme}/${color}${type.toUpperCase()}.svg)`, backgroundSize: 'contain', backgroundPosition: 'center', backgroundRepeat: 'no-repeat' }} />;
   }
   const pal = PALETTES[theme] || PALETTES.neo;

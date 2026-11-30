@@ -300,6 +300,7 @@ export const en: TranslationSchema = {
     coordinates: 'Coordinates',
     premove: 'Premove',
     pieces: {
+      rhosgfx: 'Rhos',
       neo: 'Farzin Neo',
       samarkand: 'Samarkand',
       staunton: 'Staunton',
@@ -312,6 +313,7 @@ export const en: TranslationSchema = {
       celtic: 'Celtic',
     },
     boards: {
+      artisan: 'Artisan',
       emerald: 'Emerald',
       walnut: 'Walnut',
       obsidian: 'Obsidian',

@@ -278,3 +278,13 @@
 @keyframes resignationFlag { 0% { opacity: 0; transform: translateY(16px) rotate(-15deg) scale(.7); } 45% { opacity: 1; transform: translateY(0) rotate(8deg) scale(1.1); } 100% { opacity: 1; transform: rotate(0) scale(1); } }
 .resignation-flag { animation: resignationFlag 800ms ease-out both; }
 @media (prefers-reduced-motion: reduce) { .resignation-flag { animation: none; } }
+
+/* Original Farzin atmosphere: shop backgrounds remain quiet behind readable surfaces. */
+.farzin-scene { background-size: cover; background-position: center top; background-attachment: fixed; }
+.farzin-scene .apk-surface { background-color: color-mix(in srgb, var(--bg-surface) 90%, transparent); }
+@media (max-width: 767px) { .farzin-scene { background-attachment: scroll; } }
+
+.profile-hero { position: relative; overflow: hidden; border-color: rgba(129,182,76,.23); background-image: radial-gradient(ellipse at 88% 0%, rgba(46,150,142,.16), transparent 45%), linear-gradient(130deg, rgba(129,182,76,.07), transparent 60%); }
+.profile-stat { border-color: rgba(129,182,76,.12); box-shadow: inset 0 1px rgba(255,255,255,.025); }
+.board-stage { border-radius: .65rem; box-shadow: 0 14px 36px rgba(0,0,0,.22); }
+.playback-dock { position: fixed; z-index: 35; left: .75rem; right: .75rem; bottom: calc(4.5rem + env(safe-area-inset-bottom, 0px)); padding: .5rem; border-radius: .85rem; border: 1px solid var(--border-strong); background: var(--bg-surface); box-shadow: 0 8px 30px rgba(0,0,0,.35); }

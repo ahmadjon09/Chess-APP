@@ -49,6 +49,7 @@ test('Postgres monthly rank batching, friend joins, and atomic admin grants', as
     await db.exec(fs.readFileSync(path.join(__dirname, '..', 'schema.sql'), 'utf8').replace('CREATE EXTENSION IF NOT EXISTS "pgcrypto";', ''));
     const a = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1', b = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2';
     for (const [id, name] of [[a, 'alice'], [b, 'bob']]) await db.query('INSERT INTO users (id, username, username_lower, email, display_name) VALUES ($1,$2,$2,$3,$2)', [id, name, `${name}@example.com`]);
+    assert.equal((await db.query('SELECT rating FROM users WHERE id = $1', [a])).rows[0].rating, 400);
     await db.query("INSERT INTO friendships (requester_id, addressee_id) VALUES ($1, $2)", [a, b]);
     const friends = await db.query(sql('SELECT f.id AS friendship_id'), [a]); assert.equal(friends.rows.length, 1); assert.equal(friends.rows[0].username, 'bob');
     await db.query("INSERT INTO games (white_id, black_id, white_name, black_name, mode, time_control, rated, status, result, fen, ended_at) VALUES ($1,$2,'A','B','online','5+0',true,'completed','1-0','fen','2026-11-05')", [a, b]);
@@ -62,5 +63,19 @@ test('Postgres monthly rank batching, friend joins, and atomic admin grants', as
     await db.query('DELETE FROM users WHERE id = $1', [b]);
     assert.equal((await db.query('SELECT * FROM friendships')).rows.length, 0);
     assert.equal((await db.query('SELECT black_id FROM games')).rows[0].black_id, null);
+  } finally { await db.close(); }
+});
+
+test('background and rating migration preserves existing users and inventory', async () => {
+  const { INCREMENTAL_SQL_MIGRATIONS } = require('../sqlAutoMerge');
+  const db = new PGlite();
+  try {
+    await db.exec("CREATE TABLE users (id uuid PRIMARY KEY, rating double precision NOT NULL DEFAULT 1200); CREATE TABLE shop_items (id uuid PRIMARY KEY, type varchar(16) NOT NULL CONSTRAINT shop_items_type_check CHECK (type IN ('frame','effect','avatar'))); INSERT INTO users VALUES ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 1675); INSERT INTO shop_items VALUES ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'frame');");
+    const migration = INCREMENTAL_SQL_MIGRATIONS.find(m => m.id === '20261201_08_background_and_start_rating');
+    assert.ok(migration); await db.exec(migration.sql);
+    assert.equal((await db.query("SELECT rating FROM users WHERE id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'")).rows[0].rating, 1675);
+    const fresh = await db.query("INSERT INTO users (id) VALUES ('cccccccc-cccc-4ccc-8ccc-cccccccccccc') RETURNING rating"); assert.equal(fresh.rows[0].rating, 400);
+    await db.exec("INSERT INTO shop_items VALUES ('dddddddd-dddd-4ddd-8ddd-dddddddddddd', 'background')");
+    assert.equal((await db.query('SELECT COUNT(*) AS count FROM shop_items')).rows[0].count, 2);
   } finally { await db.close(); }
 });

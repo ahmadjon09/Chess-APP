@@ -2,7 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useState } fr
 import { TRANSLATIONS } from '../i18n';
 import type { TranslationSchema } from '../i18n/uz';
 import type { BoardThemeId, Language, PieceThemeId } from '../types';
-import { soundEngine } from '../utils/sound';
+import { soundEngine, type MoveSoundTheme } from '../utils/sound';
 
 interface SettingsState {
   lang: Language;
@@ -11,6 +11,7 @@ interface SettingsState {
   boardTheme: BoardThemeId;
   soundEnabled: boolean;
   soundVolume: number;
+  moveSoundTheme: MoveSoundTheme;
   hapticsEnabled: boolean;
   showCoords: boolean;
   allowPremove: boolean;
@@ -46,6 +47,7 @@ function loadSettings(): SettingsState {
     boardTheme: 'emerald',
     soundEnabled: true,
     soundVolume: 0.8,
+    moveSoundTheme: 'real-board',
     hapticsEnabled: true,
     showCoords: true,
     allowPremove: true,
@@ -90,6 +92,7 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     soundEngine.enabled = state.soundEnabled;
+    soundEngine.moveTheme = state.moveSoundTheme === 'classic' ? 'classic' : 'real-board';
     soundEngine.volume = Number.isFinite(state.soundVolume) ? Math.max(0, Math.min(1, state.soundVolume)) : 0.8;
     const html = document.documentElement;
     html.lang = state.lang;

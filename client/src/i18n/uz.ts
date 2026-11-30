@@ -298,6 +298,7 @@ export const uz = {
     coordinates: 'Koordinatalar (a-h, 1-8)',
     premove: 'Oldindan yurish (Premove)',
     pieces: {
+      rhosgfx: 'Rhos',
       neo: 'Farzin Neo',
       samarkand: 'Samarqand',
       staunton: 'Staunton',
@@ -310,6 +311,7 @@ export const uz = {
       celtic: 'Celtic',
     },
     boards: {
+      artisan: 'Artisan',
       emerald: 'Zumrad',
       walnut: 'Yong‘oq',
       obsidian: 'Obsidian',

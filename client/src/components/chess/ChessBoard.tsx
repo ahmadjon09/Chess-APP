@@ -10,8 +10,9 @@ const RANKS = ['8', '7', '6', '5', '4', '3', '2', '1'];
 
 export const BOARD_PALETTES: Record<
   BoardThemeId,
-  { light: string; dark: string; lastLight: string; lastDark: string; coordLight: string; coordDark: string; texture?: string }
+  { light: string; dark: string; lastLight: string; lastDark: string; coordLight: string; coordDark: string; texture?: string; lightTexture?: string; darkTexture?: string }
 > = {
+  artisan: { light: '#c29d80', dark: '#4e3b2c', lastLight: '#f3df81', lastDark: '#b39946', coordLight: '#513b2d', coordDark: '#f5e6cc', lightTexture: 'url(/boards/polyhaven-walnut.jpg)', darkTexture: 'url(/boards/polyhaven-light.jpg)' },
   emerald: {
     light: '#EEEED2',
     dark: '#769656',
@@ -420,7 +421,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                 key={sq}
                 onPointerDown={(e) => handlePointerDown(e, sq)}
                 className="relative flex items-center justify-center cursor-pointer"
-                style={{ backgroundColor: bg, backgroundImage: palette.texture }}
+                style={{ backgroundColor: bg, backgroundImage: (isLast || isSelected || isPremoveSq) && palette.lightTexture ? undefined : (isLight ? palette.lightTexture : palette.darkTexture) || palette.texture, backgroundSize: 'cover' }}
                 data-square={sq}
               >
                 {isMarked && (

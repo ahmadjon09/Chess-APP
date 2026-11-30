@@ -32,6 +32,7 @@ import { LoadingState } from '../components/common/LoadingState';
 import { GameOverModal } from '../components/modals/GameOverModal';
 import { createResultTimer } from '../utils/gameResult';
 import { capturedPieces } from '../utils/capturedPieces';
+import { PlaybackBar } from '../components/chess/PlaybackBar';
 
 const FirstMoveNotice: React.FC<{ remainingMs: number; lang: string }> = ({ remainingMs, lang }) => {
   const [seconds, setSeconds] = useState(Math.ceil(remainingMs / 1000));
@@ -586,7 +587,7 @@ export const GameScreen: React.FC = () => {
   const currentAnnotation = !isGameActive ? analysis?.analysis?.annotations.find((item) => item.ply === currentPlyIdx) : undefined;
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+    <div className={`chess-workbench grid grid-cols-1 lg:grid-cols-12 gap-4 items-start ${!isGameActive && totalMoves > 0 ? 'pb-20 md:pb-0' : ''}`}>
       <Dialog.Root open={blocker.state === 'blocked'} onOpenChange={(open) => { if (!open && !leaving && blocker.state === 'blocked') blocker.reset(); }}>
         <Dialog.Portal><Dialog.Overlay className="fixed inset-0 z-[200] bg-black/70" /><Dialog.Content className="fixed left-1/2 top-1/2 z-[201] w-[calc(100%-2rem)] max-w-sm -translate-x-1/2 -translate-y-1/2 rounded-xl apk-surface p-5 shadow-2xl focus:outline-none">
           <Dialog.Title className="text-lg font-black">{t.game.confirmResign}</Dialog.Title>
@@ -600,6 +601,7 @@ export const GameScreen: React.FC = () => {
           }}>{leaving ? t.common.loading : t.game.resign}</button></div>
         </Dialog.Content></Dialog.Portal>
       </Dialog.Root>
+      {!isGameActive && totalMoves > 0 && <PlaybackBar ply={currentPlyIdx} total={totalMoves} playing={replayPlaying} onSeek={ply => { setReplayPlaying(false); setViewPly(ply >= totalMoves ? null : Math.max(0, ply)); }} onPlay={() => { if (currentPlyIdx === totalMoves) setViewPly(0); setReplayPlaying(value => !value); }} />}
       {/* Board Column */}
       <div className="lg:col-span-7 xl:col-span-8 space-y-2 max-w-[580px] w-full mx-auto">
         {!connected && (
@@ -633,7 +635,7 @@ export const GameScreen: React.FC = () => {
           pieceTheme={pieceTheme}
         />
 
-        <div className={`relative ${moveRejected ? 'ring-4 ring-red-500 rounded-lg' : ''}`}>
+        <div className={`board-stage relative ${moveRejected ? 'ring-4 ring-red-500 rounded-lg' : ''}`}>
           <ChessBoard
             fen={displayedFen}
             orientation={orientation}
@@ -827,7 +829,7 @@ export const GameScreen: React.FC = () => {
       </div>
 
       {/* Right Side Panel: Chess.com-style Notation Table + Replay + Chat */}
-      <div className="lg:col-span-5 xl:col-span-4 space-y-3">
+      <div className="lg:col-span-5 xl:col-span-4 space-y-3 lg:sticky lg:top-4">
         <div className="rounded-xl apk-surface overflow-hidden">
           <div className="flex items-center justify-between px-3.5 py-2.5 border-b border-[var(--border-hairline)]">
             <h2 className="text-xs font-extrabold uppercase tracking-wider txt-muted">

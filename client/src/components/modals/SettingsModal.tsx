@@ -12,6 +12,8 @@ import type { BoardThemeId, Language, PieceThemeId } from '../../types';
 import { BOARD_PALETTES } from '../chess/ChessBoard';
 import { ChessPieceSvg } from '../chess/ChessPieces';
 import { RouteModal } from '../layout/RouteModal';
+import { Link } from 'react-router-dom';
+import { soundEngine, type MoveSoundTheme } from '../../utils/sound';
 
 export const SettingsModal: React.FC = () => {
   const {
@@ -22,6 +24,7 @@ export const SettingsModal: React.FC = () => {
     boardTheme,
     soundEnabled,
     soundVolume,
+    moveSoundTheme,
     hapticsEnabled,
     showCoords,
     allowPremove,
@@ -32,8 +35,8 @@ export const SettingsModal: React.FC = () => {
     updateSettings,
   } = useSettings();
 
-  const pieceThemes: PieceThemeId[] = ['neo', 'samarkand', 'staunton', 'bauhaus', 'cyber', 'wood', 'chessnut', 'fantasy', 'spatial', 'celtic'];
-  const boardThemes: BoardThemeId[] = ['emerald', 'walnut', 'obsidian', 'registan', 'oak', 'rosewood', 'maple', 'ocean', 'sand'];
+  const pieceThemes: PieceThemeId[] = ['neo', 'samarkand', 'staunton', 'bauhaus', 'cyber', 'wood', 'chessnut', 'fantasy', 'spatial', 'celtic', 'rhosgfx'];
+  const boardThemes: BoardThemeId[] = ['emerald', 'walnut', 'obsidian', 'registan', 'oak', 'rosewood', 'maple', 'ocean', 'sand', 'artisan'];
 
   return (
     <RouteModal title={t.settings.title} maxWidth="max-w-xl">
@@ -98,6 +101,12 @@ export const SettingsModal: React.FC = () => {
           </div>
         </div>
 
+        <section className="rounded-xl apk-elevated p-3 sm:p-4 space-y-3">
+          <div className="flex items-center justify-between gap-2"><div><h2 className="font-black txt-primary">{lang === 'uz' ? 'Doskangiz ko‘rinishi' : lang === 'ru' ? 'Вид вашей доски' : 'Your board'}</h2><p className="text-xs txt-muted">{lang === 'uz' ? 'Dona va doskani tanlab, natijani ko‘ring' : lang === 'ru' ? 'Выберите доску и фигуры' : 'Choose pieces and board to preview'}</p></div><Link className="text-xs font-bold text-[#81B64C]" to="/shop">{lang === 'uz' ? 'Fonlar · Shop' : lang === 'ru' ? 'Фоны · Магазин' : 'Backgrounds · Shop'} →</Link></div>
+          <div className="grid grid-cols-4 mx-auto w-44 sm:w-52 overflow-hidden rounded-lg shadow-lg" aria-label={lang === 'uz' ? 'Doska namunasi' : lang === 'ru' ? 'Предпросмотр доски' : 'Board preview'}>
+            {Array.from({ length: 16 }, (_, i) => { const pal = BOARD_PALETTES[boardTheme] || BOARD_PALETTES.emerald; const light = (Math.floor(i / 4) + i % 4) % 2 === 0; const type = i < 4 ? (['r', 'n', 'b', 'q'] as const)[i] : i >= 12 ? (['r', 'n', 'b', 'k'] as const)[i - 12] : 'p'; return <div key={i} className="aspect-square p-0.5" style={{ backgroundColor: light ? pal.light : pal.dark, backgroundImage: (light ? pal.lightTexture : pal.darkTexture) || pal.texture, backgroundSize: 'cover' }}><ChessPieceSvg type={type} color={i < 8 ? 'b' : 'w'} theme={pieceTheme} /></div>; })}
+          </div>
+        </section>
         <div>
           <label className="block text-xs font-extrabold uppercase tracking-wider txt-muted mb-2">
             {t.settings.pieceTheme}
@@ -151,10 +160,10 @@ export const SettingsModal: React.FC = () => {
                   }`}
                 >
                   <div className="grid grid-cols-2 w-8 h-8 rounded overflow-hidden shrink-0 border border-black/20">
-                    <div style={{ backgroundColor: pal.light, backgroundImage: pal.texture }} />
-                    <div style={{ backgroundColor: pal.dark, backgroundImage: pal.texture }} />
-                    <div style={{ backgroundColor: pal.dark, backgroundImage: pal.texture }} />
-                    <div style={{ backgroundColor: pal.light, backgroundImage: pal.texture }} />
+                    <div style={{ backgroundColor: pal.light, backgroundImage: pal.lightTexture || pal.texture, backgroundSize: 'cover' }} />
+                    <div style={{ backgroundColor: pal.dark, backgroundImage: pal.darkTexture || pal.texture, backgroundSize: 'cover' }} />
+                    <div style={{ backgroundColor: pal.dark, backgroundImage: pal.darkTexture || pal.texture, backgroundSize: 'cover' }} />
+                    <div style={{ backgroundColor: pal.light, backgroundImage: pal.lightTexture || pal.texture, backgroundSize: 'cover' }} />
                   </div>
                   <span className="text-xs font-bold truncate txt-primary">{t.settings.boards[bt]}</span>
                 </button>
@@ -198,6 +207,12 @@ export const SettingsModal: React.FC = () => {
             </button>
           ))}
         </div>
+
+        <section className="rounded-xl apk-elevated p-3 space-y-3">
+          <h2 className="text-sm font-bold txt-primary">{lang === 'uz' ? 'Yurish ovozi' : lang === 'ru' ? 'Звук хода' : 'Move sound'}</h2>
+          <div className="grid grid-cols-2 gap-2">{(['real-board', 'classic'] as MoveSoundTheme[]).map(value => <button key={value} type="button" aria-pressed={moveSoundTheme === value} onClick={() => { soundEngine.moveTheme = value; updateSettings({ moveSoundTheme: value }); void soundEngine.preview('move-self'); }} className={`rounded-lg border p-2 text-xs font-bold ${moveSoundTheme === value ? 'border-[#81B64C] bg-[#81B64C]/15 txt-primary' : 'apk-surface txt-secondary'}`}>{value === 'real-board' ? (lang === 'uz' ? 'Haqiqiy doska' : lang === 'ru' ? 'Настоящая доска' : 'Real board') : (lang === 'uz' ? 'Klassik' : lang === 'ru' ? 'Классика' : 'Classic')}</button>)}</div>
+          <button type="button" disabled={!soundEnabled || soundVolume <= 0} onClick={() => void soundEngine.preview('capture')} className="btn-chess-secondary rounded-lg px-3 py-2 text-xs font-bold disabled:opacity-50">▶ {lang === 'uz' ? 'Olish ovozini eshitish' : lang === 'ru' ? 'Прослушать взятие' : 'Preview capture'}</button>
+        </section>
 
         <label className="block rounded-xl apk-elevated p-3 text-sm font-semibold txt-primary">
           <span className="flex items-center justify-between"><span>{lang === 'uz' ? 'Ovoz balandligi' : lang === 'ru' ? 'Громкость' : 'Volume'}</span><span className="font-mono txt-muted">{Math.round((Number.isFinite(soundVolume) ? soundVolume : 0.8) * 100)}%</span></span>

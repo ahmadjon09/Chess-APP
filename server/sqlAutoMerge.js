@@ -104,6 +104,12 @@ CREATE INDEX IF NOT EXISTS idx_friendship_addressee ON friendships (addressee_id
 
   ` },
   { id: '20261129_07_country', sql: `ALTER TABLE users ADD COLUMN IF NOT EXISTS country CHAR(2);` },
+  { id: '20261201_08_background_and_start_rating', sql: `
+    ALTER TABLE users ALTER COLUMN rating SET DEFAULT 400;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS equipped_background_id UUID;
+    ALTER TABLE shop_items DROP CONSTRAINT IF EXISTS shop_items_type_check;
+    ALTER TABLE shop_items ADD CONSTRAINT shop_items_type_check CHECK (type IN ('frame','effect','avatar','background'));
+  ` },
 ];
 
 async function autoMergeSqlSchema(pool) {

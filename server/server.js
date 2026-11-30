@@ -226,6 +226,7 @@ async function initRedis() {
 
 // Seed definitions shared by both Neon Postgres and Local Dev Store
 const DEFAULT_SHOP_ITEMS = [
+  { id: '33333333-3333-4333-8333-333333333001', slug: 'background-atlas-night', type: 'background', nameUz: 'Atlas', nameRu: 'Атлас', nameEn: 'Atlas', descriptionUz: '', descriptionRu: '', descriptionEn: '', priceCoins: 80, imageUrl: '/backgrounds/atlas-night.jpg', frameShape: null, cssClass: null, cssConfig: {}, isActive: true, sortOrder: 0 },
   {
     id: '11111111-1111-4111-8111-111111111001',
     slug: 'frame-registan-gold',
@@ -419,6 +420,7 @@ function mapPgUser(r) {
     equippedFrameId: r.equipped_frame_id,
     equippedEffectId: r.equipped_effect_id,
     equippedAvatarId: r.equipped_avatar_id,
+    equippedBackgroundId: r.equipped_background_id,
     preferredLang: r.preferred_lang || 'uz',
     lastDailyBonusAt: r.last_daily_bonus_at ? new Date(r.last_daily_bonus_at).toISOString() : null,
     lastSeenAt: r.last_seen_at ? new Date(r.last_seen_at).toISOString() : new Date().toISOString(),
@@ -792,7 +794,7 @@ class LocalJsonStore {
       isBanned: false,
       banReason: null,
       coins: user.coins ?? 100,
-      rating: 1200,
+      rating: 400,
       ratingDeviation: 350,
       volatility: 0.06,
       gamesPlayed: 0,
@@ -806,6 +808,7 @@ class LocalJsonStore {
       equippedFrameId: null,
       equippedEffectId: null,
       equippedAvatarId: null,
+      equippedBackgroundId: null,
       preferredLang: user.preferredLang || 'uz',
       lastDailyBonusAt: null,
       lastSeenAt: new Date().toISOString(),
@@ -966,6 +969,7 @@ class LocalJsonStore {
       if (u.equippedFrameId === id) u.equippedFrameId = null;
       if (u.equippedEffectId === id) u.equippedEffectId = null;
       if (u.equippedAvatarId === id) u.equippedAvatarId = null;
+      if (u.equippedBackgroundId === id) u.equippedBackgroundId = null;
     }
     this._save();
     return this.data.shopItems.length < before;
@@ -1038,7 +1042,7 @@ class LocalJsonStore {
   }
   async getLeaderboard(period = 'alltime', limit = 50) {
     const itemsMap = new Map(this.data.shopItems.map((i) => [i.id, i]));
-    const activeUsers = this.data.users.filter((u) => !u.isBanned);
+    const activeUsers = this.data.users.filter((u) => !u.isBanned && u.role !== 'admin');
 
     if (period === 'alltime') {
       return activeUsers
@@ -1200,7 +1204,7 @@ class LocalJsonStore {
   async searchPlayers(query = '', limit = 25) {
     const q = String(query || '').trim().toLowerCase();
     const itemsMap = new Map(this.data.shopItems.map((i) => [i.id, i]));
-    const active = this.data.users.filter((u) => !u.isBanned);
+    const active = this.data.users.filter((u) => !u.isBanned && u.role !== 'admin');
     const ranked = active
       .slice()
       .sort((a, b) => b.rating - a.rating || b.gamesWon - a.gamesWon);
@@ -1208,9 +1212,8 @@ class LocalJsonStore {
 
     const filtered = (q ? this.data.users : active).filter(
       (u) =>
-        !q ||
-        u.username.toLowerCase().includes(q) ||
-        u.displayName.toLowerCase().includes(q)
+        u.role === 'admin' ? Boolean(q && u.username.toLowerCase() === q) :
+        !q || u.username.toLowerCase().includes(q) || u.displayName.toLowerCase().includes(q)
     );
     filtered.sort((a, b) => {
       if (q) {
@@ -1246,7 +1249,7 @@ class LocalJsonStore {
   }
   async getUserRank(userId) {
     const sorted = this.data.users
-      .filter((u) => !u.isBanned)
+      .filter((u) => !u.isBanned && u.role !== 'admin')
       .sort((a, b) => b.rating - a.rating || b.gamesWon - a.gamesWon);
     const idx = sorted.findIndex((u) => u.id === userId);
     return idx === -1 ? null : idx + 1;
@@ -1359,6 +1362,7 @@ class PostgresStore {
       equippedFrameId: 'equipped_frame_id',
       equippedEffectId: 'equipped_effect_id',
       equippedAvatarId: 'equipped_avatar_id',
+      equippedBackgroundId: 'equipped_background_id',
       preferredLang: 'preferred_lang',
       lastDailyBonusAt: 'last_daily_bonus_at',
       lastSeenAt: 'last_seen_at',
@@ -1517,6 +1521,7 @@ class PostgresStore {
     await this.pool.query('UPDATE users SET equipped_frame_id = NULL WHERE equipped_frame_id = $1', [id]);
     await this.pool.query('UPDATE users SET equipped_effect_id = NULL WHERE equipped_effect_id = $1', [id]);
     await this.pool.query('UPDATE users SET equipped_avatar_id = NULL WHERE equipped_avatar_id = $1', [id]);
+    await this.pool.query('UPDATE users SET equipped_background_id = NULL WHERE equipped_background_id = $1', [id]);
     const res = await this.pool.query('DELETE FROM shop_items WHERE id = $1', [id]);
     return res.rowCount > 0;
   }
@@ -1609,7 +1614,7 @@ class PostgresStore {
     const itemsMap = new Map(items.map((i) => [i.id, i]));
     if (period === 'alltime') {
       const { rows } = await this.pool.query(
-        'SELECT * FROM users WHERE is_banned = FALSE ORDER BY rating DESC, games_won DESC LIMIT $1',
+        "SELECT * FROM users WHERE is_banned = FALSE AND role <> 'admin' ORDER BY rating DESC, games_won DESC LIMIT $1",
         [limit]
       );
       return rows.map((r, idx) => {
@@ -1655,7 +1660,7 @@ class PostgresStore {
        SELECT u.*, COALESCE(a.p_games,0) AS p_games, COALESCE(a.p_wins,0) AS p_wins, COALESCE(a.p_delta,0) AS p_delta,
               (u.rating * (0.7 + 0.3 * LEAST(1.0, COALESCE(a.p_games,0)/3.0)) + COALESCE(a.p_wins,0)*18 + COALESCE(a.p_draws,0)*6 + COALESCE(a.p_delta,0)*0.8) AS composite
        FROM users u LEFT JOIN agg a ON a.uid = u.id
-       WHERE u.is_banned = FALSE
+       WHERE u.is_banned = FALSE AND u.role <> 'admin'
        ORDER BY composite DESC
        LIMIT $2`,
       [interval, limit]
@@ -1818,13 +1823,12 @@ class PostgresStore {
     const { rows } = await this.pool.query(
       `WITH ranked AS (
          SELECT id, ROW_NUMBER() OVER (ORDER BY rating DESC, games_won DESC) AS rank
-         FROM users WHERE is_banned = FALSE
+         FROM users WHERE is_banned = FALSE AND role <> 'admin'
        )
        SELECT u.*, r.rank
        FROM users u
        LEFT JOIN ranked r ON r.id = u.id
-       WHERE ($1 <> '' OR u.is_banned = FALSE)
-         AND ($1 = '' OR u.username ILIKE $2 OR u.display_name ILIKE $2)
+       WHERE ((u.role = 'admin' AND $1 <> '' AND LOWER(u.username) = LOWER($1)) OR (u.role <> 'admin' AND ($1 <> '' OR u.is_banned = FALSE) AND ($1 = '' OR u.username ILIKE $2 OR u.display_name ILIKE $2)))
        ORDER BY
          CASE WHEN LOWER(u.username) = LOWER($1) THEN 0
               WHEN LOWER(u.username) LIKE LOWER($1) || '%' THEN 1
@@ -1861,7 +1865,7 @@ class PostgresStore {
     const { rows } = await this.pool.query(
       `SELECT rank FROM (
          SELECT id, ROW_NUMBER() OVER (ORDER BY rating DESC, games_won DESC) AS rank
-         FROM users WHERE is_banned = FALSE
+         FROM users WHERE is_banned = FALSE AND role <> 'admin'
        ) t WHERE id = $1 LIMIT 1`,
       [userId]
     );
@@ -2207,9 +2211,11 @@ async function buildAuthUserPayload(user) {
     equippedFrameId: user.equippedFrameId || null,
     equippedEffectId: user.equippedEffectId || null,
     equippedAvatarId: user.equippedAvatarId || null,
+    equippedBackgroundId: user.equippedBackgroundId || null,
     equippedFrame: user.equippedFrameId ? map.get(user.equippedFrameId) || null : null,
     equippedEffect: user.equippedEffectId ? map.get(user.equippedEffectId) || null : null,
     equippedAvatar: user.equippedAvatarId ? map.get(user.equippedAvatarId) || null : null,
+    equippedBackground: user.equippedBackgroundId ? map.get(user.equippedBackgroundId) || null : null,
     ownedItemIds: ownedIds,
     ownedItems: ownedIds.map((id) => map.get(id)).filter(Boolean),
     canClaimDailyBonus:
@@ -2617,7 +2623,7 @@ function computeGlicko2Single(player, opponent, score) {
   const newMu = mu + newPhi * newPhi * gJ * (score - eJ);
 
   return {
-    rating: Math.max(400, Math.min(3400, newMu * GLICKO_SCALE + 1500)),
+    rating: Math.max(100, Math.min(3400, newMu * GLICKO_SCALE + 1500)),
     ratingDeviation: Math.max(35, Math.min(350, newPhi * GLICKO_SCALE)),
     volatility: newSigma,
   };
@@ -2732,7 +2738,7 @@ app.get('/api/shop', async (req, res) => {
   try {
     const type = req.query.type;
     const all = await db.listShopItems(false);
-    const items = ['frame', 'effect', 'avatar'].includes(type) ? all.filter((i) => i.type === type) : all;
+    const items = ['frame', 'effect', 'avatar', 'background'].includes(type) ? all.filter((i) => i.type === type) : all;
     res.json({ items });
   } catch (err) {
     console.error('[SHOP LIST]', err);
@@ -2751,6 +2757,8 @@ app.post('/api/shop/buy/:itemId', requireAuth, async (req, res) => {
     const equipPatch =
       item.type === 'frame'
         ? { equippedFrameId: item.id }
+        : item.type === 'background'
+          ? { equippedBackgroundId: item.id }
         : item.type === 'avatar'
           ? { equippedAvatarId: item.id }
           : { equippedEffectId: item.id };
@@ -2767,7 +2775,7 @@ app.post('/api/shop/buy/:itemId', requireAuth, async (req, res) => {
 app.post('/api/users/me/equip', requireAuth, async (req, res) => {
   try {
     const { type, itemId } = req.body || {};
-    if (!['frame', 'effect', 'avatar'].includes(type)) {
+    if (!['frame', 'effect', 'avatar', 'background'].includes(type)) {
       return res.status(400).json({ error: 'INVALID_TYPE' });
     }
     if (itemId !== null && itemId !== undefined) {
@@ -2783,6 +2791,8 @@ app.post('/api/users/me/equip', requireAuth, async (req, res) => {
     const patch =
       type === 'frame'
         ? { equippedFrameId: itemId || null }
+        : type === 'background'
+          ? { equippedBackgroundId: itemId || null }
         : type === 'avatar'
           ? { equippedAvatarId: itemId || null }
           : { equippedEffectId: itemId || null };
@@ -2914,7 +2924,7 @@ function buildPlayerPortfolioAnalytics(user, onlineGames, offlineGames) {
     ratingHistory.unshift({
       gameId: 'start',
       date: user.createdAt,
-      rating: Math.max(400, first.rating - first.delta),
+      rating: Math.max(100, first.rating - first.delta),
       delta: 0,
       result: '*',
       opponent: 'Start',
@@ -3328,7 +3338,7 @@ app.post('/api/admin/shop/upload-avatar', requireAuth, requireAdmin, uploadMemor
 
 const shopItemSchema = z.object({
   slug: z.string().trim().min(3).max(64).regex(/^[a-z0-9-]+$/).optional(),
-  type: z.enum(['frame', 'effect', 'avatar']),
+  type: z.enum(['frame', 'effect', 'avatar', 'background']),
   nameUz: z.string().trim().min(2).max(80),
   nameRu: z.string().trim().min(2).max(80),
   nameEn: z.string().trim().min(2).max(80),
@@ -3349,7 +3359,7 @@ app.post('/api/admin/shop/items', requireAuth, requireAdmin, async (req, res) =>
     const parsed = shopItemSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: 'VALIDATION_ERROR', details: parsed.error.flatten() });
     const d = parsed.data;
-    if (d.type === 'avatar' && !d.imageUrl) {
+    if ((d.type === 'avatar' || d.type === 'background') && !d.imageUrl) {
       return res.status(400).json({ error: 'SHOP_AVATAR_IMAGE_REQUIRED' });
     }
     const slug = d.slug || `${d.type}-${Date.now()}`;
@@ -3366,7 +3376,7 @@ app.post('/api/admin/shop/items', requireAuth, requireAdmin, async (req, res) =>
       imageUrl:
         d.type === 'frame'
           ? d.imageUrl || '/frames/registan-gold.png'
-          : d.type === 'avatar'
+          : d.type === 'avatar' || d.type === 'background'
             ? d.imageUrl || null
             : null,
       frameShape: d.type === 'frame' ? d.frameShape || 'rectangular' : null,
@@ -3611,6 +3621,7 @@ async function buildSocketPlayerInfo(userId, guestName, guestId) {
   const map = new Map(items.map((i) => [i.id, i]));
   return {
     userId: u.id,
+    isAdmin: u.role === 'admin',
     username: u.username,
     displayName: u.displayName,
     avatarUrl: u.avatarUrl,
@@ -3625,7 +3636,7 @@ async function buildSocketPlayerInfo(userId, guestName, guestId) {
 }
 
 function serializeSocketPlayerInfo(player) {
-  const { guestId: _guestId, ...publicPlayer } = player;
+  const { guestId: _guestId, isAdmin: _isAdmin, ...publicPlayer } = player;
   return publicPlayer;
 }
 
@@ -3744,7 +3755,7 @@ async function recoverLiveGame(id, socket) {
 function listLiveGamesSummary() {
   const list = [];
   for (const g of liveGames.values()) {
-    if (g.status !== 'active') continue;
+    if (g.status !== 'active' || g.white.isAdmin || g.black.isAdmin) continue;
     list.push({
       id: g.id,
       timeControl: g.timeControl,
