@@ -30,6 +30,7 @@ import { PlayerBar } from '../components/chess/PlayerBar';
 import { LoadingState } from '../components/common/LoadingState';
 import { GameOverModal } from '../components/modals/GameOverModal';
 import { createResultTimer } from '../utils/gameResult';
+import { capturedPieces } from '../utils/capturedPieces';
 
 const FirstMoveNotice: React.FC<{ remainingMs: number; lang: string }> = ({ remainingMs, lang }) => {
   const [seconds, setSeconds] = useState(Math.ceil(remainingMs / 1000));
@@ -391,6 +392,7 @@ export const GameScreen: React.FC = () => {
     const mv = onlineState?.moves[onlineState.moves.length - 1];
     return mv ? { from: mv.from, to: mv.to } : null;
   }, [viewPly, totalMoves, onlineState, pendingMove]);
+  const captures = useMemo(() => capturedPieces(onlineState?.moves || [], viewPly ?? onlineState?.moves.length ?? 0), [onlineState?.moves, viewPly]);
   const isGameActive = onlineState?.status === 'active';
   useEffect(() => {
     if (!replayPlaying || isGameActive) return;
@@ -584,6 +586,7 @@ export const GameScreen: React.FC = () => {
           player={topPlayer}
           color={topColor}
           isSelf={myOnlineSide === topColor}
+          captured={captures[topColor]}
           clockMs={displayClocks[topColor]}
           isTurn={activeTurn === topColor}
           isGameActive={isGameActive}
@@ -638,6 +641,7 @@ export const GameScreen: React.FC = () => {
           player={bottomPlayer}
           color={bottomColor}
           isSelf={myOnlineSide === bottomColor}
+          captured={captures[bottomColor]}
           clockMs={displayClocks[bottomColor]}
           isTurn={activeTurn === bottomColor}
           isGameActive={isGameActive}

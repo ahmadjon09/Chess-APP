@@ -5,6 +5,7 @@ import type { GamePlayerMeta, PieceThemeId } from '../../types';
 import { UserIdentity } from '../common/UserIdentity';
 import { ChessPieceSvg } from './ChessPieces';
 import { useSettings } from '../../context/SettingsContext';
+import type { CapturedPiece } from '../../utils/capturedPieces';
 
 interface PlayerBarProps {
   player: GamePlayerMeta;
@@ -19,6 +20,7 @@ interface PlayerBarProps {
   pieceTheme: PieceThemeId;
   onPlayerClick?: () => void;
   isSelf?: boolean;
+  captured?: CapturedPiece[];
 }
 
 function formatClock(ms: number): string {
@@ -33,7 +35,6 @@ function formatClock(ms: number): string {
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
-const START_COUNTS: Record<'p' | 'n' | 'b' | 'r' | 'q', number> = { p: 8, n: 2, b: 2, r: 2, q: 1 };
 const VALS: Record<string, number> = { p: 1, n: 3, b: 3, r: 5, q: 9 };
 
 export const PlayerBar: React.FC<PlayerBarProps> = ({
@@ -49,6 +50,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
   pieceTheme,
   onPlayerClick,
   isSelf = false,
+  captured = [],
 }) => {
   const { lang } = useSettings();
   const colorLabel = color === 'w' ? (lang === 'uz' ? 'Oq' : lang === 'ru' ? 'Белые' : 'White') : (lang === 'uz' ? 'Qora' : lang === 'ru' ? 'Чёрные' : 'Black');
@@ -56,7 +58,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
   const turnLabel = lang === 'uz' ? 'Navbat' : lang === 'ru' ? 'Ход' : 'Turn';
   const isLowTime = !untimed && isGameActive && clockMs < 15_000;
 
-  const { capturedBySide, materialLead } = useMemo(() => {
+  const materialLead = useMemo(() => {
     try {
       const ch = new Chess(fen);
       const board = ch.board();
@@ -72,18 +74,15 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
         }
       }
       const enemyColor = color === 'w' ? 'b' : 'w';
-      const captured: Array<'q' | 'r' | 'b' | 'n' | 'p'> = [];
       let myMat = 0;
       let enemyMat = 0;
       for (const t of ['q', 'r', 'b', 'n', 'p'] as const) {
         myMat += counts[color][t] * VALS[t];
         enemyMat += counts[enemyColor][t] * VALS[t];
-        const missing = Math.max(0, START_COUNTS[t] - counts[enemyColor][t]);
-        for (let i = 0; i < missing; i++) captured.push(t);
       }
-      return { capturedBySide: captured, materialLead: myMat - enemyMat };
+      return myMat - enemyMat;
     } catch {
-      return { capturedBySide: [], materialLead: 0 };
+      return 0;
     }
   }, [fen, color]);
 
@@ -119,9 +118,9 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
           )}
         </div>
 
-        {capturedBySide.length > 0 && (
+        {captured.length > 0 && (
           <div className="flex items-center gap-0.5 pl-10 h-4">
-            {capturedBySide.slice(0, 12).map((pt, i) => (
+            {captured.slice(0, 16).map((pt, i) => (
               <span key={i} className="w-3.5 h-3.5 inline-block opacity-90">
                 <ChessPieceSvg type={pt} color={color === 'w' ? 'b' : 'w'} theme={pieceTheme} />
               </span>
