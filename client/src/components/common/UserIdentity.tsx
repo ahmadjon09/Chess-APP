@@ -28,7 +28,7 @@ const SIZE_MAP = {
   sm: { box: 'w-10 h-10', text: 'text-sm', sub: 'text-xs' },
   md: { box: 'w-12 h-12', text: 'text-base', sub: 'text-xs' },
   lg: { box: 'w-20 h-20', text: 'text-xl', sub: 'text-sm' },
-  profile: { box: 'w-[172.27px] h-[172.27px]', text: 'text-xl', sub: 'text-sm' },
+  profile: { box: 'w-[clamp(72px,25vw,110px)] aspect-square sm:w-[172.27px]', text: 'text-xl', sub: 'text-sm' },
 };
 
 export const AvatarWithFrame: React.FC<{
@@ -48,7 +48,7 @@ export const AvatarWithFrame: React.FC<{
 
   // Built-in 150px frames have an approximately 128px central opening.
   // Scale that opening for every display size and leave an extra 1px gap.
-  const avatarInset = frameSrc ? 'calc(7.333333% + 1px)' : size === 'profile' ? '13.635px' : '0px';
+  const avatarInset = frameSrc ? 'calc(7.333333% + 1px)' : size === 'profile' ? 'calc(7.333333% + 1px)' : '0px';
 
   return (
     <div onContextMenu={(event) => event.preventDefault()} className={`relative shrink-0 select-none ${s.box}`}>

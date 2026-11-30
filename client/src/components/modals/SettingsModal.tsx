@@ -31,8 +31,8 @@ export const SettingsModal: React.FC = () => {
     updateSettings,
   } = useSettings();
 
-  const pieceThemes: PieceThemeId[] = ['neo', 'samarkand', 'staunton', 'bauhaus', 'cyber'];
-  const boardThemes: BoardThemeId[] = ['emerald', 'walnut', 'obsidian', 'registan'];
+  const pieceThemes: PieceThemeId[] = ['neo', 'samarkand', 'staunton', 'bauhaus', 'cyber', 'wood', 'chessnut', 'fantasy', 'spatial', 'celtic'];
+  const boardThemes: BoardThemeId[] = ['emerald', 'walnut', 'obsidian', 'registan', 'oak', 'rosewood', 'maple', 'ocean', 'sand'];
 
   return (
     <RouteModal title={t.settings.title} maxWidth="max-w-xl">
@@ -150,10 +150,10 @@ export const SettingsModal: React.FC = () => {
                   }`}
                 >
                   <div className="grid grid-cols-2 w-8 h-8 rounded overflow-hidden shrink-0 border border-black/20">
-                    <div style={{ backgroundColor: pal.light }} />
-                    <div style={{ backgroundColor: pal.dark }} />
-                    <div style={{ backgroundColor: pal.dark }} />
-                    <div style={{ backgroundColor: pal.light }} />
+                    <div style={{ backgroundColor: pal.light, backgroundImage: pal.texture }} />
+                    <div style={{ backgroundColor: pal.dark, backgroundImage: pal.texture }} />
+                    <div style={{ backgroundColor: pal.dark, backgroundImage: pal.texture }} />
+                    <div style={{ backgroundColor: pal.light, backgroundImage: pal.texture }} />
                   </div>
                   <span className="text-xs font-bold truncate txt-primary">{t.settings.boards[bt]}</span>
                 </button>

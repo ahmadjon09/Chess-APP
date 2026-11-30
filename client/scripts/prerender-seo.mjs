@@ -128,35 +128,11 @@ if (fs.existsSync(swPath) && fs.existsSync(assetsDir)) {
     .filter((f) => f.endsWith('.js') || f.endsWith('.css'))
     .map((f) => `/assets/${f}`);
   let swCode = fs.readFileSync(swPath, 'utf8');
-  const assetListLiteral = JSON.stringify(
-    [
-      '/',
-      '/index.html',
-      '/manifest.webmanifest',
-      '/icons/farzin-icon-192.png',
-      '/icons/farzin-icon-512.png',
-      '/icons/farzin-apple-touch-180.png',
-      '/frames/registan-gold.png',
-      '/frames/samarkand-turquoise.png',
-      '/frames/cyber-neon.png',
-      '/frames/pixel-emerald.png',
-      '/sounds/move-self.wav',
-      '/sounds/move-opponent.wav',
-      '/sounds/capture.wav',
-      '/sounds/castle.wav',
-      '/sounds/move-check.wav',
-      '/sounds/promote.wav',
-      '/sounds/game-start.wav',
-      '/sounds/game-end.wav',
-      '/sounds/low-time.wav',
-      ...builtAssets,
-    ],
-    null,
-    2
-  );
+  // Keep the source service worker's shell list (including theme and rank assets)
+  // and add build-specific bundles without duplicating the list here.
   swCode = swCode
     .replace(/const CACHE_VERSION = '[^']+';/, `const CACHE_VERSION = 'farzin-${Date.now()}';`)
-    .replace(/const SHELL_ASSETS = \[[\s\S]*?\];/, `const SHELL_ASSETS = ${assetListLiteral};`);
+    .replace('  ...SOUND_ASSETS,', `  ...SOUND_ASSETS,\n  ...${JSON.stringify(builtAssets)},`);
   fs.writeFileSync(swPath, swCode, 'utf8');
   console.log(`[SEO PRERENDER] Injected ${builtAssets.length} hashed bundles into dist/sw.js`);
 }

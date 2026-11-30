@@ -11,7 +11,7 @@ const RANKS = ['8', '7', '6', '5', '4', '3', '2', '1'];
 
 export const BOARD_PALETTES: Record<
   BoardThemeId,
-  { light: string; dark: string; lastLight: string; lastDark: string; coordLight: string; coordDark: string }
+  { light: string; dark: string; lastLight: string; lastDark: string; coordLight: string; coordDark: string; texture?: string }
 > = {
   emerald: {
     light: '#EEEED2',
@@ -37,6 +37,11 @@ export const BOARD_PALETTES: Record<
     coordLight: '#4B5563',
     coordDark: '#D1D5DB',
   },
+  oak: { light: '#e8d2a7', dark: '#9e7045', lastLight: '#f4e491', lastDark: '#ba9e48', coordLight: '#79532f', coordDark: '#f5e4c2', texture: 'repeating-linear-gradient(8deg, transparent 0px, rgba(63,32,12,.08) 1px, transparent 3px, transparent 9px)' },
+  rosewood: { light: '#ead4c3', dark: '#805043', lastLight: '#efd990', lastDark: '#aa824a', coordLight: '#754438', coordDark: '#f7e8dc', texture: 'repeating-linear-gradient(-6deg, transparent 0px, rgba(50,20,10,.1) 1px, transparent 2px, transparent 8px)' },
+  maple: { light: '#f3e3c5', dark: '#bc9168', lastLight: '#f7e993', lastDark: '#c3ac57', coordLight: '#835d3c', coordDark: '#f7e9d3', texture: 'repeating-linear-gradient(4deg, transparent 0px, rgba(100,56,26,.07) 1px, transparent 2px, transparent 7px)' },
+  ocean: { light: '#dbe9eb', dark: '#4e8296', lastLight: '#f2e99a', lastDark: '#81aa8a', coordLight: '#36687c', coordDark: '#e3f0f1' },
+  sand: { light: '#f2e7cf', dark: '#be8954', lastLight: '#f7e98d', lastDark: '#c5a444', coordLight: '#91613a', coordDark: '#f9eedb' },
   registan: {
     light: '#F4E8D4',
     dark: '#2D6A73',
@@ -420,7 +425,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                 key={sq}
                 onPointerDown={(e) => handlePointerDown(e, sq)}
                 className="relative flex items-center justify-center cursor-pointer"
-                style={{ backgroundColor: bg }}
+                style={{ backgroundColor: bg, backgroundImage: palette.texture }}
                 data-square={sq}
               >
                 {isMarked && (

@@ -10,9 +10,9 @@ import {
   RiTrophyFill,
 } from 'react-icons/ri';
 import { useSettings } from '../../context/SettingsContext';
-import type { GamePlayerMeta } from '../../types';
+import type { GamePlayerMeta, GameRatingChanges } from '../../types';
 import { AvatarWithFrame, UsernameStyled } from '../common/UserIdentity';
-import { RatingBadge } from '../common/RatingBadge';
+import { RatingResult } from '../common/RatingResult';
 
 interface GameOverModalProps {
   open: boolean;
@@ -22,6 +22,7 @@ interface GameOverModalProps {
   white: GamePlayerMeta;
   black: GamePlayerMeta;
   ratingDelta?: { white: number; black: number } | null;
+  ratingChanges?: GameRatingChanges | null;
   coinRewards?: { white: number; black: number } | null;
   isOnlineRoom: boolean;
   rematchOfferBy?: 'w' | 'b' | null;
@@ -40,6 +41,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
   white,
   black,
   ratingDelta,
+  ratingChanges,
   coinRewards,
   isOnlineRoom,
   rematchOfferBy,
@@ -95,12 +97,6 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
       ? 'bg-[#5B5954] text-white'
       : 'bg-[#4E7837] text-white';
 
-  const myDelta =
-    ratingDelta && viewerSide
-      ? viewerSide === 'w'
-        ? ratingDelta.white
-        : ratingDelta.black
-      : null;
   const myCoins =
     coinRewards && viewerSide
       ? viewerSide === 'w'
@@ -181,18 +177,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
                 effect={white.equippedEffect}
                 className="text-xs mt-2 max-w-full"
               />
-              <span className="text-[11px] font-mono txt-muted">
-                <RatingBadge rating={white.rating} />
-                {ratingDelta && (
-                  <span
-                    className={`ml-1 font-bold ${
-                      ratingDelta.white >= 0 ? 'text-[#81B64C]' : 'text-rose-500'
-                    }`}
-                  >
-                    ({ratingDelta.white >= 0 ? `+${ratingDelta.white}` : ratingDelta.white})
-                  </span>
-                )}
-              </span>
+              <RatingResult rating={white.rating} change={ratingChanges?.white} delta={ratingDelta?.white} />
             </div>
 
             {/* Score Center Pill */}
@@ -205,15 +190,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
                   <FaCoins className="h-3 w-3" /> +{myCoins}
                 </div>
               )}
-              {myCoins === null && myDelta !== null && (
-                <div
-                  className={`mt-1 text-xs font-mono font-bold ${
-                    myDelta >= 0 ? 'text-[#81B64C]' : 'text-rose-500'
-                  }`}
-                >
-                  {myDelta >= 0 ? `+${myDelta}` : myDelta}
-                </div>
-              )}
+
             </div>
 
             {/* Black Player */}
@@ -245,18 +222,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
                 effect={black.equippedEffect}
                 className="text-xs mt-2 max-w-full"
               />
-              <span className="text-[11px] font-mono txt-muted">
-                <RatingBadge rating={black.rating} />
-                {ratingDelta && (
-                  <span
-                    className={`ml-1 font-bold ${
-                      ratingDelta.black >= 0 ? 'text-[#81B64C]' : 'text-rose-500'
-                    }`}
-                  >
-                    ({ratingDelta.black >= 0 ? `+${ratingDelta.black}` : ratingDelta.black})
-                  </span>
-                )}
-              </span>
+              <RatingResult rating={black.rating} change={ratingChanges?.black} delta={ratingDelta?.black} />
             </div>
           </div>
 

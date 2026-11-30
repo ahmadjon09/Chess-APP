@@ -34,6 +34,7 @@ import { GameAnalysisBadge, useGameAnalysis } from '../components/review/GameAna
 import { PlayerBar } from '../components/chess/PlayerBar';
 import { LoadingState } from '../components/common/LoadingState';
 import { GameOverModal } from '../components/modals/GameOverModal';
+import { createResultTimer } from '../utils/gameResult';
 
 function parseTc(tc: string): { baseMs: number; incMs: number; untimed: boolean } {
   if (!tc || tc === 'untimed') return { baseMs: 0, incMs: 0, untimed: true };
@@ -129,7 +130,7 @@ export const GameScreen: React.FC = () => {
   const navigate = useNavigate();
 
   const { user, refreshProfile } = useAuth();
-  const { t, lang, pieceTheme, boardTheme, showCoords, allowPremove, soundEnabled, hapticsEnabled, reduceMotion } =
+  const { t, lang, pieceTheme, boardTheme, showCoords, allowPremove, soundEnabled, hapticsEnabled } =
     useSettings();
   const { socket, connected, getCachedMatch, cacheMatchState } = useSocket();
   const { pushToast } = useToast();
@@ -225,12 +226,11 @@ export const GameScreen: React.FC = () => {
   const [autoFlipPassPlay, setAutoFlipPassPlay] = useState(false);
   const [resultModalOpen, setResultModalOpen] = useState(false);
   const shownOnlineResultRef = useRef<string | null>(null);
-  const resultTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const showResultAfterMove = useCallback(() => {
-    if (resultTimerRef.current) clearTimeout(resultTimerRef.current);
-    resultTimerRef.current = setTimeout(() => { resultTimerRef.current = null; setResultModalOpen(true); }, reduceMotion ? 0 : 250);
-  }, [reduceMotion]);
-  useEffect(() => () => { if (resultTimerRef.current) clearTimeout(resultTimerRef.current); }, [roomId]);
+  const resultTimerRef = useRef<ReturnType<typeof createResultTimer> | null>(null);
+  if (!resultTimerRef.current) resultTimerRef.current = createResultTimer(() => setResultModalOpen(true));
+  const cancelResultTimer = useCallback(() => resultTimerRef.current?.cancel(), []);
+  const showResultAfterMove = useCallback(() => resultTimerRef.current?.schedule(), []);
+  useEffect(() => () => cancelResultTimer(), [roomId, cancelResultTimer]);
 
   const fireMoveFeedback = useCallback(
     (opts: {
@@ -253,14 +253,14 @@ export const GameScreen: React.FC = () => {
     [soundEnabled, hapticsEnabled]
   );
 
-  // Play start sound when opening a fresh match
+  // Reset only when changing games, not when sound settings change.
   useEffect(() => {
-    if (soundEnabled) soundEngine.play('game-start');
     lowTimePlayedRef.current = false;
     setViewPly(null);
     setResultModalOpen(false);
     shownOnlineResultRef.current = null;
-  }, [roomId, soundEnabled]);
+  }, [roomId]);
+  useEffect(() => { if (soundEnabled) soundEngine.play('game-start'); }, [roomId]);
 
   useEffect(() => {
     const cached = isOnlineRoom ? getCachedMatch(roomId) : null;
@@ -521,6 +521,8 @@ export const GameScreen: React.FC = () => {
           },
         ]);
       } else if (msg.type === 'rematch') {
+        cancelResultTimer();
+        setResultModalOpen(false);
         localChessRef.current = new Chess();
         setLocalFen(localChessRef.current.fen());
         setLocalHistory([]);
@@ -575,6 +577,7 @@ export const GameScreen: React.FC = () => {
     peerName,
     fireMoveFeedback,
     checkLocalTermination,
+    cancelResultTimer,
     pushToast,
   ]);
 
@@ -666,6 +669,7 @@ export const GameScreen: React.FC = () => {
       });
       setDisplayClocks({ w: game.whiteMs, b: game.blackMs });
       if (game.chat) setChatMsgs(game.chat);
+      if (game.ratingChanges) setRatingDelta({ white: game.ratingChanges.white.after - game.ratingChanges.white.before, black: game.ratingChanges.black.after - game.ratingChanges.black.before });
       if (game.status !== 'active' && getActiveOnlineGameId() === game.id) {
         setActiveOnlineGameId(null);
       }
@@ -740,8 +744,10 @@ export const GameScreen: React.FC = () => {
       if (getActiveOnlineGameId() === payload.game.id) setActiveOnlineGameId(null);
       if (payload.ratingDelta) setRatingDelta(payload.ratingDelta);
       if (payload.coinRewards) setCoinRewards(payload.coinRewards);
-      shownOnlineResultRef.current = payload.game.id;
-      showResultAfterMove();
+      if (shownOnlineResultRef.current !== payload.game.id && payload.game.status === 'completed') {
+        shownOnlineResultRef.current = payload.game.id;
+        showResultAfterMove();
+      }
       if (soundEnabled) soundEngine.play('game-end');
       triggerHaptic(hapticsEnabled, [25, 40, 25]);
       refreshProfile();
@@ -1014,6 +1020,7 @@ export const GameScreen: React.FC = () => {
   };
 
   const handleRestartLocal = () => {
+    cancelResultTimer();
     pendingBotRequestRef.current = null;
     setBotThinking(false);
     localChessRef.current = new Chess();
@@ -1364,7 +1371,7 @@ export const GameScreen: React.FC = () => {
                 )}
                 <button
                   type="button"
-                  onClick={() => setResultModalOpen(true)}
+                  onClick={() => { cancelResultTimer(); setResultModalOpen(true); }}
                   className="rounded-md apk-elevated px-2.5 py-1 text-[11px] font-bold text-[#81B64C] hover:bg-[var(--bg-hover)]"
                 >
                   {t.game.showSummary}
@@ -1409,6 +1416,7 @@ export const GameScreen: React.FC = () => {
           white={whiteMeta}
           black={blackMeta}
           ratingDelta={ratingDelta}
+          ratingChanges={onlineState?.ratingChanges}
           coinRewards={coinRewards}
           isOnlineRoom={isOnlineRoom}
           rematchOfferBy={onlineState?.rematchOfferBy}

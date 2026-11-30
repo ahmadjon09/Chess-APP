@@ -61,7 +61,15 @@ test('friends, targeted invites, no-move abort, bans and required country', { ti
     const ratedFound = Promise.all([event(sa, 'match:found'), event(sb, 'match:found')]); sb.emit('challenge:accept', { code: ratedRoom.code }); const [rated] = await ratedFound;
     assert.equal((await ack(sa, 'game:move', { gameId: rated.gameId, from: 'e2', to: 'e4' })).ok, true);
     assert.equal((await ack(sb, 'game:move', { gameId: rated.gameId, from: 'e7', to: 'e5' })).ok, true);
-    const finished = event(sa, 'game:over'); assert.equal((await ack(sb, 'game:resign', { gameId: rated.gameId })).ok, true); await finished;
+    const finished = event(sa, 'game:over'); assert.equal((await ack(sb, 'game:resign', { gameId: rated.gameId })).ok, true); const ratedResult = await finished;
+    const changes = ratedResult.game.ratingChanges;
+    assert.ok(changes); assert.ok(changes.white.after > changes.white.before); assert.ok(changes.black.after < changes.black.before);
+    assert.equal(ratedResult.ratingDelta.white, changes.white.after - changes.white.before);
+    assert.equal(ratedResult.ratingDelta.black, changes.black.after - changes.black.before);
+    const rejoined = event(sa, 'game:state'); sa.emit('game:join', { gameId: rated.gameId });
+    assert.deepEqual((await rejoined).game.ratingChanges, changes);
+    const current = await http('/api/auth/me', 'GET', null, a.accessToken);
+    assert.equal(Math.round(current.body.user.rating), changes.white.after);
     const winner = await http('/api/players/admin_farzin'); assert.equal(winner.body.player.monthlyRank.points, a.user.monthlyRank.points + 3);
 
     assert.equal((await http(`/api/admin/users/${b.user.id}`, 'PATCH', { isBanned: true }, a.accessToken)).status, 200);
