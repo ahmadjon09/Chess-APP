@@ -7,6 +7,7 @@ import { RatingBadge } from './RatingBadge';
 import { CountryFlag } from './CountryFlag';
 import { MonthlyRank } from './MonthlyRank';
 import { BackgroundImage } from './BackgroundImage';
+import { OnlineDot } from './OnlineDot';
 
 interface UserIdentityProps {
   username?: string;
@@ -20,6 +21,8 @@ interface UserIdentityProps {
   effect?: ShopItem | null;
   size?: 'xs' | 'sm' | 'md' | 'lg' | 'profile';
   showRating?: boolean;
+  showOnline?: boolean;
+  userId?: string | null;
   onClick?: () => void;
 }
 
@@ -96,6 +99,8 @@ export const UserIdentity: React.FC<UserIdentityProps> = ({
   effect,
   size = 'sm',
   showRating = true,
+  showOnline = false,
+  userId,
   onClick,
 }) => {
   const s = SIZE_MAP[size];
@@ -106,7 +111,12 @@ export const UserIdentity: React.FC<UserIdentityProps> = ({
       onClick={onClick}
       className={`flex items-center gap-2.5 min-w-0 text-left ${onClick ? 'hover:opacity-90 active:scale-[0.99] transition' : ''}`}
     >
-      <AvatarWithFrame avatarUrl={avatarUrl} avatarItem={avatarItem} displayName={displayName} frame={frame} size={size} />
+      <span className="relative shrink-0">
+        <AvatarWithFrame avatarUrl={avatarUrl} avatarItem={avatarItem} displayName={displayName} frame={frame} size={size} />
+        {showOnline && userId && (
+          <OnlineDot userId={userId} className="absolute -bottom-0.5 -right-0.5 ring-2 ring-[var(--bg-surface)]" />
+        )}
+      </span>
       <div className="min-w-0 flex flex-col">
         <div className="flex items-center gap-1.5 min-w-0">
           <CountryFlag country={country} />

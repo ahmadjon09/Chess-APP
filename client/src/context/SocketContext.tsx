@@ -1,7 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { io, type Socket } from 'socket.io-client';
 import type { LiveGameState, LiveGameSummary } from '../types';
-import { API_BASE, getAccessToken } from '../utils/api';
+import { API_BASE, apiFetch, getAccessToken } from '../utils/api';
 import { getActiveOnlineGameId, setActiveOnlineGameId } from '../utils/onlineGameSession';
 import { useAuth } from './AuthContext';
 import { useSettings } from './SettingsContext';
@@ -22,6 +22,10 @@ interface SocketContextValue {
   cacheMatchState: (game: LiveGameState, playerSide?: 'w' | 'b' | null) => void;
   clearMatchedGame: () => void;
   setSearchingTc: (tc: string | null) => void;
+  /** Live online map for any user ids the app has asked about. */
+  onlineUsers: Record<string, boolean>;
+  /** Batch-fetch online state for visible user ids (deduplicated). */
+  fetchPresence: (ids: string[]) => void;
 }
 
 const SocketContext = createContext<SocketContextValue | null>(null);
@@ -62,6 +66,19 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
   const [liveGames, setLiveGames] = useState<LiveGameSummary[]>([]);
   const [searchingTc, setSearchingTc] = useState<string | null>(null);
   const [matchedGame, setMatchedGame] = useState<LiveGameState | null>(null);
+  const [onlineUsers, setOnlineUsers] = useState<Record<string, boolean>>({});
+  const presenceRequested = useRef<Set<string>>(new Set());
+
+  const fetchPresence = useCallback((ids: string[]) => {
+    const fresh = ids.filter((id) => id && !presenceRequested.current.has(id));
+    if (!fresh.length) return;
+    for (const id of fresh) presenceRequested.current.add(id);
+    void apiFetch<{ online: Record<string, boolean> }>(`/api/presence?ids=${encodeURIComponent(fresh.join(','))}`)
+      .then((data) => {
+        if (data?.online) setOnlineUsers((prev) => ({ ...prev, ...data.online }));
+      })
+      .catch(() => {});
+  }, []);
 
   const cacheMatchState = useCallback((game: LiveGameState, playerSide?: 'w' | 'b' | null) => {
     const prev = cachedMatchesRef.current.get(game.id);
@@ -172,6 +189,9 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
         pushToast(code, 'error');
       }
     });
+    s.on('presence:update', ({ userId, online }: { userId: string; online: boolean }) => {
+      if (userId) setOnlineUsers((prev) => ({ ...prev, [userId]: online }));
+    });
 
     window.addEventListener('farzin:access-token-changed', handleTokenRefresh);
 
@@ -196,6 +216,8 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
         cacheMatchState,
         clearMatchedGame,
         setSearchingTc,
+        onlineUsers,
+        fetchPresence,
       }}
     >
       {children}

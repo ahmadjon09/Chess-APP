@@ -14,6 +14,7 @@ import { LearnPage } from './pages/LearnPage';
 import { LocalConnectionModal } from './components/modals/LocalConnectionModal';
 import { WatchPage } from './pages/WatchPage';
 const ReplayPage = lazy(() => import('./pages/ReplayPage').then((m) => ({ default: m.ReplayPage })));
+const LegalPage = lazy(() => import('./pages/LegalPage').then((m) => ({ default: m.LegalPage })));
 const OnlineReplayPage = lazy(() => import('./pages/ReplayPage').then((m) => ({ default: m.OnlineReplayPage })));
 const LeaderboardPage = lazy(() => import('./pages/LeaderboardPage').then((m) => ({ default: m.LeaderboardPage })));
 import { PlayersPage } from './pages/PlayersPage';
@@ -95,6 +96,8 @@ const AppRoutes: React.FC = () => {
         <Route path="/admin/:section" element={<AdminPage />} />
         <Route path="/admin/:section/:itemId/edit" element={<AdminPage />} />
         <Route path="/about" element={<AboutPage />} />
+        <Route path="/terms" element={<Suspense fallback={null}><LegalPage doc="terms" /></Suspense>} />
+        <Route path="/privacy" element={<Suspense fallback={null}><LegalPage doc="privacy" /></Suspense>} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
 

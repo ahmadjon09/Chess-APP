@@ -31,6 +31,8 @@ import { LoginQrScanner } from '../components/common/LoginQrScanner';
 import { CountrySelect } from '../components/common/CountrySelect';
 import { UsernameFeedback } from '../components/common/UsernameFeedback';
 import { BioMarkdown } from '../components/common/BioMarkdown';
+import { Pagination, paginate } from '../components/common/Pagination';
+import { PlayerStatsTable } from '../components/common/PlayerStatsTable';
 
 const EMPTY_BREAKDOWN: ModeBreakdown = {
   bullet: { games: 0, wins: 0, draws: 0, losses: 0 },
@@ -65,6 +67,7 @@ export const ProfilePage: React.FC = () => {
   const [passwordSaving, setPasswordSaving] = useState(false);
   const [localOffline, setLocalOffline] = useState<OfflineGameRecord[]>([]);
   const [historyTab, setHistoryTab] = useState<'online' | 'offline'>('online');
+  const [historyPage, setHistoryPage] = useState(1);
 
   const { data: rankData } = useSWR<{ monthlyRank?: import('../types').MonthlyRank }>(user && isOnline ? (['/api/users/me/monthly-rank', user.id] as const) : null);
   const profileGamesKey = user && isOnline ? (['/api/users/me/games', user.id] as const) : null;
@@ -467,6 +470,8 @@ export const ProfilePage: React.FC = () => {
             }
           />
 
+          <PlayerStatsTable rating={user.rating} breakdown={modeBreakdown} history={ratingHistory} />
+
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             <OutcomeBreakdownChart
               online={{
@@ -548,7 +553,7 @@ export const ProfilePage: React.FC = () => {
             <p className="text-xs txt-muted p-6 text-center">{t.players.noGamesYet}</p>
           ) : (
             <div className="divide-y divide-[var(--border-hairline)]">
-              {recentGames.map((g) => (
+              {paginate(recentGames, historyPage, 15).pageItems.map((g) => (
                 <div
                   key={g.id}
                   className="flex items-center justify-between px-4 py-2.5 text-xs"
@@ -578,7 +583,7 @@ export const ProfilePage: React.FC = () => {
           <p className="text-xs txt-muted p-6 text-center">{t.players.noGamesYet}</p>
         ) : (
           <div className="divide-y divide-[var(--border-hairline)]">
-            {mergedOfflineList.map((g) => (
+            {paginate(mergedOfflineList, historyPage, 15).pageItems.map((g) => (
               <div
                 key={g.id}
                 className="flex items-center justify-between gap-2 px-4 py-2.5 text-xs"
@@ -613,6 +618,20 @@ export const ProfilePage: React.FC = () => {
                 </div>
               </div>
             ))}
+          </div>
+        )}
+        {(historyTab === 'online' ? recentGames.length : mergedOfflineList.length) > 15 && (
+          <div className="border-t border-[var(--border-hairline)] px-3">
+            <Pagination
+              page={paginate(historyTab === 'online' ? recentGames : mergedOfflineList, historyPage, 15).page}
+              pageCount={paginate(historyTab === 'online' ? recentGames : mergedOfflineList, historyPage, 15).pageCount}
+              onChange={setHistoryPage}
+              labels={{
+                prev: lang === 'uz' ? 'Oldingi' : lang === 'ru' ? 'Назад' : 'Prev',
+                next: lang === 'uz' ? 'Keyingi' : lang === 'ru' ? 'Далее' : 'Next',
+                page: (p, total) => `${p} / ${total}`,
+              }}
+            />
           </div>
         )}
       </section>
