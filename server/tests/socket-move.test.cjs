@@ -26,7 +26,7 @@ async function freePort() {
 test('authoritative game acknowledges legal and rejected moves and resynchronizes on reconnect', { timeout: 30000 }, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'farzin-socket-test-'));
   const root = path.resolve(__dirname, '..');
-  for (const name of ['server.js', 'accountSql.js', 'sqlAutoMerge.js', 'schema.sql', 'gifUtils.js', 'avatarStorage.js', 'gameAnalysis.js']) fs.copyFileSync(path.join(root, name), path.join(dir, name));
+  for (const name of ['server.js', 'accountSql.js', 'sqlAutoMerge.js', 'schema.sql', 'gifUtils.js', 'avatarStorage.js', 'gameAnalysis.js', 'mongoAnalysis.js']) fs.copyFileSync(path.join(root, name), path.join(dir, name));
   fs.symlinkSync(path.join(root, 'node_modules'), path.join(dir, 'node_modules'), 'dir');
   const port = await freePort();
   const child = spawn(process.execPath, [path.join(dir, 'server.js')], { env: { ...process.env, NODE_ENV: 'development', DATABASE_URL: '', REDIS_URL: '', PORT: String(port) }, stdio: ['ignore', 'pipe', 'pipe'] });

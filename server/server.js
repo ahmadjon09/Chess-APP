@@ -44,6 +44,7 @@ const { INSERT_USER_SQL, usernameAssignments } = require('./accountSql');
 const { countGifFrames } = require('./gifUtils');
 const { createAvatarStorage } = require('./avatarStorage');
 const { ENGINE_VERSION, analyzePgn } = require('./gameAnalysis');
+const { connectMongoAnalysis, RETENTION_MS } = require('./mongoAnalysis');
 const avatarStorage = createAvatarStorage();
 
 // ============================================================================
@@ -2043,6 +2044,7 @@ class PostgresStore {
 
 let db = new LocalJsonStore(path.join(__dirname, '.dev-store.json'));
 let dbMode = 'local-json';
+let mongoAnalysis = null;
 
 async function initDatabase() {
   if (!DATABASE_URL) {
@@ -3294,11 +3296,16 @@ app.get('/api/games/history/:id/analysis', async (req, res) => {
     const id = req.params.id;
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return res.status(400).json({ error: 'INVALID_GAME_ID' });
     const game = await db.getGameById(id);
-    if (!game || game.status !== 'completed' || !game.pgn) return res.status(404).json({ error: 'GAME_NOT_FOUND' });
-    const cached = await db.getGameAnalysis(id);
+    if (!game || game.status !== 'completed' || !game.pgn || (mongoAnalysis && Date.now() - new Date(game.endedAt).getTime() >= RETENTION_MS)) return res.status(404).json({ error: 'GAME_NOT_FOUND' });
+    let cached = mongoAnalysis ? await mongoAnalysis.get(id) : await db.getGameAnalysis(id);
+    // Migrate legacy cached analyses on access without deleting the source.
+    if (!cached && mongoAnalysis) {
+      const legacy = await db.getGameAnalysis(id);
+      if (legacy && await mongoAnalysis.save(id, legacy, game.endedAt)) cached = legacy;
+    }
     if (cached?.engine === ENGINE_VERSION) return res.json({ status: 'ready', analysis: cached });
     if ((analysisFailures.get(id) || 0) > Date.now()) return res.status(503).json({ error: 'ANALYSIS_UNAVAILABLE' });
-    if (!queueGameAnalysis(id, game.pgn)) return res.status(503).json({ error: 'ANALYSIS_BUSY' });
+    if (!queueGameAnalysis(id, game.pgn, game.endedAt)) return res.status(503).json({ error: 'ANALYSIS_BUSY' });
     return res.status(202).json({ status: 'pending' });
   } catch (err) {
     console.error('[GAME ANALYSIS]', err.message);
@@ -3677,10 +3684,10 @@ const analysisFailures = new Map();
 let analysisJob = null;
 let analysisTimer = null;
 let analysisStopping = false;
-function queueGameAnalysis(id, pgn) {
+function queueGameAnalysis(id, pgn, endedAt) {
   if (analysisQueue.has(id) || analysisJob?.id === id) return true;
   if (analysisQueue.size >= 30 || typeof pgn !== 'string' || pgn.length > 100000) return false;
-  analysisQueue.set(id, pgn);
+  analysisQueue.set(id, { pgn, endedAt });
   scheduleGameAnalysis();
   return true;
 }
@@ -3689,15 +3696,18 @@ function scheduleGameAnalysis() {
   analysisTimer = setTimeout(async () => {
     analysisTimer = null;
     if ([...liveGames.values()].some((g) => g.status === 'active')) { scheduleGameAnalysis(); return; }
-    const [id, pgn] = analysisQueue.entries().next().value;
+    const [id, { pgn, endedAt }] = analysisQueue.entries().next().value;
     analysisQueue.delete(id);
     const controller = new AbortController();
-    const job = { id, pgn, controller, paused: false };
+    const job = { id, pgn, endedAt, controller, paused: false };
     analysisJob = job;
     const timeout = setTimeout(() => controller.abort(), 60000);
     try {
       const result = await analyzePgn(pgn, { signal: controller.signal });
-      if (!controller.signal.aborted) await db.saveGameAnalysis(id, result);
+      if (!controller.signal.aborted) {
+        if (mongoAnalysis) await mongoAnalysis.save(id, result, endedAt);
+        else await db.saveGameAnalysis(id, result);
+      }
     } catch (err) {
       if (!job.paused) {
         console.warn('[GAME ANALYSIS]', err.message);
@@ -3707,7 +3717,7 @@ function scheduleGameAnalysis() {
       }
     } finally {
       clearTimeout(timeout);
-      if (job.paused) analysisQueue.set(id, pgn);
+      if (job.paused) analysisQueue.set(id, { pgn, endedAt });
       analysisJob = null;
       scheduleGameAnalysis();
     }
@@ -4138,7 +4148,7 @@ async function finalizeLiveGame(g, result, termination) {
     coinRewards,
   });
   io.emit('lobby:live_games', listLiveGamesSummary());
-  if (g.status === 'completed' && g.pgn) queueGameAnalysis(g.id, g.pgn);
+  if (g.status === 'completed' && g.pgn) queueGameAnalysis(g.id, g.pgn, g.endedAt);
   await mirrorLiveGameToRedis(g);
 
   // Retain completed snapshot in memory briefly for post-game rematch offers, then clean up
@@ -4780,6 +4790,10 @@ const clockSweeperTimer = setInterval(async () => {
 
 async function start() {
   await initDatabase();
+  if (process.env.MONGODB_URI) {
+    mongoAnalysis = await connectMongoAnalysis(process.env.MONGODB_URI, process.env.MONGODB_DB);
+    console.log('[MONGO] Analysis store connected');
+  }
   await initRedis();
   const host = process.env.HOST || '0.0.0.0';
   server.listen(PORT, host, () => {
@@ -4795,7 +4809,8 @@ function shutdown(sig) {
   if (analysisTimer) clearTimeout(analysisTimer);
   if (analysisJob) { analysisJob.paused = true; analysisJob.controller.abort(); }
   io.close();
-  server.close(() => {
+  server.close(async () => {
+    await mongoAnalysis?.close().catch((err) => console.warn('[MONGO CLOSE]', err.message));
     process.exit(0);
   });
   setTimeout(() => process.exit(1), 5000).unref();
