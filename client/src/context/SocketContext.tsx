@@ -86,6 +86,7 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
       socketRef.current = null;
       setSocket(null);
       setConnected(false);
+      setSearchingTc(null);
       return;
     }
 
@@ -111,7 +112,7 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
       setConnected(true);
       s.emit('game:resume', { gameId: getActiveOnlineGameId() });
     };
-    const handleDisconnect = () => setConnected(false);
+    const handleDisconnect = () => { setConnected(false); setSearchingTc(null); };
     const handleMatchFound = ({
       game,
       playerSide,

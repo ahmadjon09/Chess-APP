@@ -60,6 +60,7 @@ export const GameScreen: React.FC = () => {
 
   // Online State
   const [onlineState, setOnlineState] = useState<LiveGameState | null>(null);
+  const [gameNotFound, setGameNotFound] = useState(false);
   const analysis = useGameAnalysis(onlineState?.status === 'completed' ? roomId : null);
   const [pendingMove, setPendingMove] = useState<{ fen: string; from: string; to: string; expectedPly: number } | null>(null);
   const pendingMoveRef = useRef<typeof pendingMove>(null);
@@ -126,6 +127,7 @@ export const GameScreen: React.FC = () => {
 
   useEffect(() => {
     const cached = getCachedMatch(roomId);
+    setGameNotFound(false);
     setOnlineState(cached?.game || null);
     const cachedSide = cached?.playerSide ?? null;
     setOnlineSide(cachedSide);
@@ -182,6 +184,8 @@ export const GameScreen: React.FC = () => {
       playerSide?: 'w' | 'b' | null;
     }) => {
       if (!game || game.id !== roomId) return;
+      if (game.archived) { navigate(`/game/${encodeURIComponent(roomId)}/review`, { replace: true }); return; }
+      setGameNotFound(false);
       hasOnlineState = true;
       if (pendingMoveRef.current && (game.moves.length >= pendingMoveRef.current.expectedPly || game.status !== 'active')) clearPendingMove();
       if (playerSide !== undefined) {
@@ -308,6 +312,10 @@ export const GameScreen: React.FC = () => {
       navigate(`/game/${gameId}`, { replace: true });
     };
 
+    const onGameError = ({ code }: { code: string }) => {
+      if (code === 'GAME_NOT_FOUND' && !hasOnlineState) setGameNotFound(true);
+    };
+    socket.on('error:toast', onGameError);
     socket.on('game:state', onState);
     socket.on('game:invalid_move', onInvalidMove);
     socket.on('game:opponent_status', onOpponentStatus);
@@ -321,6 +329,7 @@ export const GameScreen: React.FC = () => {
 
     return () => {
       window.clearInterval(joinRetryTimer);
+      socket.off('error:toast', onGameError);
       socket.off('game:state', onState);
       socket.off('game:invalid_move', onInvalidMove);
       socket.off('game:opponent_status', onOpponentStatus);
@@ -528,7 +537,7 @@ export const GameScreen: React.FC = () => {
   };
 
   // Never display placeholder opponents while the authoritative state is loading.
-  if (!onlineState) return <LoadingState label={connected ? t.common.loading : t.status.reconnecting} className="min-h-32 rounded-lg apk-surface py-3" />;
+  if (!onlineState) return gameNotFound && connected ? <div role="alert" className="rounded-xl apk-surface p-6 text-center space-y-3"><p className="txt-primary font-bold">{lang === 'uz' ? 'O‘yin topilmadi yoki yakunlangan.' : lang === 'ru' ? 'Игра не найдена или завершена.' : 'Game not found or no longer available.'}</p><button type="button" onClick={() => navigate('/play/new')} className="btn-chess-primary rounded-lg px-4 py-2">{t.game.newGame}</button></div> : <LoadingState label={connected ? t.common.loading : t.status.reconnecting} className="min-h-32 rounded-lg apk-surface py-3" />;
   const whiteMeta = onlineState.white;
   const blackMeta = onlineState.black;
 
