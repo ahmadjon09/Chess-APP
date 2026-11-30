@@ -12,6 +12,8 @@ import { getOfflineCache, setOfflineCache } from '../../utils/offlineDb';
 import { LoadingState } from '../common/LoadingState';
 import { UserIdentity } from '../common/UserIdentity';
 import { RouteModal } from '../layout/RouteModal';
+import { PurchaseConfirm } from '../common/PurchaseConfirm';
+import { withEquippedItem } from '../../utils/equipShopItem';
 
 export const ShopItemModal: React.FC = () => {
   const { itemId } = useParams<{ itemId: string }>();
@@ -21,6 +23,7 @@ export const ShopItemModal: React.FC = () => {
   const navigate = useNavigate();
 
   const [busy, setBusy] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const [cachedItems, setCachedItems] = useState<ShopItem[]>([]);
   const { data: shopData, error, isLoading, mutate } = useSWR<{ items: ShopItem[] }>('/api/shop');
   const items = shopData?.items || (cachedItems.length > 0 ? cachedItems : user?.ownedItems || []);
@@ -88,12 +91,14 @@ export const ShopItemModal: React.FC = () => {
       );
     } finally {
       setBusy(false);
+      setConfirming(false);
     }
   };
 
   const handleEquip = async (equip: boolean) => {
     if (!user || !isOnline) return;
     setBusy(true);
+    setUserState(withEquippedItem(user, item, equip));
     try {
       const res = await apiFetch<{ user: UserProfile }>('/api/users/me/equip', {
         method: 'POST',
@@ -101,6 +106,7 @@ export const ShopItemModal: React.FC = () => {
       });
       setUserState(res.user);
     } catch (err: any) {
+      setUserState(user);
       pushToast(err?.message || t.common.error, 'error');
     } finally {
       setBusy(false);
@@ -112,6 +118,7 @@ export const ShopItemModal: React.FC = () => {
       title={t.shop.title}
       fallbackPath="/shop"
     >
+      <PurchaseConfirm item={confirming ? item : null} busy={busy} onClose={() => setConfirming(false)} onConfirm={handleBuy} />
       <div className="space-y-5">
         <div className="rounded-xl apk-elevated p-5 flex flex-col items-center gap-3">
           <span className="text-[11px] uppercase tracking-wider font-extrabold txt-muted">
@@ -169,7 +176,7 @@ export const ShopItemModal: React.FC = () => {
           <button
             type="button"
             disabled={busy || !isOnline || user.coins < item.priceCoins}
-            onClick={handleBuy}
+            onClick={() => setConfirming(true)}
             className="w-full rounded-lg bg-amber-400 hover:bg-amber-300 border-b-[3px] border-amber-600 disabled:opacity-45 py-3 text-sm font-extrabold text-neutral-950"
           >
             {!isOnline
