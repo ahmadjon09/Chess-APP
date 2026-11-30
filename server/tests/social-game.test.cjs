@@ -53,7 +53,9 @@ test('friends, targeted invites, no-move abort, bans and required country', { ti
     const directInvite = await directEvent;
     const declined = event(sa, 'challenge:declined');
     sc.emit('challenge:decline', { code: directInvite.code }); await declined;
-    sc.disconnect();
+    const disappearingInvite = event(sc, 'challenge:incoming');
+    assert.equal((await ack(sa, 'challenge:player', { userId: c.user.id })).ok, true); await disappearingInvite;
+    const unavailable = event(sa, 'challenge:unavailable'); sc.disconnect(); await unavailable;
     assert.equal((await ack(sa, 'challenge:player', { userId: c.user.id })).reason, 'PLAYER_OFFLINE');
     sc = await connect(c.accessToken);
     const directAgain = event(sc, 'challenge:incoming');

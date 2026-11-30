@@ -166,6 +166,7 @@ export const GameScreen: React.FC = () => {
     return () => window.removeEventListener('beforeunload', beforeUnload);
   }, [guardGame]);
   useEffect(() => { setShowResignation(false); }, [roomId]);
+  useEffect(() => { if (resultModalOpen) setShowResignation(false); }, [resultModalOpen]);
 
   // Online Socket Room Subscription: join on first mount and on every transport reconnect.
   useEffect(() => {

@@ -4466,6 +4466,15 @@ io.on('connection', (socket) => {
     }
     removeSocketFromQueues(socket.id);
     Promise.resolve(redisClient.srem('presence:online', getSocketIdentityKey(socket))).catch(() => {});
+    for (const [code, room] of challengeRooms) {
+      if (room.creatorSocketId === socket.id) {
+        challengeRooms.delete(code);
+        if (room.targetUserId) io.to(`user:${room.targetUserId}`).emit('challenge:expired', { code });
+      } else if (room.targetUserId && room.targetUserId === socket.data.userId && !io.sockets.adapter.rooms.get(`user:${room.targetUserId}`)?.size) {
+        challengeRooms.delete(code);
+        io.to(room.creatorSocketId).emit('challenge:unavailable');
+      }
+    }
 
     const now = Date.now();
     for (const g of liveGames.values()) {
