@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Chess } from 'chess.js';
+import { initialSandbox, moveSandbox } from '../utils/sandboxBoard';
 import { FaChessKnight, FaCoins } from 'react-icons/fa6';
 import {
   RiBroadcastLine,
@@ -54,8 +55,8 @@ export const HomePage: React.FC = () => {
   const [debouncedPlayerQuery, setDebouncedPlayerQuery] = useState('');
 
   // Interactive Sandbox Board
-  const [demoChess] = useState(() => new Chess());
-  const [demoFen, setDemoFen] = useState(demoChess.fen());
+  const [demoBoard, setDemoBoard] = useState(initialSandbox);
+  const [demoFen] = useState(() => new Chess().fen());
   const [demoLastMove, setDemoLastMove] = useState<{ from: string; to: string } | null>(null);
   const [demoOrientation, setDemoOrientation] = useState<'w' | 'b'>('w');
 
@@ -101,32 +102,14 @@ export const HomePage: React.FC = () => {
     }
   }, [playerSearchData]);
 
-  const handleDemoMove = useCallback(
-    (move: { from: string; to: string; promotion?: 'q' | 'r' | 'b' | 'n' }) => {
-      try {
-        const mv = demoChess.move(move);
-        setDemoFen(demoChess.fen());
-        setDemoLastMove({ from: mv.from, to: mv.to });
-        if (soundEnabled) {
-          if (demoChess.isCheck()) soundEngine.play('move-check');
-          else if (mv.promotion) soundEngine.play('promote');
-          else if (mv.san.includes('O-O')) soundEngine.play('castle');
-          else if (mv.captured) soundEngine.play('capture');
-          else soundEngine.play(mv.color === 'w' ? 'move-self' : 'move-opponent');
-        }
-        triggerHaptic(hapticsEnabled, mv.captured ? 18 : 10);
-      } catch {
-        // ignore illegal move
-      }
-    },
-    [demoChess, soundEnabled, hapticsEnabled]
-  );
+  const handleDemoMove = useCallback((move: { from: string; to: string }) => {
+    setDemoBoard((board) => moveSandbox(board, move.from, move.to));
+    setDemoLastMove({ from: move.from, to: move.to });
+    if (soundEnabled) soundEngine.play('move-self');
+    triggerHaptic(hapticsEnabled, 10);
+  }, [soundEnabled, hapticsEnabled]);
 
-  const resetDemo = () => {
-    demoChess.reset();
-    setDemoFen(demoChess.fen());
-    setDemoLastMove(null);
-  };
+  const resetDemo = () => { setDemoBoard(initialSandbox()); setDemoLastMove(null); };
 
   const quickJoin = (tc: TimeControlKey) => {
     if (!socket || !connected) {
@@ -193,6 +176,7 @@ export const HomePage: React.FC = () => {
 
           <ChessBoard
             fen={demoFen}
+            sandboxBoard={demoBoard}
             orientation={demoOrientation}
             interactiveSide="both"
             pieceTheme={pieceTheme}

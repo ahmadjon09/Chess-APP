@@ -12,7 +12,7 @@ const ack = (socket, name, value) => new Promise((resolve, reject) => socket.tim
 async function freePort() { const s = net.createServer(); await new Promise((r) => s.listen(0, '127.0.0.1', r)); const p = s.address().port; await new Promise((r) => s.close(r)); return p; }
 test('friends, targeted invites, no-move abort, bans and required country', { timeout: 45000 }, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'farzin-social-')); const root = path.resolve(__dirname, '..');
-  for (const f of ['server.js','accountSql.js','sqlAutoMerge.js','schema.sql','gifUtils.js','avatarStorage.js','gameAnalysis.js']) fs.copyFileSync(path.join(root, f), path.join(dir, f));
+  for (const f of ['server.js','accountSql.js','sqlAutoMerge.js','schema.sql','gifUtils.js','avatarStorage.js','gameAnalysis.js', 'mongoAnalysis.js']) fs.copyFileSync(path.join(root, f), path.join(dir, f));
   fs.symlinkSync(path.join(root, 'node_modules'), path.join(dir, 'node_modules'), 'dir');
   const port = await freePort(); const child = spawn(process.execPath, [path.join(dir, 'server.js')], { env: { ...process.env, NODE_ENV: 'development', DATABASE_URL: '', REDIS_URL: '', IMGBB_API_KEY: '', PORT: String(port) }, stdio: ['ignore', 'pipe', 'pipe'] });
   const sockets = [];
