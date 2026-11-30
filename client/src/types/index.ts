@@ -155,9 +155,12 @@ export interface PlayerPortfolioResponse {
     equippedFrame: ShopItem | null;
     equippedEffect: ShopItem | null;
     equippedAvatar?: ShopItem | null;
+    equippedBackground?: ShopItem | null;
     lastSeenAt?: string;
     createdAt: string;
   };
+  friends?: Array<{ id: string; username: string; displayName: string; avatarUrl: string | null; rating: number; equippedFrame: ShopItem | null; equippedEffect: ShopItem | null; equippedAvatar?: ShopItem | null }>;
+  friendCount?: number;
   games: any[];
   offlineGames: SyncedOfflineGame[];
   ratingHistory: RatingHistoryPoint[];
@@ -249,6 +252,7 @@ export interface LeaderboardEntry {
   periodWins: number;
   periodGames: number;
   periodDelta: number;
+  lastRatingDelta?: number | null;
   score: number;
   equippedFrame: ShopItem | null;
   equippedEffect: ShopItem | null;

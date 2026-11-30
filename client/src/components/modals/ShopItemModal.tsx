@@ -1,4 +1,6 @@
 import { BackgroundImage } from '../common/BackgroundImage';
+import { CoinAmount } from '../common/CoinAmount';
+import { formatCoins } from '../../utils/coins';
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { FaCoins } from 'react-icons/fa6';
@@ -143,7 +145,7 @@ export const ShopItemModal: React.FC = () => {
 
           <span className="inline-flex items-center gap-1.5 font-mono text-base font-extrabold text-amber-500">
             <FaCoins className="h-4 w-4" />
-            {item.priceCoins}
+            <CoinAmount value={item.priceCoins} />
           </span>
         </div>
 
@@ -184,7 +186,7 @@ export const ShopItemModal: React.FC = () => {
               ? t.shop.offlineReadOnly
               : user.coins < item.priceCoins
                 ? t.shop.insufficientCoins
-                : `${t.shop.buy} (${item.priceCoins})`}
+                : `${t.shop.buy} (${formatCoins(item.priceCoins)})`}
           </button>
         )}
       </div>

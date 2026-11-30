@@ -79,3 +79,19 @@ test('background and rating migration preserves existing users and inventory', a
     assert.equal((await db.query('SELECT COUNT(*) AS count FROM shop_items')).rows[0].count, 2);
   } finally { await db.close(); }
 });
+
+test('latest rating change query handles both sides, draws, missing ratings and unrated games', async () => {
+  const fs = require('node:fs'); const path = require('node:path');
+  const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+  const match = source.match(/`(SELECT ids\.uid, recent\.before_rating[\s\S]*?)`/); assert.ok(match);
+  const db = new PGlite();
+  try {
+    await db.exec(fs.readFileSync(path.join(__dirname, '..', 'schema.sql'), 'utf8').replace('CREATE EXTENSION IF NOT EXISTS "pgcrypto";', ''));
+    const a = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1', b = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2', c = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3';
+    for (const [id, name] of [[a, 'a'], [b, 'b'], [c, 'c']]) await db.query('INSERT INTO users (id, username, username_lower, display_name, email) VALUES ($1,$2,$2,$2,$3)', [id, name, `${name}@example.com`]);
+    await db.query("INSERT INTO games (white_id, black_id, white_name, black_name, mode, time_control, rated, status, fen, ended_at, white_rating_before, white_rating_after, black_rating_before, black_rating_after) VALUES ($1,$2,'a','b','online','5+0',true,'completed','fen','2026-01-01',400.4,410.6,500.5,490.4), ($2,$1,'b','a','online','5+0',true,'completed','fen','2026-02-01',490.4,495.6,410.6,405.2), ($1,$2,'a','b','online','5+0',false,'completed','fen','2026-03-01',405,900,496,10), ($1,$2,'a','b','online','5+0',true,'completed','fen','2026-04-01',NULL,NULL,NULL,NULL)", [a, b]);
+    const rows = (await db.query(match[1], [[a, b, c]])).rows;
+    const changes = Object.fromEntries(rows.filter(r => r.before_rating != null).map(r => [r.uid, Math.round(r.after_rating) - Math.round(r.before_rating)]));
+    assert.equal(changes[a], -6); assert.equal(changes[b], 6); assert.equal(changes[c], undefined);
+  } finally { await db.close(); }
+});
