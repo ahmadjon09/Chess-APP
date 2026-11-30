@@ -60,7 +60,7 @@ interface AdminAnalytics {
 
 type AdminTab = 'analytics' | 'users' | 'shopMgr' | 'moderation';
 type UserFilter = 'all' | 'banned' | 'admins';
-type ShopFilter = 'all' | 'frame' | 'effect' | 'avatar' | 'inactive';
+type ShopFilter = 'all' | 'frame' | 'effect' | 'avatar' | 'background' | 'inactive';
 type FrameShape = NonNullable<ShopItem['frameShape']>;
 
 interface ShopEditDraft {
@@ -69,7 +69,7 @@ interface ShopEditDraft {
 }
 
 const MAX_FRAME_BYTES = 5 * 1024 * 1024;
-const FRAME_MIMES = new Set(['image/png', 'image/apng', 'image/gif', 'image/webp']);
+const FRAME_MIMES = new Set(['image/png', 'image/apng', 'image/gif', 'image/webp', 'image/jpeg']);
 const FRAME_SHAPES: FrameShape[] = ['rectangular', 'chamfered', 'ornate', 'pixel'];
 
 export const AdminPage: React.FC = () => {
@@ -92,7 +92,7 @@ export const AdminPage: React.FC = () => {
   const [editingShopItem, setEditingShopItem] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState<ShopEditDraft | null>(null);
 
-  const [newType, setNewType] = useState<'frame' | 'effect' | 'avatar'>('effect');
+  const [newType, setNewType] = useState<'frame' | 'effect' | 'avatar' | 'background'>('effect');
   const [newPrice, setNewPrice] = useState(250);
   const [newFrameShape, setNewFrameShape] = useState<FrameShape>('rectangular');
   const [newSortOrder, setNewSortOrder] = useState(99);
@@ -313,7 +313,7 @@ export const AdminPage: React.FC = () => {
 
   const createItem = async (event: React.FormEvent) => {
     event.preventDefault();
-    if ((newType === 'frame' || newType === 'avatar') && !frameImageUrl) {
+    if ((newType === 'frame' || newType === 'avatar' || newType === 'background') && !frameImageUrl) {
       pushToast(newType === 'avatar' ? t.admin.avatarDimensionsError : t.admin.frameDimensionsError, 'error');
       return;
     }
@@ -330,7 +330,7 @@ export const AdminPage: React.FC = () => {
           descriptionUz: 'Maxsus bezak',
           descriptionRu: 'Особое оформление',
           priceCoins: Number(newPrice),
-          imageUrl: newType === 'frame' || newType === 'avatar' ? frameImageUrl : null,
+          imageUrl: newType === 'frame' || newType === 'avatar' || newType === 'background' ? frameImageUrl : null,
           frameShape: newType === 'frame' ? newFrameShape : null,
           cssClass: newType === 'effect' ? 'fx-gold-shimmer' : newType === 'avatar' ? 'avatar-custom' : null,
           cssConfig: newType === 'effect' ? { animation: 'shimmer' } : {},
@@ -625,7 +625,7 @@ export const AdminPage: React.FC = () => {
             onSubmit={createItem}
             className="grid grid-cols-1 gap-2 rounded-xl apk-surface p-4 text-xs sm:grid-cols-2 xl:grid-cols-6"
           >
-            <CustomSelect label="Type" value={newType} onChange={(value) => { const type = value as 'frame' | 'effect' | 'avatar'; setNewType(type); setFrameImageUrl(type === 'frame' ? '/frames/registan-gold.png' : ''); }} options={[{ value: 'effect', label: 'Username effect' }, { value: 'frame', label: 'Avatar frame' }, { value: 'avatar', label: 'Animated avatar' }]} />
+            <CustomSelect label="Type" value={newType} onChange={(value) => { const type = value as 'frame' | 'effect' | 'avatar' | 'background'; setNewType(type); setFrameImageUrl(type === 'frame' ? '/frames/registan-gold.png' : ''); }} options={[{ value: 'effect', label: 'Username effect' }, { value: 'frame', label: 'Avatar frame' }, { value: 'avatar', label: 'Animated avatar' }, { value: 'background', label: 'Background' }]} />
             <label className="flex items-center gap-2 rounded-lg apk-input px-3 py-2">
               <span className="shrink-0">{t.status.coins}</span>
               <input
@@ -649,7 +649,7 @@ export const AdminPage: React.FC = () => {
               />
             </label>
 
-            {(newType === 'frame' || newType === 'avatar') && (
+            {(newType === 'frame' || newType === 'avatar' || newType === 'background') && (
               <div className="flex flex-col gap-2 sm:col-span-2 xl:col-span-3">
                 <div className="flex flex-wrap items-center gap-2">
                   {newType === 'frame' && (
@@ -659,10 +659,10 @@ export const AdminPage: React.FC = () => {
                     <RiImageAddLine className="h-4 w-4" />
                     {uploadingFrame && !busyId?.startsWith('shop:')
                       ? t.common.loading
-                      : newType === 'avatar' ? t.admin.uploadAvatar150 : t.admin.uploadFrame150}
+                      : newType === 'avatar' ? t.admin.uploadAvatar150 : newType === 'background' ? (lang === 'uz' ? 'Fon rasmini yuklash' : lang === 'ru' ? 'Загрузить фон' : 'Upload background') : t.admin.uploadFrame150}
                     <input
                       type="file"
-                      accept={newType === 'avatar' ? 'image/gif,.gif' : 'image/png,image/apng,image/gif,image/webp'}
+                      accept={newType === 'avatar' ? 'image/gif,.gif' : 'image/png,image/apng,image/gif,image/webp,image/jpeg'}
                       onChange={(event) => handleCosmeticFile(event)}
                       className="hidden"
                     />
@@ -673,7 +673,7 @@ export const AdminPage: React.FC = () => {
                 </div>
                 {frameImageUrl && (
                   <div className="flex items-center gap-3 rounded-lg apk-elevated p-2">
-                    {newType === 'frame' ? (
+                    {newType === 'background' ? <BackgroundImage src={resolveAssetUrl(frameImageUrl)} fit="cover" className="h-12 w-24 rounded" /> : newType === 'frame' ? (
                       <BackgroundImage src={resolveAssetUrl(frameImageUrl)} label={t.shop.frames} className="h-10 w-10" />
                     ) : (
                       <AvatarWithFrame
@@ -689,7 +689,7 @@ export const AdminPage: React.FC = () => {
             )}
             <button
               type="submit"
-              disabled={busyId === 'new-item' || ((newType === 'frame' || newType === 'avatar') && !frameImageUrl)}
+              disabled={busyId === 'new-item' || ((newType === 'frame' || newType === 'avatar' || newType === 'background') && !frameImageUrl)}
               className="btn-chess-primary inline-flex items-center justify-center gap-1 rounded-lg px-3 py-2 font-extrabold disabled:opacity-50"
             >
               <RiAddLine className="h-4 w-4" />
@@ -707,6 +707,7 @@ export const AdminPage: React.FC = () => {
                     ['frame', t.admin.framesOnly],
                     ['effect', t.admin.effectsOnly],
                     ['avatar', t.admin.avatarsOnly],
+                    ['background', lang === 'uz' ? 'Fonlar' : lang === 'ru' ? 'Фоны' : 'Backgrounds'],
                     ['inactive', t.admin.inactiveOnly],
                   ] as const
                 ).map(([filter, label]) => (
@@ -741,7 +742,7 @@ export const AdminPage: React.FC = () => {
                     <article key={item.id} className="p-3.5">
                       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
                         <div className="flex min-w-0 items-center gap-3">
-                          {item.type === 'frame' ? (
+                          {item.type === 'background' ? <BackgroundImage src={resolveAssetUrl(item.imageUrl)} fit="cover" className="h-12 w-20 shrink-0 rounded-lg" /> : item.type === 'frame' ? (
                             <BackgroundImage src={resolveAssetUrl(item.imageUrl)} label={t.shop.frames} className="h-12 w-12 shrink-0" />
                           ) : item.type === 'avatar' ? (
                             <AvatarWithFrame
@@ -779,15 +780,15 @@ export const AdminPage: React.FC = () => {
                           >
                             <RiEditLine className="h-3.5 w-3.5" /> {editing ? t.common.cancel : t.admin.edit}
                           </button>
-                          {(item.type === 'frame' || item.type === 'avatar') && (
+                          {(item.type === 'frame' || item.type === 'avatar' || item.type === 'background') && (
                             <label className={`inline-flex cursor-pointer items-center gap-1 rounded-md apk-elevated px-2.5 py-1.5 font-bold txt-primary ${rowBusy ? 'pointer-events-none opacity-50' : ''}`}>
                               <RiImageAddLine className="h-3.5 w-3.5" />{' '}
                               {uploadingFrame && busyId === `shop:${item.id}`
                                 ? t.common.loading
-                                : item.type === 'avatar' ? t.admin.uploadAvatar150 : t.admin.uploadFrame150}
+                                : item.type === 'avatar' ? t.admin.uploadAvatar150 : item.type === 'background' ? (lang === 'uz' ? 'Fon rasmini yuklash' : lang === 'ru' ? 'Загрузить фон' : 'Upload background') : t.admin.uploadFrame150}
                               <input
                                 type="file"
-                                accept={item.type === 'avatar' ? 'image/gif,.gif' : 'image/png,image/apng,image/gif,image/webp'}
+                                accept={item.type === 'avatar' ? 'image/gif,.gif' : 'image/png,image/apng,image/gif,image/webp,image/jpeg'}
                                 onChange={(event) => handleCosmeticFile(event, item.id)}
                                 className="hidden"
                                 disabled={rowBusy}

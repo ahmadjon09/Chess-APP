@@ -21,6 +21,7 @@ import { AvatarWithFrame } from '../common/UserIdentity';
 import { CountryFlag } from '../common/CountryFlag';
 import { CustomSelect } from '../common/CustomSelect';
 import { RatingBadge } from '../common/RatingBadge';
+import { resolveAssetUrl } from '../../utils/api';
 
 export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user } = useAuth();
@@ -45,6 +46,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     { to: '/profile', label: t.nav.profile, icon: LuUserRound },
   ];
 
+  const backgroundUrl = resolveAssetUrl(user?.equippedBackground?.imageUrl);
   const isGameScreen = location.pathname.startsWith('/game/');
 
   const toggleTheme = () => {
@@ -52,7 +54,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   };
 
   return (
-    <div className="min-h-[100dvh] flex flex-col md:flex-row">
+    <div className={`min-h-[100dvh] flex flex-col md:flex-row ${backgroundUrl ? 'farzin-scene' : ''}`} style={backgroundUrl ? { backgroundImage: `linear-gradient(rgba(6,15,25,.76), rgba(6,15,25,.84)), url(${JSON.stringify(backgroundUrl)})` } : undefined}>
       {/* Desktop Left Navigation Rail (Chess.com matte charcoal / crisp stone light) */}
       <aside className={`hidden md:flex ${sidebarOpen ? 'w-56' : 'w-[72px]'} shrink-0 flex-col justify-between apk-surface border-t-0 border-b-0 border-l-0 sticky top-0 h-[100dvh] overflow-hidden p-2.5`}>
         <div className="space-y-3">

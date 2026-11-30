@@ -300,6 +300,7 @@ export const ru: TranslationSchema = {
     coordinates: 'Координаты (a-h, 1-8)',
     premove: 'Предход (Premove)',
     pieces: {
+      rhosgfx: 'Rhos',
       neo: 'Farzin Neo',
       samarkand: 'Самарканд',
       staunton: 'Стаунтон',
@@ -312,6 +313,7 @@ export const ru: TranslationSchema = {
       celtic: 'Celtic',
     },
     boards: {
+      artisan: 'Artisan',
       emerald: 'Изумруд',
       walnut: 'Орех',
       obsidian: 'Обсидиан',

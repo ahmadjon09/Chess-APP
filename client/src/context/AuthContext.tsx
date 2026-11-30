@@ -74,6 +74,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       cacheImageAssets([
         u.avatarUrl,
         u.equippedAvatar?.imageUrl,
+        u.equippedBackground?.imageUrl,
         u.equippedFrame?.imageUrl,
         u.equippedEffect?.imageUrl,
         ...(u.ownedItems || []).map((item) => item.imageUrl),

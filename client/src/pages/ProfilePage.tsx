@@ -345,7 +345,7 @@ export const ProfilePage: React.FC = () => {
 
   return (
     <div className="w-full space-y-4">
-      <section className="rounded-xl apk-surface p-5 space-y-4">
+      <section className="profile-hero rounded-xl apk-surface p-4 sm:p-6 space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <UserIdentity
             displayName={user.displayName}
@@ -392,24 +392,24 @@ export const ProfilePage: React.FC = () => {
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-          <div className="rounded-lg apk-elevated p-3 text-center">
+          <div className="profile-stat rounded-lg apk-elevated p-3 text-center">
             <div className="text-[11px] txt-muted">{t.status.rating}</div>
             <div className="mt-1"><RatingBadge rating={user.rating} large /></div>
           </div>
-          <div className="rounded-lg apk-elevated p-3 text-center">
+          <div className="profile-stat rounded-lg apk-elevated p-3 text-center">
             <div className="text-[11px] txt-muted">{t.status.coins}</div>
             <div className="font-mono text-lg font-black text-amber-500 flex items-center justify-center gap-1">
               <FaCoins className="h-4 w-4" /> {user.coins}
             </div>
           </div>
-          <div className="rounded-lg apk-elevated p-3 text-center">
+          <div className="profile-stat rounded-lg apk-elevated p-3 text-center">
             <div className="text-[11px] txt-muted">{t.players.onlineStats}</div>
             <div className="font-mono text-lg font-black txt-primary">
               {user.gamesPlayed}{' '}
               <span className="text-xs text-[#81B64C]">({user.gamesWon}W)</span>
             </div>
           </div>
-          <div className="rounded-lg apk-elevated p-3 text-center">
+          <div className="profile-stat rounded-lg apk-elevated p-3 text-center">
             <div className="text-[11px] txt-muted">{t.players.offlineStats}</div>
             <div className="font-mono text-lg font-black txt-primary">
               {combinedOffline.games}{' '}

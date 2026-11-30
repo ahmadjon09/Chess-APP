@@ -160,7 +160,7 @@ export const PlayersPage: React.FC = () => {
             {t.players.backToSearch}
           </button>
 
-          {p.rank && (
+          {Boolean(p.rank) && (
             <span className="rounded-lg apk-surface px-3 py-1.5 text-xs font-mono font-black text-amber-500">
               {t.players.globalRank}: #{p.rank}
             </span>
@@ -168,7 +168,7 @@ export const PlayersPage: React.FC = () => {
         </div>
 
         {/* Player Identity Header + Summary KPIs */}
-        <section className="rounded-xl apk-surface p-5 space-y-4">
+        <section className="profile-hero rounded-xl apk-surface p-4 sm:p-6 space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <UserIdentity
               displayName={p.displayName}
@@ -203,25 +203,25 @@ export const PlayersPage: React.FC = () => {
           {p.bio && <p className="text-sm leading-relaxed txt-secondary whitespace-pre-wrap break-words">{p.bio}</p>}
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-            <div className="rounded-lg apk-elevated p-3">
+            <div className="profile-stat rounded-lg apk-elevated p-3">
               <div className="text-[11px] font-bold txt-muted">{t.status.rating}</div>
               <div className="mt-1"><RatingBadge rating={p.rating} large /></div>
             </div>
-            <div className="rounded-lg apk-elevated p-3">
+            <div className="profile-stat rounded-lg apk-elevated p-3">
               <div className="text-[11px] font-bold txt-muted">{t.players.onlineStats}</div>
               <div className="font-mono text-xl font-black txt-primary mt-0.5">
                 {p.gamesPlayed}{' '}
                 <span className="text-xs font-bold text-[#81B64C]">({p.gamesWon}W)</span>
               </div>
             </div>
-            <div className="rounded-lg apk-elevated p-3">
+            <div className="profile-stat rounded-lg apk-elevated p-3">
               <div className="text-[11px] font-bold txt-muted">{t.players.offlineStats}</div>
               <div className="font-mono text-xl font-black txt-primary mt-0.5">
                 {p.offlineGamesPlayed || 0}{' '}
                 <span className="text-xs font-bold text-[#81B64C]">({p.offlineWins || 0}W)</span>
               </div>
             </div>
-            <div className="rounded-lg apk-elevated p-3">
+            <div className="profile-stat rounded-lg apk-elevated p-3">
               <div className="text-[11px] font-bold txt-muted">{t.players.combinedWins}</div>
               <div className="font-mono text-xl font-black text-amber-500 mt-0.5">
                 {totalCombinedWins}
@@ -426,7 +426,7 @@ export const PlayersPage: React.FC = () => {
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <span className="w-7 text-center font-mono text-xs font-black text-amber-500 shrink-0">
-                    {p.isBanned ? '—' : `#${p.rank}`}
+                    {p.isBanned || !p.rank ? '—' : `#${p.rank}`}
                   </span>
                   <UserIdentity
                     displayName={p.displayName}

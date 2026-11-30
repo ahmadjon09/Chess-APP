@@ -1,0 +1,13 @@
+RhosGFX chess pieces, CC0 1.0, by RhosGFX.
+Source: https://github.com/lichess-org/lila/tree/master/public/piece/rhosgfx
+Attribution and license: https://github.com/lichess-org/lila/blob/master/COPYING.md
+
+Real board move and capture recordings: excerpts of “Chess Pieces Move (Close)” by JJTaynos, CC0 1.0.
+Original: https://freesound.org/people/JJTaynos/sounds/733927/
+Clips (high-passed, faded and loudness-matched): https://github.com/SikamikanikoBG/patzer/tree/06ccd98c2bfe54b5ce63e81064ea7933f681fc85/web/src/assets/sounds
+CC0: https://creativecommons.org/publicdomain/zero/1.0/
+
+Artisan board textures: resized versions of Poly Haven CC0 textures.
+Fine Grained Wood by Rob Tuytel (dark square): https://polyhaven.com/a/fine_grained_wood
+European Walnut Veneer 04 by Jenelle van Heerden (light square): https://polyhaven.com/a/european_walnut_veneer_04
+Files sourced from https://github.com/zuujis-cc0/polyhaven-textures-wood

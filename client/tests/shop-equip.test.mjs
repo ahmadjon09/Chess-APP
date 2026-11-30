@@ -14,7 +14,7 @@ test('equipping updates both identity and item immediately, without mutating pre
     assert.equal(original.equippedFrame, null);
     assert.equal(next.coins, 42);
     assert.equal(withEquippedItem(next, item, false).equippedFrameId, null);
-    for (const type of ['avatar', 'effect']) {
+    for (const type of ['avatar', 'effect', 'background']) {
       const changed = withEquippedItem(original, { id: type, type }, true);
       const key = type[0].toUpperCase() + type.slice(1);
       assert.equal(changed[`equipped${key}Id`], type);

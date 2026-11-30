@@ -23,7 +23,7 @@ export const ShopPage: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
 
-  const [filter, setFilter] = useState<'all' | 'frame' | 'effect' | 'avatar'>('all');
+  const [filter, setFilter] = useState<'all' | 'frame' | 'effect' | 'avatar' | 'background'>('all');
   const [sort, setSort] = useState('default');
   const [ownedOnly, setOwnedOnly] = useState(false);
   const [confirmItem, setConfirmItem] = useState<ShopItem | null>(null);
@@ -60,7 +60,8 @@ export const ShopPage: React.FC = () => {
     const equipped =
       user.equippedFrameId === item.id ||
       user.equippedEffectId === item.id ||
-      user.equippedAvatarId === item.id;
+      user.equippedAvatarId === item.id ||
+      user.equippedBackgroundId === item.id;
 
     setBusyId(item.id);
     if (owned) setUserState(withEquippedItem(user, item, !equipped));
@@ -111,13 +112,14 @@ export const ShopPage: React.FC = () => {
         )}
       </div>
 
-      <div className="inline-grid grid-cols-4 gap-1 rounded-lg apk-surface p-1">
+      <div className="grid grid-cols-3 sm:inline-grid sm:grid-cols-5 gap-1 rounded-lg apk-surface p-1">
         {(
           [
             { id: 'all', label: t.shop.all },
             { id: 'frame', label: t.shop.frames },
             { id: 'effect', label: t.shop.effects },
             { id: 'avatar', label: t.shop.avatars },
+            { id: 'background', label: lang === 'uz' ? 'Fonlar' : lang === 'ru' ? 'Фоны' : 'Backgrounds' },
           ] as const
         ).map((tab) => (
           <button
@@ -162,7 +164,8 @@ export const ShopPage: React.FC = () => {
           const equipped =
             user?.equippedFrameId === item.id ||
             user?.equippedEffectId === item.id ||
-            user?.equippedAvatarId === item.id;
+            user?.equippedAvatarId === item.id ||
+            user?.equippedBackgroundId === item.id;
 
           return (
             <div
@@ -181,7 +184,7 @@ export const ShopPage: React.FC = () => {
                 </div>
 
                 <div className="rounded-lg apk-elevated p-2 sm:p-4 flex flex-col items-center justify-center gap-2 min-h-[96px] sm:min-h-[116px]">
-                  {item.type === 'frame' ? (
+                  {item.type === 'background' ? <BackgroundImage src={resolveAssetUrl(item.imageUrl)} label={lang === 'uz' ? 'Fon' : 'Background'} fit="cover" className="h-20 w-full rounded-lg" /> : item.type === 'frame' ? (
                     <BackgroundImage src={resolveAssetUrl(item.imageUrl)} label={t.shop.frames} className="h-20 w-20" />
                   ) : item.type === 'avatar' ? (
                     <AvatarWithFrame

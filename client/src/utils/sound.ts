@@ -21,13 +21,24 @@ const SOUND_FILES: Record<ChessSoundKind, string> = {
   'low-time': '/sounds/low-time.wav',
 };
 
+export type MoveSoundTheme = 'classic' | 'real-board';
+const BOARD_SOUND_FILES: Partial<Record<ChessSoundKind, string>> = {
+  'move-self': '/sounds/real-board/board-move.wav',
+  'move-opponent': '/sounds/real-board/board-move.wav',
+  capture: '/sounds/real-board/board-capture.wav',
+  castle: '/sounds/real-board/board-move.wav',
+};
+
 class SoundEngine {
   private ctx: AudioContext | null = null;
-  private buffers = new Map<ChessSoundKind, AudioBuffer>();
-  private loading = new Map<ChessSoundKind, Promise<void>>();
+  private buffers = new Map<string, AudioBuffer>();
+  private loading = new Map<string, Promise<void>>();
   private preloaded = false;
   public enabled = true;
   public volume = 0.8;
+  public moveTheme: MoveSoundTheme = 'classic';
+
+  private url(kind: ChessSoundKind): string { return (this.moveTheme === 'real-board' && BOARD_SOUND_FILES[kind]) || SOUND_FILES[kind]; }
 
   private ensureContext(): AudioContext | null {
     if (typeof window === 'undefined') return null;
@@ -53,27 +64,35 @@ class SoundEngine {
   }
 
   private async loadSound(kind: ChessSoundKind): Promise<void> {
-    if (this.buffers.has(kind)) return;
-    const existing = this.loading.get(kind);
+    const url = this.url(kind);
+    if (this.buffers.has(url)) return;
+    const existing = this.loading.get(url);
     if (existing) return existing;
 
     const p = (async () => {
       const ctx = this.ensureContext();
       if (!ctx) return;
       try {
-        const res = await fetch(SOUND_FILES[kind]);
+        const res = await fetch(url);
         if (!res.ok) return;
         const arr = await res.arrayBuffer();
         const decoded = await ctx.decodeAudioData(arr);
-        this.buffers.set(kind, decoded);
+        this.buffers.set(url, decoded);
       } catch {
         // fallback handled dynamically on play
       }
     })();
 
-    this.loading.set(kind, p);
-    void p.finally(() => this.loading.delete(kind));
+    this.loading.set(url, p);
+    void p.finally(() => this.loading.delete(url));
     return p;
+  }
+
+  public async preview(kind: ChessSoundKind) {
+    if (!this.enabled || this.volume <= 0) return;
+    this.ensureContext();
+    await this.loadSound(kind);
+    this.play(kind);
   }
 
   public play(kind: ChessSoundKind) {
@@ -83,7 +102,7 @@ class SoundEngine {
 
     if (!this.preloaded) this.unlockAndPreload();
 
-    const buf = this.buffers.get(kind);
+    const buf = this.buffers.get(this.url(kind));
     if (buf) {
       const src = ctx.createBufferSource();
       const gain = ctx.createGain();

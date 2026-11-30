@@ -3,6 +3,7 @@ import { Chess } from 'chess.js';
 import { useParams, useNavigate } from 'react-router-dom';
 import useSWR from 'swr';
 import { ChessBoard } from '../components/chess/ChessBoard';
+import { PlaybackBar } from '../components/chess/PlaybackBar';
 import { CustomSelect } from '../components/common/CustomSelect';
 import { GameAnalysisBadge, useGameAnalysis } from '../components/review/GameAnalysis';
 import { useSettings } from '../context/SettingsContext';
@@ -37,15 +38,22 @@ const ReplayContent: React.FC<{ game: ReplayGame; analysisGameId: string | null;
   const last = ply > 0 ? moves[ply - 1] : undefined;
   const annotation = analysis?.analysis?.annotations.find((item) => item.ply === ply);
   const fen = last?.after || moves[0]?.before || new Chess().fen();
-  return <div className="mx-auto max-w-3xl space-y-4 p-4">
-    <button type="button" className="txt-secondary" onClick={() => navigate(backPath)}>← {labels[0]}</button>
-    <h1 className="text-lg font-bold">{game.whiteName} vs {game.blackName} · {game.result}</h1>
-    <div className="mx-auto max-w-lg"><ChessBoard fen={fen} orientation="w" pieceTheme={pieceTheme} boardTheme={boardTheme} showCoords={showCoords} allowPremove={false} lastMove={last ? { from: last.from, to: last.to } : null} analysisMarker={last && annotation ? { square: last.to, kind: annotation.kind, symbol: annotation.symbol } : null} promoteTitle="" onMove={() => {}} /></div>
-    <GameAnalysisBadge data={analysis} ply={ply} />
-    <div className="space-y-3 rounded-xl apk-surface p-4">
-      <input aria-label={labels[0]} className="w-full" type="range" min={0} max={moves.length} value={ply} onChange={(e) => { setPlaying(false); setPly(Number(e.target.value)); }} />
-      <div className="flex items-center gap-3"><button type="button" className="btn-chess-primary rounded px-4 py-2" onClick={() => { if (ply === moves.length) setPly(0); setPlaying(!playing); }}>{playing ? labels[2] : labels[1]}</button><CustomSelect label={labels[3]} value={String(speed)} onChange={(value) => setSpeed(Number(value))} options={[0.5, 1, 2].map((n) => ({ value: String(n), label: `${n}x` }))} /><span>{ply} / {moves.length}</span></div>
-      <div className="flex flex-wrap gap-1">{moves.map((move, i) => <button type="button" key={i} onClick={() => { setPlaying(false); setPly(i + 1); }} className={`rounded px-2 py-1 ${ply === i + 1 ? 'bg-[#81B64C] text-white' : 'apk-elevated'}`}>{Math.floor(i / 2) + 1}{i % 2 ? '...' : '.'} {move.san}{analysis?.analysis?.annotations.find((item) => item.ply === i + 1)?.symbol || ''}</button>)}</div>
+  return <div className="mx-auto max-w-6xl space-y-3 pb-24 md:pb-4">
+    {moves.length > 0 && <PlaybackBar ply={ply} total={moves.length} playing={playing} onSeek={value => { setPlaying(false); setPly(value); }} onPlay={() => { if (ply === moves.length) setPly(0); setPlaying(value => !value); }} />}
+    <div className="flex items-center justify-between gap-3"><button type="button" className="btn-chess-secondary rounded-lg px-3 py-2 text-xs font-bold" onClick={() => navigate(backPath)}>← {labels[0]}</button><span className="rounded-lg apk-surface px-3 py-2 font-mono text-xs font-bold">{game.result}</span></div>
+    <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(270px,360px)]">
+      <div className="mx-auto w-full max-w-[620px] space-y-2">
+        <div className="rounded-lg apk-surface px-3 py-2 text-sm font-bold"><span className="mr-2 text-xs txt-muted">{lang === 'uz' ? 'QORA' : lang === 'ru' ? 'ЧЁРНЫЕ' : 'BLACK'}</span>{game.blackName}</div>
+        <div className="board-stage"><ChessBoard fen={fen} orientation="w" pieceTheme={pieceTheme} boardTheme={boardTheme} showCoords={showCoords} allowPremove={false} lastMove={last ? { from: last.from, to: last.to } : null} analysisMarker={last && annotation ? { square: last.to, kind: annotation.kind, symbol: annotation.symbol } : null} promoteTitle="" onMove={() => {}} /></div>
+        <div className="rounded-lg apk-surface px-3 py-2 text-sm font-bold"><span className="mr-2 text-xs txt-muted">{lang === 'uz' ? 'OQ' : lang === 'ru' ? 'БЕЛЫЕ' : 'WHITE'}</span>{game.whiteName}</div>
+        <GameAnalysisBadge data={analysis} ply={ply} />
+      </div>
+      <div className="space-y-3 rounded-xl apk-surface p-4 lg:sticky lg:top-4">
+        <div className="flex items-center justify-between gap-2"><h2 className="font-black">{t.game.moves}</h2><span className="font-mono text-xs txt-muted">{ply} / {moves.length}</span></div>
+        <input aria-label={labels[0]} className="w-full" type="range" min={0} max={moves.length} value={ply} onChange={(e) => { setPlaying(false); setPly(Number(e.target.value)); }} />
+        <div className="flex items-center gap-3"><button type="button" className="btn-chess-primary rounded px-4 py-2" onClick={() => { if (ply === moves.length) setPly(0); setPlaying(!playing); }}>{playing ? labels[2] : labels[1]}</button><CustomSelect label={labels[3]} value={String(speed)} onChange={(value) => setSpeed(Number(value))} options={[0.5, 1, 2].map((n) => ({ value: String(n), label: `${n}x` }))} /></div>
+        <div className="grid max-h-80 grid-cols-2 gap-1 overflow-y-auto">{moves.map((move, i) => <button type="button" key={i} onClick={() => { setPlaying(false); setPly(i + 1); }} className={`rounded px-2 py-1.5 text-left text-sm ${ply === i + 1 ? 'bg-[#81B64C] text-white' : 'apk-elevated'}`}>{Math.floor(i / 2) + 1}{i % 2 ? '...' : '.'} {move.san}{analysis?.analysis?.annotations.find((item) => item.ply === i + 1)?.symbol || ''}</button>)}</div>
+      </div>
     </div>
   </div>;
 };
