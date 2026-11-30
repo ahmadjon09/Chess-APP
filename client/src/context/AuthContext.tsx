@@ -1,8 +1,7 @@
-import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import type { Language, UserProfile } from '../types';
 import {
   apiFetch,
-  getAccessToken,
   getHybridRefreshToken,
   refreshAccessToken,
   setAccessToken,
@@ -11,12 +10,8 @@ import {
 import {
   cacheImageAssets,
   getOfflineCache,
-  listUnsyncedOfflineGames,
-  markOfflineGamesSynced,
   setOfflineCache,
 } from '../utils/offlineDb';
-import { useSettings } from './SettingsContext';
-import { useToast } from './ToastContext';
 
 const CACHED_USER_LS_KEY = 'farzin_cached_user_v1';
 
@@ -47,8 +42,6 @@ interface AuthResponse {
 interface AuthContextValue {
   user: UserProfile | null;
   loading: boolean;
-  syncingOffline: boolean;
-  pendingOfflineCount: number;
   login: (identifier: string, password: string) => Promise<UserProfile>;
   register: (data: {
     username: string;
@@ -62,22 +55,16 @@ interface AuthContextValue {
   loginWithGoogle: (credential: string, preferredLang?: Language, country?: string) => Promise<UserProfile>;
   logout: () => Promise<void>;
   refreshProfile: () => Promise<void>;
-  syncOfflineGames: (silent?: boolean) => Promise<number>;
   setUserState: (u: UserProfile | null) => void;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const { t, isOnline } = useSettings();
-  const { pushToast } = useToast();
 
   // Immediately hydrate synchronously from localStorage so offline restarts keep the user signed in
   const [user, setUser] = useState<UserProfile | null>(readCachedUserSync);
   const [loading, setLoading] = useState(true);
-  const [syncingOffline, setSyncingOffline] = useState(false);
-  const [pendingOfflineCount, setPendingOfflineCount] = useState(0);
-  const syncingRef = useRef(false);
 
   const persistUser = useCallback((u: UserProfile | null) => {
     setUser(u);
@@ -94,82 +81,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  const refreshPendingCount = useCallback(async () => {
-    const unsynced = await listUnsyncedOfflineGames();
-    setPendingOfflineCount(unsynced.length);
-  }, []);
-
-  const syncOfflineGames = useCallback(
-    async (silent = false): Promise<number> => {
-      if (syncingRef.current || !navigator.onLine || !getAccessToken()) return 0;
-      const unsynced = await listUnsyncedOfflineGames();
-      setPendingOfflineCount(unsynced.length);
-      if (unsynced.length === 0) return 0;
-
-      syncingRef.current = true;
-      setSyncingOffline(true);
-      try {
-        const batch = unsynced.slice(0, 50);
-        const res = await apiFetch<{
-          syncedCount: number;
-          coinsAwarded: number;
-          user: UserProfile;
-        }>('/api/users/me/sync-offline', {
-          method: 'POST',
-          body: JSON.stringify({
-            games: batch.map((g) => ({
-              clientGameId: g.id,
-              mode: g.mode,
-              whiteName: g.whiteName,
-              blackName: g.blackName,
-              userColor: g.userColor || 'w',
-              userOutcome: g.userOutcome || 'draw',
-              result: g.result,
-              termination: g.termination || 'normal',
-              moveCount: g.moveCount || 0,
-              pgn: g.pgn || '',
-              fen: g.fen || '',
-              endedAt: g.endedAt,
-            })),
-          }),
-        });
-        await markOfflineGamesSynced(batch.map((g) => g.id));
-        if (res.user) persistUser(res.user);
-        await refreshPendingCount();
-        if (!silent && res.syncedCount > 0) {
-          pushToast(
-            `${t.profile.offlineSynced} (+${res.syncedCount}${res.coinsAwarded ? ` • +${res.coinsAwarded} ${t.status.coins}` : ''})`,
-            'success'
-          );
-        }
-        return res.syncedCount;
-      } catch {
-        return 0;
-      } finally {
-        syncingRef.current = false;
-        setSyncingOffline(false);
-      }
-    },
-    [persistUser, pushToast, refreshPendingCount, t.profile.offlineSynced, t.status.coins]
-  );
-
   const applySession = useCallback(
     (res: AuthResponse) => {
       setAccessToken(res.accessToken);
       if (res.refreshToken) setHybridRefreshToken(res.refreshToken);
       persistUser(res.user);
-      setTimeout(() => {
-        syncOfflineGames(false);
-      }, 150);
       return res.user;
     },
-    [persistUser, syncOfflineGames]
+    [persistUser]
   );
 
   useEffect(() => {
     let active = true;
     (async () => {
-      await refreshPendingCount();
       try {
         if (!navigator.onLine) {
           const cached = readCachedUserSync() || (await getOfflineCache<UserProfile>('cached_user_profile'));
@@ -181,7 +105,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           const me = await apiFetch<{ user: UserProfile }>('/api/auth/me');
           if (active) {
             persistUser(me.user);
-            await syncOfflineGames(true);
           }
         } else {
           // If refresh token was explicitly cleared on 401/403 while online, sign out; if offline/network error, keep cache!
@@ -205,28 +128,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => {
       active = false;
     };
-  }, [persistUser, refreshPendingCount, syncOfflineGames]);
-
-  // Automatically sync offline games whenever connectivity returns or a new offline game finishes
-  useEffect(() => {
-    const onSaved = () => {
-      refreshPendingCount();
-      if (navigator.onLine && getAccessToken()) {
-        syncOfflineGames(false);
-      }
-    };
-    window.addEventListener('farzin:offline-game-saved', onSaved);
-    return () => window.removeEventListener('farzin:offline-game-saved', onSaved);
-  }, [refreshPendingCount, syncOfflineGames]);
-
-  useEffect(() => {
-    if (isOnline && user) {
-      (async () => {
-        if (!getAccessToken()) await refreshAccessToken();
-        await syncOfflineGames(false);
-      })();
-    }
-  }, [isOnline, user?.id, syncOfflineGames]);
+  }, [persistUser]);
 
   const login = useCallback(
     async (identifier: string, password: string) => {
@@ -302,15 +204,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       value={{
         user,
         loading,
-        syncingOffline,
-        pendingOfflineCount,
         login,
         register,
         loginWithGoogle,
         logout,
         applySession,
         refreshProfile,
-        syncOfflineGames,
         setUserState: persistUser,
       }}
     >

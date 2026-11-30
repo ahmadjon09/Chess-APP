@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useEffect } from 'react';
-import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { createBrowserRouter, RouterProvider, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { ToastProvider } from './context/ToastContext';
 import { SettingsProvider, useSettings } from './context/SettingsContext';
 import { AuthProvider } from './context/AuthContext';
@@ -7,6 +7,9 @@ import { SocketProvider, useSocket } from './context/SocketContext';
 import { AppShell } from './components/layout/AppShell';
 import { HomePage } from './pages/HomePage';
 import { GameScreen } from './pages/GameScreen';
+import { LocalGamePage } from './pages/LocalGamePage';
+import { LearnPage } from './pages/LearnPage';
+import { LocalConnectionModal } from './components/modals/LocalConnectionModal';
 import { WatchPage } from './pages/WatchPage';
 const ReplayPage = lazy(() => import('./pages/ReplayPage').then((m) => ({ default: m.ReplayPage })));
 const OnlineReplayPage = lazy(() => import('./pages/ReplayPage').then((m) => ({ default: m.OnlineReplayPage })));
@@ -20,8 +23,6 @@ import { ChallengeAlerts } from './components/social/ChallengeAlerts';
 import { AdminPage } from './pages/AdminPage';
 import { AboutPage } from './pages/AboutPage';
 import { OnlineMatchmakingModal } from './components/modals/OnlineMatchmakingModal';
-import { BotSetupModal } from './components/modals/BotSetupModal';
-import { LocalP2PModal } from './components/modals/LocalP2PModal';
 import { SettingsModal } from './components/modals/SettingsModal';
 import { AuthModal } from './components/modals/AuthModal';
 import { AvatarCropModal } from './components/modals/AvatarCropModal';
@@ -65,12 +66,19 @@ const AppRoutes: React.FC = () => {
         <Route path="/" element={<HomePage />} />
         <Route path="/uz" element={<SeoLangSync forceLang="uz" />} />
         <Route path="/ru" element={<SeoLangSync forceLang="ru" />} />
+        <Route path="/play/bot" element={<Navigate to="/play/new" replace />} />
+        <Route path="/play/local" element={<HomePage />} />
         <Route path="/play/*" element={<HomePage />} />
         <Route path="/settings" element={<HomePage />} />
         <Route path="/auth/*" element={<ProfilePage />} />
+        <Route path="/game/bot" element={<Navigate to="/play/new" replace />} />
+        <Route path="/game/passplay" element={<Navigate to="/play/new" replace />} />
+        <Route path="/game/p2p" element={<LocalGamePage />} />
+        <Route path="/game/ble" element={<Navigate to="/play/new" replace />} />
         <Route path="/game/:roomId" element={<GameScreen />} />
         <Route path="/game/:roomId/review" element={<Suspense fallback={null}><OnlineReplayPage /></Suspense>} />
         <Route path="/watch" element={<WatchPage />} />
+        <Route path="/learn" element={<LearnPage />} />
         <Route path="/leaderboard" element={<Suspense fallback={null}><LeaderboardPage /></Suspense>} />
         <Route path="/friends" element={<FriendsPage />} />
         <Route path="/players" element={<PlayersPage />} />
@@ -92,9 +100,8 @@ const AppRoutes: React.FC = () => {
       {isModalRoute && (
         <Routes>
           <Route path="/play/new" element={<OnlineMatchmakingModal initialTab="queue" />} />
+          <Route path="/play/local" element={<LocalConnectionModal />} />
           <Route path="/play/friend" element={<OnlineMatchmakingModal initialTab="friend" />} />
-          <Route path="/play/bot" element={<BotSetupModal />} />
-          <Route path="/play/local" element={<LocalP2PModal />} />
           <Route path="/settings" element={<SettingsModal />} />
           <Route path="/auth/login" element={<AuthModal initialMode="login" />} />
           <Route path="/auth/register" element={<AuthModal initialMode="register" />} />
@@ -105,6 +112,8 @@ const AppRoutes: React.FC = () => {
     </AppShell>
   );
 };
+
+const router = createBrowserRouter([{ path: '*', element: <AppRoutes /> }]);
 
 export const App: React.FC = () => {
   return (
@@ -119,17 +128,15 @@ export const App: React.FC = () => {
         shouldRetryOnError: false,
       }}
     >
-      <BrowserRouter>
         <ToastProvider>
           <SettingsProvider>
             <AuthProvider>
               <SocketProvider>
-                <AppRoutes />
+                <RouterProvider router={router} />
               </SocketProvider>
             </AuthProvider>
           </SettingsProvider>
         </ToastProvider>
-      </BrowserRouter>
     </SWRConfig>
   );
 };

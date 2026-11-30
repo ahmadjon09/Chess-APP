@@ -19,7 +19,7 @@ const TC_OPTIONS: Array<{ id: TimeControlKey; tag: string }> = [
 export const OnlineMatchmakingModal: React.FC<{ initialTab?: 'queue' | 'friend' }> = ({
   initialTab = 'queue',
 }) => {
-  const { t } = useSettings();
+  const { t, lang } = useSettings();
   const { user } = useAuth();
   const { socket, connected, searchingTc, setSearchingTc } = useSocket();
   const { pushToast } = useToast();
@@ -162,7 +162,7 @@ export const OnlineMatchmakingModal: React.FC<{ initialTab?: 'queue' | 'friend' 
 
         {tab === 'queue' ? (
           searchingTc ? (
-            <div className="rounded-xl apk-elevated p-5 text-center space-y-3">
+            <div role="status" aria-live="polite" className="rounded-xl apk-elevated p-5 text-center space-y-3">
               <RiLoader4Line className="h-8 w-8 text-[#81B64C] animate-spin mx-auto" />
               <p className="text-sm font-bold txt-primary">
                 {t.playModal.searching} ({searchingTc})
@@ -217,7 +217,8 @@ export const OnlineMatchmakingModal: React.FC<{ initialTab?: 'queue' | 'friend' 
                 {t.playModal.createRoom}
               </button>
               {createdCode && (
-                <div className="rounded-lg apk-surface p-3 text-center space-y-1.5">
+                <div role="status" className="rounded-lg apk-surface p-3 text-center space-y-1.5">
+                  <p className="text-sm font-bold text-[#81B64C]">{lang === 'uz' ? 'Raqib kutilmoqda…' : lang === 'ru' ? 'Ожидание соперника…' : 'Waiting for opponent…'}</p>
                   <p className="text-xs txt-muted">{t.playModal.roomCodeHint}</p>
                   <div className="flex items-center justify-center gap-2">
                     <span className="font-mono text-2xl font-black tracking-widest text-amber-500">

@@ -274,3 +274,7 @@
 @keyframes resultRatingPop { 0% { opacity: 0; transform: translateY(6px) scale(.9); } 65% { opacity: 1; transform: translateY(0) scale(1.06); } 100% { opacity: 1; transform: scale(1); } }
 .result-rating-delta { animation: resultRatingPop 500ms ease-out both; }
 @media (prefers-reduced-motion: reduce) { .result-rating-delta { animation: none; } }
+
+@keyframes resignationFlag { 0% { opacity: 0; transform: translateY(16px) rotate(-15deg) scale(.7); } 45% { opacity: 1; transform: translateY(0) rotate(8deg) scale(1.1); } 100% { opacity: 1; transform: rotate(0) scale(1); } }
+.resignation-flag { animation: resignationFlag 800ms ease-out both; }
+@media (prefers-reduced-motion: reduce) { .resignation-flag { animation: none; } }

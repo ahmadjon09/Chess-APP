@@ -4,7 +4,6 @@ import type { BoardThemeId, PieceThemeId } from '../../types';
 import { ChessPieceSvg } from './ChessPieces';
 import { useSettings } from '../../context/SettingsContext';
 import { PromotionModal } from './PromotionModal';
-import type { SandboxBoard } from '../../utils/sandboxBoard';
 
 const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
 const RANKS = ['8', '7', '6', '5', '4', '3', '2', '1'];
@@ -54,7 +53,6 @@ export const BOARD_PALETTES: Record<
 
 export interface ChessBoardProps {
   fen: string;
-  sandboxBoard?: SandboxBoard;
   orientation: 'w' | 'b';
   interactiveSide?: 'w' | 'b' | 'both' | null;
   pieceTheme: PieceThemeId;
@@ -85,7 +83,6 @@ function getSquareCoords(sq: string, orientation: 'w' | 'b'): { col: number; row
 
 export const ChessBoard: React.FC<ChessBoardProps> = ({
   fen,
-  sandboxBoard,
   orientation,
   interactiveSide = null,
   pieceTheme,
@@ -123,14 +120,14 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
     }
   }, [fen]);
 
-  const pieceAt = (square: Square) => sandboxBoard ? sandboxBoard[square] : chess.get(square);
+  const pieceAt = (square: Square) => chess.get(square);
   const turn = chess.turn();
-  const inCheck = !sandboxBoard && chess.isCheck();
+  const inCheck = chess.isCheck();
   const palette = BOARD_PALETTES[boardTheme] || BOARD_PALETTES.emerald;
 
   // Trigger smooth 60fps slide transition on piece arrivals (including castling rook)
   useLayoutEffect(() => {
-    const positionKey = sandboxBoard ? JSON.stringify(sandboxBoard) : fen;
+    const positionKey = fen;
     const moveKey = lastMove ? `${positionKey}|${lastMove.from}-${lastMove.to}` : positionKey;
     if (moveKey === prevMoveKeyRef.current) return;
     prevMoveKeyRef.current = moveKey;
@@ -164,7 +161,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
 
     // Castling rook simultaneous slide
     const arrivedPiece = pieceAt(lastMove.to as Square);
-    if (!sandboxBoard && arrivedPiece?.type === 'k') {
+    if (arrivedPiece?.type === 'k') {
       const castlingRooks: Record<string, { rFrom: string; rTo: string }> = {
         'e1-g1': { rFrom: 'h1', rTo: 'f1' },
         'e1-c1': { rFrom: 'a1', rTo: 'd1' },
@@ -206,11 +203,11 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
       cancelAnimationFrame(raf2);
       clearTimeout(timer);
     };
-  }, [fen, sandboxBoard, lastMove?.from, lastMove?.to, orientation, chess, reduceMotion]);
+  }, [fen, lastMove?.from, lastMove?.to, orientation, chess, reduceMotion]);
 
   // Trigger queued premove automatically when turn arrives
   useEffect(() => {
-    if (sandboxBoard || !premove || !interactiveSide) return;
+    if (!premove || !interactiveSide) return;
     if (interactiveSide === 'both' || interactiveSide === turn) {
       const candidate = premove;
       setPremove(null);
@@ -220,7 +217,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
         onMove(candidate);
       }
     }
-  }, [fen, sandboxBoard, turn, premove, interactiveSide, chess, onMove]);
+  }, [fen, turn, premove, interactiveSide, chess, onMove]);
 
   const kingInCheckSq = useMemo(() => {
     if (!inCheck) return null;
@@ -229,7 +226,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
   }, [chess, inCheck, turn]);
 
   const legalTargets = useMemo(() => {
-    if (!selectedSq || sandboxBoard) return new Map<string, boolean>();
+    if (!selectedSq) return new Map<string, boolean>();
     const canActNow = interactiveSide === 'both' || interactiveSide === turn;
     if (!canActNow) return new Map<string, boolean>();
     const mvs = chess.moves({ square: selectedSq, verbose: true });
@@ -238,13 +235,12 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
       map.set(m.to, Boolean(m.captured));
     }
     return map;
-  }, [chess, sandboxBoard, selectedSq, interactiveSide, turn]);
+  }, [chess, selectedSq, interactiveSide, turn]);
 
   const displayRanks = orientation === 'w' ? RANKS : [...RANKS].reverse();
   const displayFiles = orientation === 'w' ? FILES : [...FILES].reverse();
 
   const canControlPiece = (pieceColor: 'w' | 'b') => {
-    if (sandboxBoard) return interactiveSide === 'both' || interactiveSide === pieceColor;
     if (!interactiveSide) return false;
     if (interactiveSide === 'both') return pieceColor === turn;
     if (pieceColor !== interactiveSide) return false;
@@ -258,7 +254,6 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
     }
     const piece = pieceAt(from);
     if (!piece) return;
-    if (sandboxBoard) { if (viaDrag) skipNextAnimRef.current = true; setSelectedSq(null); setPremove(null); onMove({ from, to }); return; }
 
     const isMyTurn = interactiveSide === 'both' || interactiveSide === turn;
     if (!isMyTurn) {
@@ -330,7 +325,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
     if (selectedSq && selectedSq !== sq) {
       const isTurn = interactiveSide === 'both' || interactiveSide === turn;
       if (
-        Boolean(sandboxBoard) || legalTargets.has(sq) ||
+        legalTargets.has(sq) ||
         (!isTurn && allowPremove && interactiveSide && (!piece || piece.color !== interactiveSide))
       ) {
         attemptMove(selectedSq, sq, false);

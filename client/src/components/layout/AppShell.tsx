@@ -2,7 +2,7 @@ import { BackgroundImage } from '../common/BackgroundImage';
 import React, { useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { FaCoins } from 'react-icons/fa6';
-import { LuSwords, LuRadio, LuTrophy, LuUsersRound, LuStore, LuUserRound, LuUserRoundSearch, LuPanelLeftClose, LuPanelLeftOpen, LuMenu } from 'react-icons/lu';
+import { LuSwords, LuRadio, LuTrophy, LuUsersRound, LuStore, LuUserRound, LuUserRoundSearch, LuPanelLeftClose, LuPanelLeftOpen, LuMenu, LuBookOpen } from 'react-icons/lu';
 import {
   RiCloseLine,
   RiDownload2Line,
@@ -37,6 +37,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   const navItems = [
     { to: '/', label: t.nav.play, icon: LuSwords, matchExact: true },
     { to: '/watch', label: t.nav.watch, icon: LuRadio },
+    { to: '/learn', label: lang === 'uz' ? 'O‘rganish' : lang === 'ru' ? 'Обучение' : 'Learn', icon: LuBookOpen },
     { to: '/leaderboard', label: t.nav.ranks, icon: LuTrophy },
     { to: '/players', label: t.nav.players, icon: LuUserRoundSearch },
     { to: '/friends', label: lang === 'uz' ? 'Do‘stlar' : lang === 'ru' ? 'Друзья' : 'Friends', icon: LuUsersRound },

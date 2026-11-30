@@ -27,6 +27,7 @@ class SoundEngine {
   private loading = new Map<ChessSoundKind, Promise<void>>();
   private preloaded = false;
   public enabled = true;
+  public volume = 0.8;
 
   private ensureContext(): AudioContext | null {
     if (typeof window === 'undefined') return null;
@@ -71,11 +72,12 @@ class SoundEngine {
     })();
 
     this.loading.set(kind, p);
+    void p.finally(() => this.loading.delete(kind));
     return p;
   }
 
   public play(kind: ChessSoundKind) {
-    if (!this.enabled) return;
+    if (!this.enabled || this.volume <= 0) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
 
@@ -85,7 +87,7 @@ class SoundEngine {
     if (buf) {
       const src = ctx.createBufferSource();
       const gain = ctx.createGain();
-      gain.gain.value = kind === 'low-time' ? 0.55 : 0.85;
+      gain.gain.value = (kind === 'low-time' ? 0.55 : 0.85) * this.volume;
       src.buffer = buf;
       src.connect(gain).connect(ctx.destination);
       src.start(0);
@@ -101,7 +103,7 @@ class SoundEngine {
     const baseFreq = kind === 'capture' ? 145 : kind === 'move-check' ? 520 : 185;
     osc.frequency.setValueAtTime(baseFreq, now);
     osc.frequency.exponentialRampToValueAtTime(Math.max(65, baseFreq * 0.45), now + 0.055);
-    gain.gain.setValueAtTime(0.22, now);
+    gain.gain.setValueAtTime(Math.max(0.001, 0.22 * this.volume), now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
     osc.connect(gain).connect(ctx.destination);
     osc.start(now);

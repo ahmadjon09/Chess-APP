@@ -1258,79 +1258,7 @@ class LocalJsonStore {
       .sort((a, b) => new Date(b.endedAt) - new Date(a.endedAt))
       .slice(0, limit);
   }
-  async syncOfflineGames(userId, entries) {
-    if (!Array.isArray(this.data.offlineSyncedGames)) this.data.offlineSyncedGames = [];
-    const user = await this.findUserById(userId);
-    if (!user) throw new Error('USER_NOT_FOUND');
 
-    const todayStr = new Date().toISOString().slice(0, 10);
-    let todayRewarded = this.data.coinTransactions.filter(
-      (t) =>
-        t.userId === userId &&
-        t.reason === 'offline_sync_bonus' &&
-        t.createdAt.slice(0, 10) === todayStr
-    ).length;
-
-    let syncedCount = 0;
-    let skippedCount = 0;
-    let coinsAwarded = 0;
-    for (const g of entries) {
-      const exists = this.data.offlineSyncedGames.some(
-        (x) => x.userId === userId && x.clientGameId === g.clientGameId
-      );
-      if (exists) {
-        skippedCount += 1;
-        continue;
-      }
-      this.data.offlineSyncedGames.unshift({
-        id: crypto.randomUUID(),
-        userId,
-        clientGameId: g.clientGameId,
-        mode: g.mode,
-        whiteName: g.whiteName,
-        blackName: g.blackName,
-        userColor: g.userColor,
-        userOutcome: g.userOutcome,
-        result: g.result,
-        termination: g.termination,
-        moveCount: g.moveCount,
-        pgn: g.pgn,
-        fen: g.fen,
-        endedAt: g.endedAt,
-        syncedAt: new Date().toISOString(),
-      });
-      user.offlineGamesPlayed = (user.offlineGamesPlayed || 0) + 1;
-      if (g.userOutcome === 'win') user.offlineWins = (user.offlineWins || 0) + 1;
-      else if (g.userOutcome === 'draw') user.offlineDraws = (user.offlineDraws || 0) + 1;
-      else user.offlineLosses = (user.offlineLosses || 0) + 1;
-
-      if (g.moveCount >= 6 && todayRewarded < 10) {
-        todayRewarded += 1;
-        coinsAwarded += 2;
-        user.coins += 2;
-        this.data.coinTransactions.push({
-          id: crypto.randomUUID(),
-          userId,
-          amount: 2,
-          reason: 'offline_sync_bonus',
-          metadata: { clientGameId: g.clientGameId, mode: g.mode },
-          createdAt: new Date().toISOString(),
-        });
-      }
-      syncedCount += 1;
-    }
-    if (this.data.offlineSyncedGames.length > 3000) {
-      this.data.offlineSyncedGames.length = 3000;
-    }
-    this._save();
-    return {
-      syncedCount,
-      skippedCount,
-      coinsAwarded,
-      user,
-      syncedGames: await this.getOfflineGamesForUser(userId, 30),
-    };
-  }
 }
 
 class PostgresStore {
@@ -1961,85 +1889,7 @@ class PostgresStore {
       syncedAt: new Date(r.synced_at).toISOString(),
     }));
   }
-  async syncOfflineGames(userId, entries) {
-    const client = await this.pool.connect();
-    try {
-      await client.query('BEGIN');
-      const { rows: cntRows } = await client.query(
-        `SELECT COUNT(*)::int AS cnt FROM coin_transactions
-         WHERE user_id = $1 AND reason = 'offline_sync_bonus' AND created_at >= CURRENT_DATE`,
-        [userId]
-      );
-      let todayRewarded = cntRows[0]?.cnt || 0;
-      let syncedCount = 0;
-      let skippedCount = 0;
-      let coinsAwarded = 0;
 
-      for (const g of entries) {
-        const ins = await client.query(
-          `INSERT INTO offline_synced_games
-            (user_id, client_game_id, mode, white_name, black_name, user_color, user_outcome, result, termination, move_count, pgn, fen, ended_at)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
-           ON CONFLICT (user_id, client_game_id) DO NOTHING
-           RETURNING id`,
-          [
-            userId,
-            g.clientGameId,
-            g.mode,
-            g.whiteName,
-            g.blackName,
-            g.userColor,
-            g.userOutcome,
-            g.result,
-            g.termination,
-            g.moveCount,
-            g.pgn || '',
-            g.fen || '',
-            g.endedAt,
-          ]
-        );
-        if (ins.rowCount === 0) {
-          skippedCount += 1;
-          continue;
-        }
-        await client.query(
-          `UPDATE users SET
-             offline_games_played = offline_games_played + 1,
-             offline_wins = offline_wins + $2,
-             offline_draws = offline_draws + $3,
-             offline_losses = offline_losses + $4
-           WHERE id = $1`,
-          [
-            userId,
-            g.userOutcome === 'win' ? 1 : 0,
-            g.userOutcome === 'draw' ? 1 : 0,
-            g.userOutcome === 'loss' ? 1 : 0,
-          ]
-        );
-        if (g.moveCount >= 6 && todayRewarded < 10) {
-          todayRewarded += 1;
-          coinsAwarded += 2;
-          await client.query('UPDATE users SET coins = coins + 2 WHERE id = $1', [userId]);
-          await client.query(
-            `INSERT INTO coin_transactions (user_id, amount, reason, metadata)
-             VALUES ($1, 2, 'offline_sync_bonus', $2::jsonb)`,
-            [userId, JSON.stringify({ clientGameId: g.clientGameId, mode: g.mode })]
-          );
-        }
-        syncedCount += 1;
-      }
-
-      const { rows: uRows } = await client.query('SELECT * FROM users WHERE id = $1 LIMIT 1', [userId]);
-      await client.query('COMMIT');
-      const syncedGames = await this.getOfflineGamesForUser(userId, 30);
-      return { syncedCount, skippedCount, coinsAwarded, user: mapPgUser(uRows[0]), syncedGames };
-    } catch (err) {
-      await client.query('ROLLBACK');
-      throw err;
-    } finally {
-      client.release();
-    }
-  }
 }
 
 let db = new LocalJsonStore(path.join(__dirname, '.dev-store.json'));
@@ -3123,47 +2973,6 @@ app.get('/api/users/me/games', requireAuth, async (req, res) => {
     res.json({ games, offlineGames, ...analytics });
   } catch (err) {
     console.error('[USER GAMES]', err);
-    res.status(500).json({ error: 'INTERNAL_ERROR' });
-  }
-});
-
-app.post('/api/users/me/sync-offline', requireAuth, async (req, res) => {
-  try {
-    const schema = z.object({
-      games: z
-        .array(
-          z.object({
-            clientGameId: z.string().trim().min(3).max(96),
-            mode: z.enum(['bot', 'p2p', 'ble', 'passplay']),
-            whiteName: z.string().trim().min(1).max(48),
-            blackName: z.string().trim().min(1).max(48),
-            userColor: z.enum(['w', 'b']).default('w'),
-            userOutcome: z.enum(['win', 'draw', 'loss']),
-            result: z.string().trim().min(1).max(10),
-            termination: z.string().trim().min(1).max(32).default('normal'),
-            moveCount: z.number().int().min(0).max(600).default(0),
-            pgn: z.string().max(15000).default(''),
-            fen: z.string().max(200).default(''),
-            endedAt: z.string().datetime({ offset: true }).or(z.string().min(10)),
-          })
-        )
-        .min(1)
-        .max(50),
-    });
-    const parsed = schema.safeParse(req.body);
-    if (!parsed.success) {
-      return res.status(400).json({ error: 'VALIDATION_ERROR', details: parsed.error.flatten() });
-    }
-    const result = await db.syncOfflineGames(req.user.id, parsed.data.games);
-    res.json({
-      syncedCount: result.syncedCount,
-      skippedCount: result.skippedCount,
-      coinsAwarded: result.coinsAwarded,
-      user: await buildAuthUserPayload(result.user),
-      syncedGames: result.syncedGames,
-    });
-  } catch (err) {
-    console.error('[SYNC OFFLINE]', err);
     res.status(500).json({ error: 'INTERNAL_ERROR' });
   }
 });
@@ -4292,26 +4101,29 @@ io.on('connection', (socket) => {
 
   // Live friend challenges are targeted; the six-digit room code alone is not
   // sufficient for another account to accept an invite.
-  socket.on('challenge:friend', async ({ userId, timeControl = '5+0' } = {}, ack) => {
+  const sendTargetedChallenge = (friendsOnly) => async ({ userId, timeControl = '5+0' } = {}, ack) => {
     const reply = (data) => { if (typeof ack === 'function') ack(data); };
     try {
       if (!(await allowSocketEvent(`ch:${socket.id}`, 10, 60))) return reply({ ok: false, reason: 'RATE_LIMITED' });
       if (!socket.data.userId || typeof userId !== 'string' || !/^[0-9a-f-]{36}$/i.test(userId) || userId === socket.data.userId) return reply({ ok: false, reason: 'INVALID_USER' });
       const [relation, sender, target] = await Promise.all([db.findFriendship(socket.data.userId, userId), db.findUserById(socket.data.userId), db.findUserById(userId)]);
-      if (!relation || relation.status !== 'accepted' || !sender || !target || sender.isBanned || target.isBanned) return reply({ ok: false, reason: 'FRIENDS_ONLY' });
+      if (!sender || !target || sender.isBanned || target.isBanned) return reply({ ok: false, reason: 'PLAYER_UNAVAILABLE' });
+      if (friendsOnly && (!relation || relation.status !== 'accepted')) return reply({ ok: false, reason: 'FRIENDS_ONLY' });
       if ([...liveGames.values()].some((g) => g.status === 'active' && [g.white.userId, g.black.userId].some((id) => id && (id === userId || id === sender.id)))) return reply({ ok: false, reason: 'PLAYER_BUSY' });
       if (!io.sockets.adapter.rooms.get(`user:${userId}`)?.size) return reply({ ok: false, reason: 'PLAYER_OFFLINE' });
       const code = crypto.randomBytes(3).toString('hex').toUpperCase();
       const creator = await buildSocketPlayerInfo(sender.id, sender.username, '');
       const tc = TIME_CONTROLS[timeControl] ? timeControl : '5+0';
       const createdAt = Date.now();
-      challengeRooms.set(code, { code, creatorSocketId: socket.id, creatorIdentityKey: getSocketIdentityKey(socket), creator, timeControl: tc, color: 'random', rated: false, targetUserId: userId, createdAt });
+      challengeRooms.set(code, { code, creatorSocketId: socket.id, creatorIdentityKey: getSocketIdentityKey(socket), creator, timeControl: tc, color: 'random', rated: false, targetUserId: userId, friendsOnly, createdAt });
       const expiry = setTimeout(() => { const room = challengeRooms.get(code); if (room && room.createdAt === createdAt) { challengeRooms.delete(code); io.to(`user:${userId}`).emit('challenge:expired', { code }); } }, 120000);
       expiry.unref();
       io.to(`user:${userId}`).emit('challenge:incoming', { code, from: { username: sender.username, displayName: sender.displayName }, timeControl: tc, expiresAt: createdAt + 120000 });
       reply({ ok: true });
     } catch (err) { console.error('[FRIEND CHALLENGE]', err.message); reply({ ok: false, reason: 'INTERNAL_ERROR' }); }
-  });
+  };
+  socket.on('challenge:friend', sendTargetedChallenge(true));
+  socket.on('challenge:player', sendTargetedChallenge(false));
   socket.on('challenge:decline', ({ code } = {}) => {
     const room = challengeRooms.get(String(code || '').toUpperCase());
     if (!room || !room.targetUserId || room.targetUserId !== socket.data.userId) return;
@@ -4362,7 +4174,7 @@ io.on('connection', (socket) => {
         db.findFriendship(room.creator.userId, room.targetUserId),
         db.findUserById(room.creator.userId), db.findUserById(room.targetUserId),
       ]);
-      if (!relation || relation.status !== 'accepted' || !sender || !target || sender.isBanned || target.isBanned ||
+      if ((room.friendsOnly && (!relation || relation.status !== 'accepted')) || !sender || !target || sender.isBanned || target.isBanned ||
           [...liveGames.values()].some((g) => g.status === 'active' && [g.white.userId, g.black.userId].some((id) => id && (id === sender.id || id === target.id)))) {
         return socket.emit('error:toast', { code: 'CHALLENGE_NOT_AVAILABLE' });
       }
@@ -4654,6 +4466,15 @@ io.on('connection', (socket) => {
     }
     removeSocketFromQueues(socket.id);
     Promise.resolve(redisClient.srem('presence:online', getSocketIdentityKey(socket))).catch(() => {});
+    for (const [code, room] of challengeRooms) {
+      if (room.creatorSocketId === socket.id) {
+        challengeRooms.delete(code);
+        if (room.targetUserId) io.to(`user:${room.targetUserId}`).emit('challenge:expired', { code });
+      } else if (room.targetUserId && room.targetUserId === socket.data.userId && !io.sockets.adapter.rooms.get(`user:${room.targetUserId}`)?.size) {
+        challengeRooms.delete(code);
+        io.to(room.creatorSocketId).emit('challenge:unavailable');
+      }
+    }
 
     const now = Date.now();
     for (const g of liveGames.values()) {

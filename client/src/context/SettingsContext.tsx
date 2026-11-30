@@ -10,6 +10,7 @@ interface SettingsState {
   pieceTheme: PieceThemeId;
   boardTheme: BoardThemeId;
   soundEnabled: boolean;
+  soundVolume: number;
   hapticsEnabled: boolean;
   showCoords: boolean;
   allowPremove: boolean;
@@ -44,6 +45,7 @@ function loadSettings(): SettingsState {
     pieceTheme: 'neo',
     boardTheme: 'emerald',
     soundEnabled: true,
+    soundVolume: 0.8,
     hapticsEnabled: true,
     showCoords: true,
     allowPremove: true,
@@ -88,6 +90,7 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     soundEngine.enabled = state.soundEnabled;
+    soundEngine.volume = Number.isFinite(state.soundVolume) ? Math.max(0, Math.min(1, state.soundVolume)) : 0.8;
     const html = document.documentElement;
     html.lang = state.lang;
     html.classList.toggle('reduce-motion', state.reduceMotion);

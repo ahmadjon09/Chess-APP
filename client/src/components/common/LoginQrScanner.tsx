@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import jsQR from 'jsqr';
+import * as Dialog from '@radix-ui/react-dialog';
 import { RiQrScan2Line } from 'react-icons/ri';
 import { useSettings } from '../../context/SettingsContext';
 
@@ -28,10 +29,12 @@ export const LoginQrScanner: React.FC = () => {
     const canvas = document.createElement('canvas');
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
     const stop = () => { active = false; cancelAnimationFrame(frame); stream?.getTracks().forEach((track) => track.stop()); };
+    let lastScan = 0;
     const scan = () => {
       const video = videoRef.current;
       if (!active || !video) return;
-      if (video.readyState >= 2 && video.videoWidth && video.videoHeight && ctx) {
+      if (Date.now() - lastScan >= 150 && video.readyState >= 2 && video.videoWidth && video.videoHeight && ctx) {
+        lastScan = Date.now();
         // Limit pixel processing on low-powered devices.
         const scale = Math.min(1, 640 / Math.max(video.videoWidth, video.videoHeight));
         canvas.width = Math.round(video.videoWidth * scale); canvas.height = Math.round(video.videoHeight * scale);
@@ -58,6 +61,17 @@ export const LoginQrScanner: React.FC = () => {
   }, [open, navigate]);
   const label = lang === 'uz' ? 'QR kodni skanerlash' : lang === 'ru' ? 'Сканировать QR-код' : 'Scan QR code';
   const unavailable = lang === 'uz' ? 'Kameraga ruxsat bering yoki telefonning oddiy kamerasidan foydalaning.' : lang === 'ru' ? 'Разрешите доступ к камере или используйте камеру телефона.' : 'Allow camera access or use your phone camera instead.';
-  if (!open) return <button type="button" onClick={() => { setError(false); setOpen(true); }} className="btn-chess-secondary inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-bold"><RiQrScan2Line />{label}</button>;
-  return <div className="space-y-2 rounded-xl apk-elevated p-3"><p className="text-sm font-bold">{label}</p><video ref={videoRef} muted playsInline className="mx-auto w-full max-w-sm rounded-lg bg-black" />{error && <p role="alert" className="text-xs text-rose-500">{unavailable}</p>}<button type="button" className="btn-chess-secondary rounded-lg px-3 py-2 text-sm" onClick={() => setOpen(false)}>{t.common.cancel}</button></div>;
+  return <Dialog.Root open={open} onOpenChange={(value) => { setError(false); setOpen(value); }}>
+    <Dialog.Trigger asChild><button type="button" className="btn-chess-secondary inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-bold"><RiQrScan2Line />{label}</button></Dialog.Trigger>
+    <Dialog.Portal>
+      <Dialog.Overlay className="fixed inset-0 z-[200] bg-black/75" />
+      <Dialog.Content onEscapeKeyDown={(event) => event.stopPropagation()} className="fixed left-1/2 top-1/2 z-[201] flex max-h-[90dvh] w-[calc(100%-2rem)] max-w-sm -translate-x-1/2 -translate-y-1/2 flex-col gap-3 rounded-xl apk-surface p-4 shadow-2xl focus:outline-none">
+        <Dialog.Title className="text-base font-bold txt-primary">{label}</Dialog.Title>
+        <Dialog.Description className="text-xs txt-muted">{unavailable}</Dialog.Description>
+        <video ref={videoRef} muted playsInline className="mx-auto min-h-0 w-full max-h-[55dvh] rounded-lg bg-black object-contain" />
+        {error && <p role="alert" className="text-xs text-rose-500">{unavailable}</p>}
+        <Dialog.Close asChild><button type="button" className="btn-chess-secondary rounded-lg px-3 py-2 text-sm">{t.common.cancel}</button></Dialog.Close>
+      </Dialog.Content>
+    </Dialog.Portal>
+  </Dialog.Root>;
 };

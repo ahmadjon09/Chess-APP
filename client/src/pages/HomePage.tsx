@@ -1,20 +1,13 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Chess } from 'chess.js';
-import { initialSandbox, moveSandbox } from '../utils/sandboxBoard';
-import { FaChessKnight, FaCoins } from 'react-icons/fa6';
+import { FaChessKnight } from 'react-icons/fa6';
 import {
-  RiBroadcastLine,
-  RiDownload2Line,
-  RiExchangeLine,
   RiGiftLine,
-  RiGroupLine,
-  RiQrCodeLine,
-  RiRefreshLine,
-  RiRobot2Fill,
   RiSearchLine,
   RiSwordFill,
   RiUserAddLine,
+  RiWifiLine,
 } from 'react-icons/ri';
 import { useAuth } from '../context/AuthContext';
 import { useSettings } from '../context/SettingsContext';
@@ -22,12 +15,7 @@ import { useSocket } from '../context/SocketContext';
 import { useToast } from '../context/ToastContext';
 import useSWR from 'swr';
 import { apiFetch } from '../utils/api';
-import {
-  cacheImageAssets,
-  listOfflineGames,
-  type OfflineGameRecord,
-} from '../utils/offlineDb';
-import { soundEngine, triggerHaptic } from '../utils/sound';
+import { cacheImageAssets } from '../utils/offlineDb';
 import type {
   LeaderboardEntry,
   PlayerSearchResult,
@@ -39,7 +27,7 @@ import { LoadingState } from '../components/common/LoadingState';
 import { UserIdentity } from '../components/common/UserIdentity';
 
 export const HomePage: React.FC = () => {
-  const { t, pieceTheme, boardTheme, showCoords, soundEnabled, hapticsEnabled } = useSettings();
+  const { t, lang, pieceTheme, boardTheme, showCoords } = useSettings();
   const { user, setUserState } = useAuth();
   const { connected, liveGames, socket, setSearchingTc } = useSocket();
   const { pushToast } = useToast();
@@ -47,18 +35,13 @@ export const HomePage: React.FC = () => {
   const location = useLocation();
 
   const [selectedTc, setSelectedTc] = useState<TimeControlKey>('5+0');
-  const [offlineGames, setOfflineGames] = useState<OfflineGameRecord[]>([]);
   const [claimingBonus, setClaimingBonus] = useState(false);
 
   // Quick Player Search when logged in
   const [playerQuery, setPlayerQuery] = useState('');
   const [debouncedPlayerQuery, setDebouncedPlayerQuery] = useState('');
 
-  // Interactive Sandbox Board
-  const [demoBoard, setDemoBoard] = useState(initialSandbox);
   const [demoFen] = useState(() => new Chess().fen());
-  const [demoLastMove, setDemoLastMove] = useState<{ from: string; to: string } | null>(null);
-  const [demoOrientation, setDemoOrientation] = useState<'w' | 'b'>('w');
 
   const {
     data: leaderboardData,
@@ -80,12 +63,6 @@ export const HomePage: React.FC = () => {
   const playerHits = playerSearchData?.players || [];
 
   useEffect(() => {
-    listOfflineGames(4)
-      .then((list) => setOfflineGames(list))
-      .catch(() => {});
-  }, []);
-
-  useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedPlayerQuery(playerQuery), 180);
     return () => window.clearTimeout(timer);
   }, [playerQuery]);
@@ -101,15 +78,6 @@ export const HomePage: React.FC = () => {
       cacheImageAssets(playerSearchData.players.flatMap((p) => [p.avatarUrl, p.equippedAvatar?.imageUrl, p.equippedFrame?.imageUrl, p.equippedEffect?.imageUrl]));
     }
   }, [playerSearchData]);
-
-  const handleDemoMove = useCallback((move: { from: string; to: string }) => {
-    setDemoBoard((board) => moveSandbox(board, move.from, move.to));
-    setDemoLastMove({ from: move.from, to: move.to });
-    if (soundEnabled) soundEngine.play('move-self');
-    triggerHaptic(hapticsEnabled, 10);
-  }, [soundEnabled, hapticsEnabled]);
-
-  const resetDemo = () => { setDemoBoard(initialSandbox()); setDemoLastMove(null); };
 
   const quickJoin = (tc: TimeControlKey) => {
     if (!socket || !connected) {
@@ -153,39 +121,19 @@ export const HomePage: React.FC = () => {
               <span className="h-2 w-2 rounded-full bg-[#81B64C]" />
               <span>{liveGames.length} {t.home.liveMatches}</span>
             </button>
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => setDemoOrientation((o) => (o === 'w' ? 'b' : 'w'))}
-                className="rounded px-2 py-1 text-[11px] font-bold apk-surface hover:bg-[var(--bg-elevated)] inline-flex items-center gap-1"
-                title={t.game.flip}
-              >
-                <RiExchangeLine className="h-3.5 w-3.5" />
-                {t.game.flip}
-              </button>
-              <button
-                type="button"
-                onClick={resetDemo}
-                className="rounded px-2 py-1 text-[11px] font-bold apk-surface hover:bg-[var(--bg-elevated)] inline-flex items-center gap-1"
-              >
-                <RiRefreshLine className="h-3.5 w-3.5" />
-                Reset
-              </button>
-            </div>
+
           </div>
 
           <ChessBoard
             fen={demoFen}
-            sandboxBoard={demoBoard}
-            orientation={demoOrientation}
-            interactiveSide="both"
+            orientation="w"
+            interactiveSide={null}
             pieceTheme={pieceTheme}
             boardTheme={boardTheme}
             showCoords={showCoords}
             allowPremove={false}
-            lastMove={demoLastMove}
             promoteTitle={t.game.promoteTitle}
-            onMove={handleDemoMove}
+            onMove={() => {}}
           />
         </div>
 
@@ -297,22 +245,6 @@ export const HomePage: React.FC = () => {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <button
                 type="button"
-                onClick={() => navigate('/play/bot', { state: { backgroundLocation: location } })}
-                className="btn-chess-secondary rounded-xl p-3 flex items-center gap-3 text-left"
-              >
-                <div className="rounded-lg bg-amber-500/15 p-2 text-amber-500 shrink-0">
-                  <RiRobot2Fill className="h-5 w-5" />
-                </div>
-                <div className="min-w-0">
-                  <div className="text-sm font-extrabold txt-primary truncate">
-                    {t.home.playBot}
-                  </div>
-                  <div className="text-[11px] txt-muted truncate">{t.home.playBotDesc}</div>
-                </div>
-              </button>
-
-              <button
-                type="button"
                 onClick={() => navigate('/play/friend', { state: { backgroundLocation: location } })}
                 className="btn-chess-secondary rounded-xl p-3 flex items-center gap-3 text-left"
               >
@@ -327,36 +259,8 @@ export const HomePage: React.FC = () => {
                 </div>
               </button>
 
-              <button
-                type="button"
-                onClick={() => navigate('/play/local', { state: { backgroundLocation: location } })}
-                className="btn-chess-secondary rounded-xl p-3 flex items-center gap-3 text-left"
-              >
-                <div className="rounded-lg bg-sky-500/15 p-2 text-sky-500 shrink-0">
-                  <RiQrCodeLine className="h-5 w-5" />
-                </div>
-                <div className="min-w-0">
-                  <div className="text-sm font-extrabold txt-primary truncate">
-                    {t.home.playLocal}
-                  </div>
-                  <div className="text-[11px] txt-muted truncate">{t.home.playLocalDesc}</div>
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => navigate('/game/passplay')}
-                className="btn-chess-secondary rounded-xl p-3 flex items-center gap-3 text-left"
-              >
-                <div className="rounded-lg bg-[#81B64C]/15 p-2 text-[#81B64C] shrink-0">
-                  <RiGroupLine className="h-5 w-5" />
-                </div>
-                <div className="min-w-0">
-                  <div className="text-sm font-extrabold txt-primary truncate">
-                    {t.home.passPlay}
-                  </div>
-                  <div className="text-[11px] txt-muted truncate">{t.home.passPlayDesc}</div>
-                </div>
+              <button type="button" onClick={() => navigate('/play/local', { state: { backgroundLocation: location } })} className="btn-chess-secondary rounded-xl p-3 flex items-center gap-3 text-left">
+                <div className="rounded-lg bg-sky-500/15 p-2 text-sky-500"><RiWifiLine className="h-5 w-5" /></div><div className="min-w-0"><div className="text-sm font-extrabold">{lang === 'uz' ? 'Lokal ulanish' : lang === 'ru' ? 'Локальное соединение' : 'Local connection'}</div><div className="text-[11px] txt-muted">Wi‑Fi / QR</div></div>
               </button>
             </div>
 
@@ -436,67 +340,7 @@ export const HomePage: React.FC = () => {
           )}
         </section>
 
-        <section className="rounded-xl apk-surface p-4 space-y-3">
-          <div className="flex items-center justify-between">
-            <h2 className="font-extrabold text-sm txt-primary">{t.home.recentOffline}</h2>
-            <button
-              type="button"
-              onClick={() => navigate('/watch')}
-              className="inline-flex items-center gap-1 rounded-md apk-elevated px-2.5 py-1 text-xs font-bold txt-primary"
-            >
-              <RiBroadcastLine className="h-3.5 w-3.5 text-rose-500" />
-              {t.nav.watch}
-            </button>
-          </div>
 
-          {offlineGames.length === 0 ? (
-            <div className="rounded-lg apk-elevated p-4 text-center space-y-2">
-              <p className="text-xs txt-muted">{t.home.noLiveGames}</p>
-              {user && (
-                <button
-                  type="button"
-                  onClick={() => navigate('/shop')}
-                  className="inline-flex items-center gap-1.5 rounded-md bg-amber-500/15 px-3 py-1.5 text-xs font-bold text-amber-500"
-                >
-                  <FaCoins className="h-3.5 w-3.5" />
-                  {t.nav.shop} ({user.coins})
-                </button>
-              )}
-            </div>
-          ) : (
-            <div className="divide-y divide-[var(--border-hairline)]">
-              {offlineGames.map((g) => (
-                <div
-                  key={g.id}
-                  className="flex items-center justify-between py-2 text-xs"
-                >
-                  <div className="min-w-0">
-                    <div className="font-bold truncate txt-primary">
-                      {g.whiteName} vs {g.blackName}
-                    </div>
-                    <div className="txt-muted">
-                      {g.result} • {g.moveCount} {t.game.moves}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const blob = new Blob([g.pgn], { type: 'application/x-chess-pgn' });
-                      const a = document.createElement('a');
-                      a.href = URL.createObjectURL(blob);
-                      a.download = `${g.id}.pgn`;
-                      a.click();
-                    }}
-                    className="rounded-md apk-elevated p-1.5 txt-secondary hover:txt-primary"
-                    title="PGN"
-                  >
-                    <RiDownload2Line className="h-4 w-4" />
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
       </div>
     </div>
   );

@@ -12,20 +12,26 @@ import { apiFetch, resolveAssetUrl } from '../utils/api';
 import { cacheImageAssets, getOfflineCache, setOfflineCache } from '../utils/offlineDb';
 import { LoadingSkeleton } from '../components/common/LoadingState';
 import { AvatarWithFrame, UsernameStyled } from '../components/common/UserIdentity';
+import { CustomSelect } from '../components/common/CustomSelect';
+import { PurchaseConfirm } from '../components/common/PurchaseConfirm';
+import { withEquippedItem } from '../utils/equipShopItem';
 
 export const ShopPage: React.FC = () => {
   const { user, setUserState } = useAuth();
-  const { t, isOnline } = useSettings();
+  const { t, isOnline, lang } = useSettings();
   const { pushToast } = useToast();
   const navigate = useNavigate();
   const location = useLocation();
 
   const [filter, setFilter] = useState<'all' | 'frame' | 'effect' | 'avatar'>('all');
+  const [sort, setSort] = useState('default');
+  const [ownedOnly, setOwnedOnly] = useState(false);
+  const [confirmItem, setConfirmItem] = useState<ShopItem | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [cachedItems, setCachedItems] = useState<ShopItem[]>([]);
   const { data, error, isLoading, mutate } = useSWR<{ items: ShopItem[] }>('/api/shop');
   const items = data?.items || (cachedItems.length > 0 ? cachedItems : user?.ownedItems || []);
-  const visibleItems = items.filter((item) => filter === 'all' || item.type === filter);
+  const visibleItems = items.filter((item) => (filter === 'all' || item.type === filter) && (!ownedOnly || user?.ownedItemIds.includes(item.id))).slice().sort((a, b) => sort === 'asc' ? a.priceCoins - b.priceCoins : sort === 'desc' ? b.priceCoins - a.priceCoins : 0);
 
   useEffect(() => {
     getOfflineCache<ShopItem[]>('shop_items').then((cached) => {
@@ -57,6 +63,7 @@ export const ShopPage: React.FC = () => {
       user.equippedAvatarId === item.id;
 
     setBusyId(item.id);
+    if (owned) setUserState(withEquippedItem(user, item, !equipped));
     try {
       if (!owned) {
         const res = await apiFetch<{ user: UserProfile }>(`/api/shop/buy/${item.id}`, {
@@ -72,12 +79,14 @@ export const ShopPage: React.FC = () => {
         setUserState(res.user);
       }
     } catch (err: any) {
+      if (owned) setUserState(user);
       pushToast(
         err?.message === 'INSUFFICIENT_COINS' ? t.shop.insufficientCoins : err?.message || t.common.error,
         'error'
       );
     } finally {
       setBusyId(null);
+      setConfirmItem(null);
     }
   };
 
@@ -124,6 +133,15 @@ export const ShopPage: React.FC = () => {
         ))}
       </div>
 
+      <div className="flex flex-wrap items-center gap-2">
+        <CustomSelect value={sort} onChange={setSort} label={lang === 'uz' ? 'Narx bo‘yicha saralash' : lang === 'ru' ? 'Сортировка по цене' : 'Sort by price'} options={[
+          { value: 'default', label: lang === 'uz' ? 'Odatiy tartib' : lang === 'ru' ? 'По умолчанию' : 'Default order' },
+          { value: 'asc', label: lang === 'uz' ? 'Arzondan qimmatga' : lang === 'ru' ? 'Сначала дешевле' : 'Price: low to high' },
+          { value: 'desc', label: lang === 'uz' ? 'Qimmatdan arzonga' : lang === 'ru' ? 'Сначала дороже' : 'Price: high to low' },
+        ]} />
+        <button type="button" aria-pressed={ownedOnly} onClick={() => setOwnedOnly(!ownedOnly)} className={`rounded-lg px-3 py-2 text-sm font-bold ${ownedOnly ? 'bg-[#81B64C] text-white' : 'apk-surface txt-primary'}`}>{lang === 'uz' ? 'Menda bor' : lang === 'ru' ? 'У меня есть' : 'Owned'}</button>
+      </div>
+      <PurchaseConfirm item={confirmItem} busy={Boolean(busyId)} onClose={() => setConfirmItem(null)} onConfirm={() => { if (confirmItem) void buyOrEquip(confirmItem); }} />
       <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2 sm:gap-3">
         {isLoading && !data && items.length === 0 ? (
           <div className="col-span-full"><LoadingSkeleton count={6} variant="cards" /></div>
@@ -187,8 +205,8 @@ export const ShopPage: React.FC = () => {
 
               <button
                 type="button"
-                disabled={busyId === item.id || !isOnline}
-                onClick={() => buyOrEquip(item)}
+                disabled={Boolean(busyId) || !isOnline}
+                onClick={() => { if (!user || owned) void buyOrEquip(item); else setConfirmItem(item); }}
                 className={`w-full flex items-center justify-center gap-1.5 rounded-lg py-2.5 text-xs font-extrabold transition ${
                   equipped
                     ? 'bg-[#81B64C]/20 border border-[#81B64C] text-[#81B64C]'

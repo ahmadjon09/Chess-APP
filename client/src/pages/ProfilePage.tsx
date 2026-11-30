@@ -3,13 +3,10 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { FaCoins } from 'react-icons/fa6';
 import {
   RiCameraLine,
-  RiCheckDoubleLine,
-  RiCloudLine,
   RiDownload2Line,
   RiEditLine,
   RiArrowLeftLine,
   RiLogoutBoxRLine,
-  RiRefreshLine,
   RiShieldKeyholeLine,
   RiStore2Fill,
 } from 'react-icons/ri';
@@ -47,9 +44,6 @@ export const ProfilePage: React.FC = () => {
     setUserState,
     applySession,
     logout,
-    syncOfflineGames,
-    syncingOffline,
-    pendingOfflineCount,
   } = useAuth();
   const { t, lang, isOnline } = useSettings();
   const { pushToast } = useToast();
@@ -432,38 +426,6 @@ export const ProfilePage: React.FC = () => {
 
         <LoginQrScanner />
 
-        {/* Cloud / Offline Account Sync Status Strip */}
-        <div className="rounded-lg apk-elevated px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs">
-          <div className="flex items-center gap-2 font-bold txt-secondary">
-            {pendingOfflineCount > 0 ? (
-              <>
-                <RiCloudLine className="h-4 w-4 text-amber-500 shrink-0" />
-                <span>
-                  {pendingOfflineCount} {t.profile.pendingSync}
-                </span>
-              </>
-            ) : (
-              <>
-                <RiCheckDoubleLine className="h-4 w-4 text-[#81B64C] shrink-0" />
-                <span>{t.profile.allSynced}</span>
-              </>
-            )}
-          </div>
-          {pendingOfflineCount > 0 && isOnline && (
-            <button
-              type="button"
-              disabled={syncingOffline}
-              onClick={async () => {
-                await syncOfflineGames(false);
-                await mutateProfileGames();
-              }}
-              className="btn-chess-primary rounded-md px-3 py-1 text-[11px] font-extrabold inline-flex items-center gap-1"
-            >
-              <RiRefreshLine className={`h-3.5 w-3.5 ${syncingOffline ? 'animate-spin' : ''}`} />
-              {t.profile.syncNow}
-            </button>
-          )}
-        </div>
       </section>
 
       {/* Portfolio Charts */}
