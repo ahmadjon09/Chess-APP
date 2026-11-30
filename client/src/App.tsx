@@ -8,6 +8,7 @@ import { AppShell } from './components/layout/AppShell';
 import { HomePage } from './pages/HomePage';
 import { GameScreen } from './pages/GameScreen';
 import { LocalGamePage } from './pages/LocalGamePage';
+import { LearnPage } from './pages/LearnPage';
 import { LocalConnectionModal } from './components/modals/LocalConnectionModal';
 import { WatchPage } from './pages/WatchPage';
 const ReplayPage = lazy(() => import('./pages/ReplayPage').then((m) => ({ default: m.ReplayPage })));
@@ -77,6 +78,7 @@ const AppRoutes: React.FC = () => {
         <Route path="/game/:roomId" element={<GameScreen />} />
         <Route path="/game/:roomId/review" element={<Suspense fallback={null}><OnlineReplayPage /></Suspense>} />
         <Route path="/watch" element={<WatchPage />} />
+        <Route path="/learn" element={<LearnPage />} />
         <Route path="/leaderboard" element={<Suspense fallback={null}><LeaderboardPage /></Suspense>} />
         <Route path="/friends" element={<FriendsPage />} />
         <Route path="/players" element={<PlayersPage />} />
