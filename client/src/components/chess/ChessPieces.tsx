@@ -9,7 +9,7 @@ export interface PieceProps {
 }
 
 const PALETTES: Record<
-  PieceThemeId,
+  Exclude<PieceThemeId, 'chessnut' | 'fantasy' | 'spatial' | 'celtic'>,
   {
     wTop: string;
     wBot: string;
@@ -61,6 +61,7 @@ const PALETTES: Record<
     bStroke: '#94A3B8',
     bDetail: '#E5B85B',
   },
+  wood: { wTop: '#f4dfb6', wBot: '#c99d66', wStroke: '#5c391e', wDetail: '#94683c', bTop: '#94603d', bBot: '#402318', bStroke: '#ead0a9', bDetail: '#ca9a69' },
   cyber: {
     wTop: '#ECFEFF',
     wBot: '#67E8F9',
@@ -79,6 +80,9 @@ export const ChessPieceSvg: React.FC<PieceProps> = ({
   theme = 'neo',
   className = 'w-full h-full',
 }) => {
+  if (theme === 'chessnut' || theme === 'fantasy' || theme === 'spatial' || theme === 'celtic') {
+    return <span aria-hidden="true" className={`block ${className}`} style={{ backgroundImage: `url(/pieces/${theme}/${color}${type.toUpperCase()}.svg)`, backgroundSize: 'contain', backgroundPosition: 'center', backgroundRepeat: 'no-repeat' }} />;
+  }
   const pal = PALETTES[theme] || PALETTES.neo;
   const gradId = `fz-${theme}-${color}`;
   const top = color === 'w' ? pal.wTop : pal.bTop;

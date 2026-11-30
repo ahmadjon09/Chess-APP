@@ -16,8 +16,8 @@ test('equipped frame renders as an image overlay without adding a default border
     assert.match(withFrame, /inset:calc\(7\.333333% \+ 1px\)/);
     assert.match(withFrame, /rounded-\[5px\]/);
     const profile = renderToStaticMarkup(React.createElement(AvatarWithFrame, { displayName: 'Player', avatarUrl: '/avatar.png', size: 'profile' }));
-    assert.match(profile, /w-\[172\.27px\] h-\[172\.27px\]/);
-    assert.match(profile, /inset:13\.635px/);
+    assert.match(profile, /w-\[clamp\(72px,25vw,110px\)\] aspect-square sm:w-\[172\.27px\]/);
+    assert.match(profile, /inset:calc\(7\.333333% \+ 1px\)/);
     assert.match(withFrame, /background-image:url\(&quot;\/avatar\.png&quot;\)/);
     const withoutFrame = renderToStaticMarkup(React.createElement(AvatarWithFrame, { displayName: 'Player', avatarUrl: '/avatar.png' }));
     assert.doesNotMatch(withoutFrame, /registan-gold|border-2/);

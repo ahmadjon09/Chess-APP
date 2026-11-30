@@ -1,7 +1,7 @@
 export interface MonthlyRank { tier: 'bronze' | 'silver' | 'gold' | 'ruby' | 'diamond'; points: number; season: string; endsAt: string }
 export type Language = 'uz' | 'ru' | 'en';
-export type PieceThemeId = 'neo' | 'samarkand' | 'staunton' | 'bauhaus' | 'cyber';
-export type BoardThemeId = 'walnut' | 'emerald' | 'obsidian' | 'registan';
+export type PieceThemeId = 'neo' | 'samarkand' | 'staunton' | 'bauhaus' | 'cyber' | 'wood' | 'chessnut' | 'fantasy' | 'spatial' | 'celtic';
+export type BoardThemeId = 'walnut' | 'emerald' | 'obsidian' | 'registan' | 'oak' | 'rosewood' | 'maple' | 'ocean' | 'sand';
 export type TimeControlKey = '1+0' | '3+2' | '5+0' | '10+0' | '15+10';
 
 export interface ShopItem {
@@ -193,7 +193,10 @@ export interface ChatMessage {
   ts: number;
 }
 
+export type GameRatingChanges = { white: { before: number; after: number }; black: { before: number; after: number } };
+
 export interface LiveGameState {
+  ratingChanges?: GameRatingChanges | null;
   firstMoveRemainingMs?: number | null;
   id: string;
   mode: 'online' | 'challenge' | 'bot' | 'p2p' | 'ble' | 'passplay';

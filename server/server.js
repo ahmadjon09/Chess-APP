@@ -3838,6 +3838,7 @@ function serializeLiveGame(g) {
     status: g.status,
     result: g.result,
     termination: g.termination,
+    ratingChanges: g.ratingChanges || null,
     fen: g.fen,
     pgn: g.pgn,
     turn: g.turn,
@@ -4065,6 +4066,10 @@ async function finalizeLiveGame(g, result, termination) {
           gamesDrawn: bUser.gamesDrawn + (bScore === 0.5 ? 1 : 0),
           gamesLost: bUser.gamesLost + (bScore === 0 ? 1 : 0),
         });
+        g.ratingChanges = {
+          white: { before: Math.round(whiteRatingBefore), after: Math.round(whiteRatingAfter) },
+          black: { before: Math.round(blackRatingBefore), after: Math.round(blackRatingAfter) },
+        };
       }
 
       // Coin economy (only if at least 6 half-moves played so instant quits don't farm)
@@ -4141,10 +4146,10 @@ async function finalizeLiveGame(g, result, termination) {
   const snapshot = serializeLiveGame(g);
   io.to(`game:${g.id}`).emit('game:over', {
     game: snapshot,
-    ratingDelta: {
-      white: Math.round(whiteRatingAfter - whiteRatingBefore),
-      black: Math.round(blackRatingAfter - blackRatingBefore),
-    },
+    ratingDelta: g.ratingChanges ? {
+      white: g.ratingChanges.white.after - g.ratingChanges.white.before,
+      black: g.ratingChanges.black.after - g.ratingChanges.black.before,
+    } : null,
     coinRewards,
   });
   io.emit('lobby:live_games', listLiveGamesSummary());

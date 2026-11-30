@@ -9,7 +9,7 @@ const SOUND_ASSETS = [
   '/sounds/game-end.wav',
   '/sounds/low-time.wav',
 ];
-const CACHE_VERSION = 'farzin-v4-20261130';
+const CACHE_VERSION = 'farzin-v6-results';
 const IMAGE_CACHE = 'farzin-images-v1';
 
 const SHELL_ASSETS = [
@@ -23,7 +23,8 @@ const SHELL_ASSETS = [
   '/frames/samarkand-turquoise.png',
   '/frames/cyber-neon.png',
   '/frames/pixel-emerald.png',
-  '/ranks/image-1.png', '/ranks/image-2.png', '/ranks/image-3.png', '/ranks/image-4.png', '/ranks/image-5.png',
+  '/ranks/normalized/image-1.png', '/ranks/normalized/image-2.png', '/ranks/normalized/image-3.png', '/ranks/normalized/image-4.png', '/ranks/normalized/image-5.png',
+  ...['chessnut', 'fantasy', 'spatial', 'celtic'].flatMap((theme) => ['w', 'b'].flatMap((color) => ['P', 'R', 'N', 'B', 'Q', 'K'].map((piece) => `/pieces/${theme}/${color}${piece}.svg`))),
   ...SOUND_ASSETS,
 ];
 

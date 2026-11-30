@@ -77,7 +77,10 @@ test('authoritative game acknowledges legal and rejected moves and resynchronize
     assert.equal((await ack(black, 'game:draw_respond', { gameId: match.gameId, accept: false })).ok, true);
     const over = event(black, 'game:over');
     assert.equal((await ack(white, 'game:resign', { gameId: match.gameId })).ok, true);
-    assert.equal((await over).game.termination, 'resignation');
+    const result = await over;
+    assert.equal(result.game.termination, 'resignation');
+    assert.equal(result.ratingDelta, null);
+    assert.equal(result.game.ratingChanges, null);
     const analysisUrl = `http://127.0.0.1:${port}/api/games/history/${match.gameId}/analysis`;
     const initial = await fetch(analysisUrl);
     assert.equal(initial.status, 202);

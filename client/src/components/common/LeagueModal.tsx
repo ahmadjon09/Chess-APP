@@ -26,7 +26,7 @@ export const LeagueModal: React.FC<{ rank?: MonthlyRank; lang: Language; offline
   const { current, visible, next, percent } = leagueView(rank);
   return <Dialog.Root>
     <Dialog.Trigger asChild><button type="button" className="w-full flex items-center gap-3 rounded-2xl apk-surface p-3 text-left transition hover:bg-[var(--bg-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#81B64C]">
-      <BackgroundImage src={`/ranks/image-${rank ? tiers[current].image : 1}.png`} className="h-12 w-12 shrink-0" />
+      <BackgroundImage src={`/ranks/normalized/image-${rank ? tiers[current].image : 1}.png`} className="h-12 w-12 shrink-0" />
       <span className="min-w-0 flex-1"><span className="block text-sm font-black txt-primary">{text.title}</span><span className="block text-xs txt-muted">{rank ? `${tiers[current].names[i]} · ${rank.points} ${text.points}` : text.hint}{offline ? ` · ${text.cached}` : ''}</span></span><LuChevronRight className="h-5 w-5 txt-muted" />
     </button></Dialog.Trigger>
     <Dialog.Portal><Dialog.Overlay className="fixed inset-0 z-[100] bg-black/70" /><Dialog.Content className="fixed left-1/2 top-1/2 z-[101] flex max-h-[90dvh] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl apk-surface shadow-2xl focus:outline-none">
@@ -34,7 +34,7 @@ export const LeagueModal: React.FC<{ rank?: MonthlyRank; lang: Language; offline
       <div className="space-y-3 overflow-y-auto p-4">
         {!rank && <p className="rounded-xl apk-elevated p-3 text-sm txt-muted">{text.login}</p>}
         {visible.map((tier, index) => <div key={tier.key} className={`flex items-center gap-3 rounded-xl border border-[var(--border-hairline)] bg-gradient-to-r ${tier.colors} p-3`}>
-          <BackgroundImage src={`/ranks/image-${tier.image}.png`} className="h-16 w-16 shrink-0" />
+          <BackgroundImage src={`/ranks/normalized/image-${tier.image}.png`} className="h-16 w-16 shrink-0" />
           <div className="min-w-0 flex-1"><div className="flex items-center gap-2 text-sm font-black txt-primary">{tier.names[i]} {rank && index > 0 && <LuLockKeyhole className="h-3.5 w-3.5 txt-muted" />}</div><div className="mt-1 text-xs txt-muted">{rank && index === 0 ? text.you : `${tier.points} ${text.points}`}</div>
           {rank && index === 0 && <div className="mt-2"><div className="h-1.5 overflow-hidden rounded-full bg-black/20"><div className="h-full rounded-full bg-[#81B64C]" style={{ width: `${percent}%` }} /></div><div className="mt-1 text-[11px] txt-secondary">{next ? `${rank.points} / ${next.points} · ${text.next}: ${next.names[i]}` : `${rank.points} ${text.points} · MAX`}</div></div>}</div>
         </div>)}
