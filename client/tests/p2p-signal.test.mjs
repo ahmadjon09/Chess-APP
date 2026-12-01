@@ -90,3 +90,52 @@ test('decodeSignal remains backwards compatible with legacy v1 Base64 JSON and n
   assert.equal(decoded.timeControl, '5+0');
   assert.ok(!/(?<!\r)\n/.test(decoded.sdp), 'Legacy LF SDP should be normalized to CRLF');
 });
+
+test('QR gathering retains a delayed hotspot candidate and does not advertise trickle ICE', async () => {
+  const mod = await loadP2PModule();
+  const original = globalThis.RTCPeerConnection;
+  class Peer extends EventTarget {
+    iceGatheringState = 'new';
+    localDescription = null;
+    createDataChannel() { return { readyState: 'connecting', close() {} }; }
+    async createOffer() { return { type: 'offer', sdp: SAMPLE_OFFER_SDP }; }
+    async setLocalDescription(offer) {
+      this.localDescription = offer;
+      this.iceGatheringState = 'gathering';
+      setTimeout(() => {
+        this.localDescription = { ...offer, sdp: offer.sdp + 'a=candidate:444 1 udp 2122260222 192.168.88.1 50001 typ host\r\n' };
+        this.iceGatheringState = 'complete';
+        this.dispatchEvent(new Event('icegatheringstatechange'));
+      }, 1900);
+    }
+    close() {}
+  }
+  globalThis.RTCPeerConnection = Peer;
+  const bridge = new mod.LocalP2PBridge();
+  try {
+    const token = await bridge.createHostOffer('Host', 'w', 'untimed');
+    const decoded = mod.decodeSignal(token);
+    assert.match(decoded.sdp, /192\.168\.88\.1 50001/);
+    assert.doesNotMatch(decoded.sdp, /ice-options:trickle/);
+    assert.match(decoded.sdp, /a=end-of-candidates/);
+  } finally { bridge.close(); globalThis.RTCPeerConnection = original; }
+});
+
+test('no-candidate offline session reports an error rather than sharing an unusable QR', async () => {
+  const mod = await loadP2PModule();
+  const original = globalThis.RTCPeerConnection;
+  class Peer extends EventTarget {
+    iceGatheringState = 'complete';
+    localDescription = null;
+    createDataChannel() { return { readyState: 'connecting', close() {} }; }
+    async createOffer() { return { type: 'offer', sdp: SAMPLE_OFFER_SDP.split('\r\n').filter(l => !l.startsWith('a=candidate:')).join('\r\n') }; }
+    async setLocalDescription(offer) { this.localDescription = offer; }
+    close() {}
+  }
+  globalThis.RTCPeerConnection = Peer;
+  const bridge = new mod.LocalP2PBridge();
+  try {
+    await assert.rejects(bridge.createHostOffer('Host', 'w', 'untimed'), /NO_LOCAL_CANDIDATES/);
+    assert.equal(bridge.pc, null);
+  } finally { bridge.close(); globalThis.RTCPeerConnection = original; }
+});

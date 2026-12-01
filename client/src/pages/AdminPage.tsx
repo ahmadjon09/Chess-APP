@@ -893,6 +893,7 @@ export const AdminPage: React.FC = () => {
                       {report.reporterUsername} · {new Date(report.createdAt).toLocaleString()}
                     </div>
                   </div>
+                  {report.gameId && <button type="button" className="btn-chess-secondary rounded-lg px-3 py-2 text-xs font-bold" onClick={() => navigate(`/game/${encodeURIComponent(report.gameId!)}/review`)}>{lang === 'uz' ? 'O‘yinni ko‘rish' : lang === 'ru' ? 'Смотреть партию' : 'View game'}</button>}
                   {report.status === 'pending' && (
                     <div className="flex shrink-0 gap-2">
                       <button

@@ -28,12 +28,14 @@ export const LocalConnectionModal: React.FC = () => {
   const bind = (side: 'w' | 'b', name: string) => {
     activeLocalP2P.onConnected = () => { localSession.side = side; localSession.peerName = name; leavingForGame.current = true; navigate('/game/p2p', { replace: true }); };
     activeLocalP2P.onError = () => { setWaiting(false); setError(t.localModal.iceFailed); };
+    if (activeLocalP2P.dc?.readyState === 'open') activeLocalP2P.onConnected();
   };
   const create = async () => {
     const request = generation.current;
     setBusy(true); setError('');
+    bind(color, t.status.guest);
     try { const token = await activeLocalP2P.createHostOffer(user?.displayName || t.status.guest, color, 'untimed'); if (request !== generation.current) { activeLocalP2P.close(); return; } bind(color, t.status.guest); setCode(token); }
-    catch { setError(t.localModal.iceFailed); } finally { setBusy(false); }
+    catch (err) { setError(err instanceof Error && err.message === 'NO_LOCAL_CANDIDATES' ? (lang === 'uz' ? 'Lokal tarmoq manzili topilmadi. Wi-Fi/hotspotni va brauzerning lokal tarmoq ruxsatini tekshiring; VPNni o‘chiring.' : lang === 'ru' ? 'Нет адреса локальной сети. Проверьте Wi-Fi/точку доступа, разрешение локальной сети и отключите VPN.' : 'No local network candidates. Check Wi-Fi/hotspot and browser local network permission; disable VPN.') : t.localModal.iceFailed); } finally { setBusy(false); }
   };
   const submit = async (value = input) => {
     if (!value.trim() || busy || value.length > 12000) return;

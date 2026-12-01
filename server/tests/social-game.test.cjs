@@ -10,7 +10,7 @@ const { io } = require('socket.io-client');
 const event = (socket, name, timeout = 5000) => new Promise((resolve, reject) => { const timer = setTimeout(() => reject(new Error(`Timed out ${name}`)), timeout); socket.once(name, (value) => { clearTimeout(timer); resolve(value); }); });
 const ack = (socket, name, value) => new Promise((resolve, reject) => socket.timeout(5000).emit(name, value, (err, result) => err ? reject(err) : resolve(result)));
 async function freePort() { const s = net.createServer(); await new Promise((r) => s.listen(0, '127.0.0.1', r)); const p = s.address().port; await new Promise((r) => s.close(r)); return p; }
-test('friends, targeted invites, no-move abort, bans and required country', { timeout: 45000 }, async () => {
+test('friends, targeted invites, no-move abort, bans and required country', { timeout: 95000 }, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'farzin-social-')); const root = path.resolve(__dirname, '..');
   for (const f of ['server.js','accountSql.js','sqlAutoMerge.js','schema.sql','gifUtils.js','avatarStorage.js','gameAnalysis.js', 'mongoAnalysis.js', 'chatStore.js']) fs.copyFileSync(path.join(root, f), path.join(dir, f));
   fs.symlinkSync(path.join(root, 'node_modules'), path.join(dir, 'node_modules'), 'dir');
@@ -69,6 +69,20 @@ test('friends, targeted invites, no-move abort, bans and required country', { ti
     assert.ok(friend.equippedFrame?.imageUrl); assert.ok(friend.equippedEffect); assert.ok(friend.monthlyRank);
     const connect = async (token) => { const s = io(`http://127.0.0.1:${port}`, { transports: ['websocket'], auth: { token }, reconnection: false }); sockets.push(s); await event(s, 'connect'); return s; };
     const sa = await connect(a.accessToken), sb = await connect(b.accessToken); let sc = await connect(c.accessToken);
+    const incomingDm = event(sb, 'chat:message');
+    const sentDm = await http(`/api/chats/${b.user.id}/messages`, 'POST', { text: 'Read receipt check' }, a.accessToken);
+    assert.equal(sentDm.status, 201);
+    const liveDm = await incomingDm;
+    const historyDm = await http(`/api/chats/${a.user.id}/messages`, 'GET', null, b.accessToken);
+    assert.equal(historyDm.body.messages.at(-1).id, liveDm.id);
+    assert.equal(historyDm.body.messages.at(-1).read, false);
+    const receipt = event(sa, 'chat:read');
+    const ownUpdate = event(sb, 'chat:updated');
+    assert.equal((await http(`/api/chats/${a.user.id}/read`, 'POST', {}, b.accessToken)).body.count, 1);
+    assert.equal((await receipt).by, b.user.id); await ownUpdate;
+    const persistedDm = await http(`/api/chats/${b.user.id}/messages`, 'GET', null, a.accessToken);
+    assert.equal(persistedDm.body.messages.at(-1).read, true);
+
     assert.equal((await ack(sa, 'challenge:friend', { userId: c.user.id })).reason, 'FRIENDS_ONLY');
     const directEvent = event(sc, 'challenge:incoming');
     assert.equal((await ack(sa, 'challenge:player', { userId: c.user.id })).ok, true);
@@ -96,9 +110,9 @@ test('friends, targeted invites, no-move abort, bans and required country', { ti
     const both = Promise.all([event(sa, 'match:found'), event(sb, 'match:found')]); sb.emit('challenge:accept', { code: invite.code });
     const [match] = await both; assert.equal(match.game.white.isAdmin, undefined); assert.equal(match.game.black.isAdmin, undefined);
     const liveListing = await http('/api/games/live'); assert.equal(liveListing.status, 200); assert.equal(liveListing.body.games.some(game => game.id === match.gameId), false);
-    assert.equal(match.game.moves.length, 0); assert.ok(match.game.firstMoveRemainingMs > 0);
+    assert.equal(match.game.moves.length, 0); assert.ok(match.game.firstMoveRemainingMs > 58000 && match.game.firstMoveRemainingMs <= 60000);
     assert.equal((await http(`/api/admin/users/${b.user.id}`, 'DELETE', null, a.accessToken)).status, 409);
-    const over = event(sa, 'game:over', 20000); const payload = await over;
+    const over = event(sa, 'game:over', 65000); const payload = await over;
     assert.equal(payload.game.status, 'aborted'); assert.equal(payload.game.termination, 'no_first_move'); assert.equal(payload.game.result, '*');
     assert.equal((await ack(sa, 'game:move', { gameId: match.gameId, from: 'e2', to: 'e4' })).ok, false);
     const created = event(sa, 'challenge:created'); sa.emit('challenge:create', { color: 'white', timeControl: '5+0', rated: true }); const ratedRoom = await created;

@@ -1,3 +1,4 @@
+import { useChatNotifications } from '../utils/useChatNotifications';
 import React, { useEffect, useState } from 'react';
 import useSWR from 'swr';
 import { useNavigate } from 'react-router-dom';
@@ -16,6 +17,7 @@ import { FriendsChat } from '../components/social/FriendsChat';
 type Friend = { id: string; status: 'pending' | 'accepted'; incoming: boolean; user: { id: string; username: string; displayName: string; avatarUrl: string | null; rating: number; isBanned: boolean; country?: string; monthlyRank?: MonthlyRank; equippedFrame: ShopItem | null; equippedEffect: ShopItem | null; equippedAvatar: ShopItem | null } };
 export const FriendsPage: React.FC = () => {
   const { user, loading: authLoading } = useAuth(); const { socket, connected } = useSocket(); const { t, lang } = useSettings(); const { pushToast } = useToast(); const navigate = useNavigate();
+  const { unread, unreadConversations } = useChatNotifications();
   const [name, setName] = useState(''); const [busy, setBusy] = useState('');
   const [view, setView] = useState<'friends' | 'chat'>('friends');
   const { data, mutate, error } = useSWR<{ friends: Friend[] }>(user ? (['/api/friends', user.id] as const) : null, { refreshInterval: 120000, keepPreviousData: false });
@@ -46,12 +48,13 @@ export const FriendsPage: React.FC = () => {
           onClick={() => setView('chat')}
           className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 transition ${view === 'chat' ? 'bg-[#81B64C] text-white' : 'txt-muted hover:txt-primary'}`}
         >
-          <RiChat1Line className="h-3.5 w-3.5" /> {t.chat.title}
+          <RiChat1Line className="h-3.5 w-3.5" /> {t.chat.title}{unread > 0 && ` (${unread})`}
         </button>
       </div>
     </div>
     {view === 'chat' ? <FriendsChat /> : <>
       <form onSubmit={request} className="flex gap-2 rounded-xl apk-surface p-4"><input required maxLength={20} value={name} onChange={(e) => setName(e.target.value)} placeholder={t.auth.username} className="min-w-0 flex-1 rounded-lg apk-input px-3 py-2" /><button type="submit" disabled={!!busy} className="btn-chess-primary rounded-lg px-3 text-xs font-bold">{text.add}</button></form>
+      {unreadConversations.length > 0 && <section className="rounded-xl apk-surface p-4 space-y-2"><h2 className="font-bold">{text.notifications} · {t.chat.title} ({unread})</h2>{unreadConversations.map(c => <button type="button" key={c.user.id} onClick={() => setView('chat')} className="block w-full rounded-lg apk-elevated p-3 text-left text-sm"><strong>{c.user.displayName} ({c.unread})</strong><span className="block truncate txt-muted">{c.lastMessage?.text}</span></button>)}</section>}
       <FriendsSection title={<><RiNotification3Line className="text-amber-500" />{text.notifications}{!listLoading && !listError && ` (${pending.length})`}</>} loading={listLoading} error={listError} loadingLabel={t.common.loading} retryLabel={`${t.common.error} · ${t.common.retry}`} emptyLabel="-" onRetry={() => void mutate()}>{pending.map(render)}</FriendsSection>
       <FriendsSection title={text.title} loading={listLoading} error={listError} loadingLabel={t.common.loading} retryLabel={`${t.common.error} · ${t.common.retry}`} emptyLabel={text.empty} onRetry={() => void mutate()}>{rest.map(render)}</FriendsSection>
     </>}

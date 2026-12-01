@@ -227,7 +227,6 @@ function reconstructSdpFromFields(fields: string[]): string {
     'c=IN IP4 0.0.0.0',
     `a=ice-ufrag:${ufrag}`,
     `a=ice-pwd:${pwd}`,
-    'a=ice-options:trickle',
     `a=fingerprint:${fp}`,
     `a=setup:${setup}`,
     `a=mid:${cleanMid}`,
@@ -256,6 +255,7 @@ function reconstructSdpFromFields(fields: string[]): string {
     });
   }
 
+  lines.push('a=end-of-candidates');
   return lines.join('\r\n') + '\r\n';
 }
 
@@ -356,41 +356,24 @@ function analyzeSdpDiagnostics(sdp: string): P2PDiagnostics {
   };
 }
 
-function waitIceGatheringComplete(pc: RTCPeerConnection, hardTimeoutMs = 1800): Promise<void> {
+// QR signaling is non-trickle: every candidate must be collected BEFORE the
+// code is shown. A short first-candidate grace period loses slower hotspot
+// interfaces and cannot send the missing candidates later without a server.
+function waitIceGatheringComplete(pc: RTCPeerConnection, hardTimeoutMs = 8000): Promise<void> {
   if (pc.iceGatheringState === 'complete') return Promise.resolve();
   return new Promise((resolve) => {
-    let settled = false;
-    let hostGraceTimer: ReturnType<typeof setTimeout> | null = null;
     const finish = () => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(hardTimer);
-      if (hostGraceTimer) clearTimeout(hostGraceTimer);
+      clearTimeout(timer);
       pc.removeEventListener('icegatheringstatechange', onState);
       pc.removeEventListener('icecandidate', onCandidate);
       resolve();
     };
-    const hardTimer = setTimeout(finish, hardTimeoutMs);
-    const onState = () => {
-      if (pc.iceGatheringState === 'complete') finish();
-    };
-    const onCandidate = (ev: RTCPeerConnectionIceEvent) => {
-      if (!ev.candidate) {
-        finish();
-        return;
-      }
-      // Once a local candidate exists, cap STUN wait at 850ms so offline hotspots don't stall.
-      if (!hostGraceTimer) {
-        hostGraceTimer = setTimeout(finish, 850);
-      }
-      if (ev.candidate.candidate.includes(' typ srflx ')) {
-        // STUN succeeded - wait briefly for remaining interfaces, then finish fast.
-        if (hostGraceTimer) clearTimeout(hostGraceTimer);
-        hostGraceTimer = setTimeout(finish, 200);
-      }
-    };
+    const onState = () => { if (pc.iceGatheringState === 'complete') finish(); };
+    const onCandidate = (ev: RTCPeerConnectionIceEvent) => { if (!ev.candidate) finish(); };
+    const timer = setTimeout(finish, hardTimeoutMs);
     pc.addEventListener('icegatheringstatechange', onState);
     pc.addEventListener('icecandidate', onCandidate);
+    onState();
   });
 }
 
@@ -482,10 +465,14 @@ export class LocalP2PBridge {
 
     const offer = await pc.createOffer();
     await pc.setLocalDescription(offer);
-    await waitIceGatheringComplete(pc, 1800);
+    await waitIceGatheringComplete(pc);
 
     const sdp = pc.localDescription?.sdp || offer.sdp || '';
     this.lastDiagnostics = analyzeSdpDiagnostics(sdp);
+    if (!this.lastDiagnostics.candidateCount) {
+      this.close();
+      throw new Error('NO_LOCAL_CANDIDATES');
+    }
     return encodeOfferSignal(sdp, hostName, hostColor, timeControl);
   }
 
@@ -504,10 +491,14 @@ export class LocalP2PBridge {
     await pc.setRemoteDescription({ type: 'offer', sdp: parsed.sdp });
     const answer = await pc.createAnswer();
     await pc.setLocalDescription(answer);
-    await waitIceGatheringComplete(pc, 1800);
+    await waitIceGatheringComplete(pc);
 
     const sdp = pc.localDescription?.sdp || answer.sdp || '';
     this.lastDiagnostics = analyzeSdpDiagnostics(sdp);
+    if (!this.lastDiagnostics.candidateCount) {
+      this.close();
+      throw new Error('NO_LOCAL_CANDIDATES');
+    }
     const answerToken = encodeAnswerSignal(sdp);
     return {
       answerToken,

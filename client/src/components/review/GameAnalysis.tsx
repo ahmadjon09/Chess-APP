@@ -13,8 +13,10 @@ interface AnalysisResponse {
 export function useGameAnalysis(gameId: string | null): AnalysisResponse | undefined {
   const { data, error } = useSWR<AnalysisResponse>(gameId ? `/api/games/history/${encodeURIComponent(gameId)}/analysis` : null, {
     refreshInterval: (latest) => latest?.status === 'pending' ? 10000 : 0,
-    shouldRetryOnError: false,
-    revalidateOnFocus: false,
+    shouldRetryOnError: true,
+    errorRetryInterval: 15000,
+    errorRetryCount: 4,
+    revalidateOnFocus: true,
   });
   return error ? { status: 'error' } : data;
 }
@@ -22,7 +24,7 @@ export function useGameAnalysis(gameId: string | null): AnalysisResponse | undef
 export const GameAnalysisBadge: React.FC<{ data?: AnalysisResponse; ply: number }> = ({ data, ply }) => {
   const { lang } = useSettings();
   if (!data) return null;
-  if (data.status === 'pending') return <div className="text-xs txt-muted" role="status">{lang === 'uz' ? 'Tahlil navbatda; faol o‘yinlar tugagach boshlanadi…' : lang === 'ru' ? 'Анализ в очереди; начнётся после активных игр…' : 'Analysis queued; starts after active games finish…'}</div>;
+  if (data.status === 'pending') return <div className="text-xs txt-muted" role="status">{lang === 'uz' ? 'O‘yin tahlil qilinmoqda…' : lang === 'ru' ? 'Идёт анализ партии…' : 'Analyzing game…'}</div>;
   if (data.status === 'error') return <div className="text-xs text-rose-500" role="status">{lang === 'uz' ? 'Tahlil hozircha mavjud emas. Keyinroq qayta urinib ko‘ring.' : lang === 'ru' ? 'Анализ временно недоступен. Попробуйте позже.' : 'Analysis is temporarily unavailable. Please try again later.'}</div>;
   const annotation = data.analysis?.annotations.find((item) => item.ply === ply);
   const labels: Record<MoveKind, [string, string, string]> = {
