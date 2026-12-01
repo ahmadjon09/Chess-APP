@@ -377,7 +377,7 @@ export const GameScreen: React.FC = () => {
   // Smooth local clock countdown for Online Room
   useEffect(() => {
     if (!connected || !onlineState || onlineState.status !== 'active') return;
-    if (onlineState.moves.length < 2) return;
+    if (onlineState.moves.length < 1) return;
     if (onlineState.turn === 'w' ? onlineState.whiteDisconnected : onlineState.blackDisconnected) return;
     const timer = window.setInterval(() => {
       setDisplayClocks((prev) => {
@@ -618,7 +618,7 @@ export const GameScreen: React.FC = () => {
         )}
         {onlineState?.status === 'active' && onlineState.moves.length === 0 && onlineState.firstMoveRemainingMs != null && <FirstMoveNotice remainingMs={onlineState.firstMoveRemainingMs} lang={lang} />}
         {onlineState?.status === 'aborted' && onlineState.termination === 'no_first_move' && (
-          <div role="alert" className="rounded-lg border border-amber-500/40 bg-amber-500/15 p-3 text-sm font-bold text-amber-500">{lang === 'uz' ? 'Oq 15 soniyada yurmagani uchun o‘yin bekor qilindi.' : lang === 'ru' ? 'Игра отменена: белые не сделали первый ход за 15 секунд.' : 'Game aborted: White did not move within 15 seconds.'}</div>
+          <div role="alert" className="rounded-lg border border-amber-500/40 bg-amber-500/15 p-3 text-sm font-bold text-amber-500">{lang === 'uz' ? 'Oq 60 soniyada yurmagani uchun o‘yin bekor qilindi.' : lang === 'ru' ? 'Игра отменена: белые не сделали первый ход за 60 секунд.' : 'Game aborted: White did not move within 60 seconds.'}</div>
         )}
         {opponentDisconnected && (
           <div role="status" className="flex items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/15 px-3 py-2 text-xs font-bold text-amber-500">

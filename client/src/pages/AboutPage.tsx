@@ -1,6 +1,5 @@
 import React from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { FaChessPawn } from 'react-icons/fa6';
 import { RiQrCodeLine, RiRobot2Fill, RiSmartphoneLine, RiSwordFill } from 'react-icons/ri';
 import { useSettings } from '../context/SettingsContext';
 
@@ -82,9 +81,7 @@ export const AboutPage: React.FC = () => {
   return (
     <div className="space-y-5 max-w-3xl mx-auto">
       <div className="rounded-xl apk-surface p-6 text-center space-y-3">
-        <div className="h-12 w-12 mx-auto rounded-lg bg-[#81B64C] border-b-[3px] border-[#45753C] flex items-center justify-center">
-          <FaChessPawn className="h-6 w-6 text-white" />
-        </div>
+        <img src="/icons/farzin-mark.png" alt="" className="h-12 w-12 mx-auto object-contain" />
         <h1 className="text-2xl sm:text-3xl font-black txt-primary">{t.appName}</h1>
         <p className="text-sm txt-muted">{t.tagline}</p>
         <div className="flex flex-wrap justify-center gap-2 pt-2">

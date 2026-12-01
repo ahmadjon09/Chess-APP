@@ -56,10 +56,13 @@ test('authoritative game acknowledges legal and rejected moves and resynchronize
     const state = event(black, 'game:state');
     assert.equal((await ack(white, 'game:move', { gameId: match.gameId, from: 'e2', to: 'e4' })).ok, true);
     assert.equal((await state).game.moves[0].san, 'e4');
+    await new Promise(resolve => setTimeout(resolve, 300));
     const invalid = await ack(white, 'game:move', { gameId: match.gameId, from: 'd2', to: 'd4' });
     assert.equal(invalid.ok, false);
     assert.equal(invalid.reason, 'NOT_YOUR_TURN');
     assert.equal(invalid.game.moves.length, 1);
+    assert.ok(invalid.game.blackMs < match.game.blackMs - 200, 'Black clock starts after White moves, before Black first move');
+    assert.equal(invalid.game.whiteMs, match.game.whiteMs);
     const incomingChat = event(black, 'game:chat_message');
     const chat = await ack(white, 'game:chat', { gameId: match.gameId, text: 'Hello <world>', clientId: 'test-1' });
     assert.equal(chat.ok, true);

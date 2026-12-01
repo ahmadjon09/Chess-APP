@@ -3150,7 +3150,7 @@ app.get('/api/chats/:userId/messages', requireAuth, async (req, res) => {
     const before = req.query.before != null && Number.isFinite(Number(req.query.before)) ? Number(req.query.before) : null;
     const limit = Math.min(60, Math.max(5, Number(req.query.limit) || 30));
     const messages = await chatStore.getMessages(conversationIdFor(req.user.id, peer.id), before, limit);
-    res.json({ messages, peer: { id: peer.id, username: peer.username, displayName: peer.displayName, avatarUrl: peer.avatarUrl || null } });
+    res.json({ messages: messages.map(m => ({ ...m, id: `${m.conversation}:${m.seq}` })), peer: { id: peer.id, username: peer.username, displayName: peer.displayName, avatarUrl: peer.avatarUrl || null } });
   } catch (err) { console.error('[CHAT MESSAGES]', err.message); res.status(500).json({ error: 'INTERNAL_ERROR' }); }
 });
 
@@ -3158,8 +3158,10 @@ app.post('/api/chats/:userId/read', requireAuth, async (req, res) => {
   try {
     const peer = await loadChatPeer(req.user.id, req.params.userId);
     if (!peer) return res.status(404).json({ error: 'CONVERSATION_NOT_FOUND' });
-    const count = await chatStore.markRead(req.user.id, peer.id);
-    io.to(`user:${peer.id}`).emit('chat:read', { by: req.user.id });
+    const through = Date.now();
+    const count = await chatStore.markRead(req.user.id, peer.id, through);
+    io.to(`user:${peer.id}`).emit('chat:read', { by: req.user.id, through });
+    io.to(`user:${req.user.id}`).emit('chat:updated');
     res.json({ ok: true, count });
   } catch (err) { console.error('[CHAT READ]', err.message); res.status(500).json({ error: 'INTERNAL_ERROR' }); }
 });
@@ -3656,8 +3658,8 @@ const challengeRooms = new Map(); // code -> ChallengeRoom
 const matchmakingQueues = new Map(); // timeControl -> Array<QueueEntry>
 const GAME_RECONNECT_GRACE_MS = 5 * 60 * 1000;
 
-// A single bounded Stockfish child per server process, suspended while live
-// games are active. Aborting kills the child, rather than orphaning CPU work.
+// One bounded, single-threaded Stockfish child per server process.
+// Finished-game analysis must not wait for unrelated live games.
 const analysisQueue = new Map();
 const analysisFailures = new Map();
 let analysisJob = null;
@@ -3674,7 +3676,6 @@ function scheduleGameAnalysis() {
   if (analysisStopping || analysisTimer || analysisJob || !analysisQueue.size) return;
   analysisTimer = setTimeout(async () => {
     analysisTimer = null;
-    if ([...liveGames.values()].some((g) => g.status === 'active')) { scheduleGameAnalysis(); return; }
     const [id, { pgn, endedAt }] = analysisQueue.entries().next().value;
     analysisQueue.delete(id);
     const controller = new AbortController();
@@ -3700,13 +3701,8 @@ function scheduleGameAnalysis() {
       analysisJob = null;
       scheduleGameAnalysis();
     }
-  }, 5000);
+  }, 100);
   analysisTimer.unref();
-}
-function pauseAnalysisForLiveGame() {
-  if (!analysisJob) return;
-  analysisJob.paused = true;
-  analysisJob.controller.abort();
 }
 
 
@@ -3732,7 +3728,7 @@ function resolveAndBindLiveGamePlayerSide(game, socket) {
   if (previousSocketId && previousSocketId !== socket.id) {
     io.sockets.sockets.get(previousSocketId)?.leave(`game:${game.id}`);
   }
-  if (game.status === 'active' && wasDisconnected && game.turn === side && game.moves.length >= 2) {
+  if (game.status === 'active' && wasDisconnected && game.turn === side && game.moves.length >= 1) {
     game.lastMoveAt = Date.now();
   }
   game[socketIdKey] = socket.id;
@@ -3751,7 +3747,7 @@ function resolveAndBindLiveGamePlayerSide(game, socket) {
 }
 
 function pauseLiveGameClockForDisconnect(game, side, now) {
-  if (game.status !== 'active' || game.moves.length < 2 || game.turn !== side) return;
+  if (game.status !== 'active' || game.moves.length < 1 || game.turn !== side) return;
   const elapsed = Math.max(0, now - game.lastMoveAt);
   if (side === 'w') game.whiteMs = Math.max(0, game.whiteMs - elapsed);
   else game.blackMs = Math.max(0, game.blackMs - elapsed);
@@ -3805,7 +3801,7 @@ function serializeLiveGame(g) {
   let whiteMs = g.whiteMs;
   let blackMs = g.blackMs;
   const activeTurnDisconnected = g.turn === 'w' ? g.whiteDisconnectedAt : g.blackDisconnectedAt;
-  if (g.status === 'active' && g.moves.length >= 2 && !activeTurnDisconnected) {
+  if (g.status === 'active' && g.moves.length >= 1 && !activeTurnDisconnected) {
     const elapsed = Math.max(0, now - g.lastMoveAt);
     if (g.turn === 'w') whiteMs = Math.max(0, whiteMs - elapsed);
     else blackMs = Math.max(0, blackMs - elapsed);
@@ -3843,7 +3839,7 @@ function serializeLiveGame(g) {
     chat: g.chat.slice(-60),
     createdAt: g.createdAt,
     endedAt: g.endedAt,
-    firstMoveRemainingMs: g.status === 'active' && g.moves.length === 0 ? Math.max(0, 15000 - (now - new Date(g.createdAt).getTime())) : null,
+    firstMoveRemainingMs: g.status === 'active' && g.moves.length === 0 ? Math.max(0, 60000 - (now - new Date(g.createdAt).getTime())) : null,
   };
 }
 
@@ -3900,7 +3896,6 @@ async function recoverLiveGame(id, socket) {
       const game = { ...saved, chess, spectators: new Set(), whiteSocketId: null, blackSocketId: null,
         whiteDisconnectedAt: now, blackDisconnectedAt: now, lastMoveAt: now };
       liveGames.set(id, game);
-      pauseAnalysisForLiveGame();
       console.log(`[REDIS] Recovered active game ${id} after restart`);
       return game;
     } catch (err) {
@@ -3992,7 +3987,6 @@ async function createAndStartLiveGame({ whitePlayer, blackPlayer, mode, timeCont
     endedAt: null,
   };
   liveGames.set(id, game);
-  pauseAnalysisForLiveGame();
   await mirrorLiveGameToRedis(game);
   io.emit('lobby:live_games', listLiveGamesSummary());
   return game;
@@ -4502,15 +4496,15 @@ io.on('connection', (socket) => {
     }
 
     const now = Date.now();
-    if (g.moves.length === 0 && now - new Date(g.createdAt).getTime() >= 15000) {
+    if (g.moves.length === 0 && now - new Date(g.createdAt).getTime() >= 60000) {
       await finalizeLiveGame(g, '*', 'no_first_move');
       return rejectMove('GAME_NOT_ACTIVE', g, playerSide);
     }
-    const thinkMs = g.moves.length >= 2 ? Math.max(0, now - g.lastMoveAt) : 0;
+    const thinkMs = g.moves.length >= 1 ? Math.max(0, now - g.lastMoveAt) : 0;
 
     // Validate the clock before the move, but do not deduct elapsed time on an
     // illegal move: lastMoveAt is unchanged, so doing so would charge it twice.
-    if (g.moves.length >= 2) {
+    if (g.moves.length >= 1) {
       const remaining = playerSide === 'w' ? g.whiteMs : g.blackMs;
       if (remaining <= thinkMs) {
         if (playerSide === 'w') g.whiteMs = 0;
@@ -4531,7 +4525,7 @@ io.on('connection', (socket) => {
       return rejectMove('ILLEGAL_MOVE', g, playerSide);
     }
 
-    if (g.moves.length >= 2) {
+    if (g.moves.length >= 1) {
       if (playerSide === 'w') g.whiteMs = Math.max(0, g.whiteMs - thinkMs) + g.incMs;
       else g.blackMs = Math.max(0, g.blackMs - thinkMs) + g.incMs;
     }
@@ -4849,9 +4843,9 @@ const clockSweeperTimer = setInterval(async () => {
   for (const g of liveGames.values()) {
     if (g.status !== 'active') continue;
 
-    // Only the very first move has a 15 second deadline; an unstarted game is
+    // Only the very first move has a 60 second deadline; an unstarted game is
     // aborted without rating or rewards, even if the white player disconnected.
-    if (g.moves.length === 0 && now - new Date(g.createdAt).getTime() >= 15000) {
+    if (g.moves.length === 0 && now - new Date(g.createdAt).getTime() >= 60000) {
       await finalizeLiveGame(g, '*', 'no_first_move');
       continue;
     }
@@ -4868,7 +4862,7 @@ const clockSweeperTimer = setInterval(async () => {
 
     // The active player's clock is paused while that player is disconnected.
     const activeTurnDisconnected = g.turn === 'w' ? g.whiteDisconnectedAt : g.blackDisconnectedAt;
-    if (g.moves.length >= 2 && !activeTurnDisconnected) {
+    if (g.moves.length >= 1 && !activeTurnDisconnected) {
       const elapsed = now - g.lastMoveAt;
       if (g.turn === 'w' && g.whiteMs - elapsed <= 0) {
         g.whiteMs = 0;

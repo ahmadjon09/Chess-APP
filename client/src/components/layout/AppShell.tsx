@@ -1,3 +1,4 @@
+import { useChatNotifications } from '../../utils/useChatNotifications';
 import { BackgroundImage } from '../common/BackgroundImage';
 import React, { useState } from 'react';
 import { NavLink, Link, useLocation, useNavigate } from 'react-router-dom';
@@ -29,6 +30,7 @@ import { GameFocusContext } from '../../context/GameFocusContext';
 
 export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user } = useAuth();
+  const { unread } = useChatNotifications();
   const { t, lang, theme, updateSettings, isOnline, canInstallPwa, promptInstallPwa } = useSettings();
   const { connected, searchingTc } = useSocket();
   const navigate = useNavigate();
@@ -101,7 +103,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                   }
                 >
                   <Icon className="h-5 w-5 shrink-0" />
-                  <span className={sidebarOpen ? 'inline' : 'hidden'}>{item.label}</span>
+                  <span className={sidebarOpen ? 'inline' : 'hidden'}>{item.label}</span>{item.to === '/friends' && unread > 0 && <span className="rounded-full bg-rose-500 px-1 text-[10px] text-white">{unread}</span>}
                 </NavLink>
               );
             })}
@@ -232,7 +234,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             </button>
             <button type="button" onClick={() => toggleMobileSidebar(false)} aria-label="Close sidebar" className="shrink-0 rounded-lg p-2 apk-elevated"><RiCloseLine className="h-5 w-5" /></button>
           </div>
-          <nav className="space-y-1">{navItems.map((item) => { const Icon = item.icon; return <NavLink key={item.to} to={item.to} end={item.matchExact} onClick={() => toggleMobileSidebar(false)} className={({ isActive }) => `flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-bold ${isActive ? 'apk-elevated text-[#81B64C]' : 'txt-secondary'}`}><Icon className="h-5 w-5" />{item.label}</NavLink>; })}
+          <nav className="space-y-1">{navItems.map((item) => { const Icon = item.icon; return <NavLink key={item.to} to={item.to} end={item.matchExact} onClick={() => toggleMobileSidebar(false)} className={({ isActive }) => `flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-bold ${isActive ? 'apk-elevated text-[#81B64C]' : 'txt-secondary'}`}><Icon className="h-5 w-5" />{item.label}{item.to === '/friends' && unread > 0 && <span className="ml-1 rounded-full bg-rose-500 px-1.5 text-[10px] text-white">{unread}</span>}</NavLink>; })}
           {user?.role === 'admin' && <NavLink to="/admin" onClick={() => toggleMobileSidebar(false)} className="flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-bold text-amber-500"><RiShieldKeyholeLine className="h-5 w-5" />{t.nav.admin}</NavLink>}</nav>
           <div className="mt-auto flex gap-2">
             <button type="button" onClick={() => { toggleMobileSidebar(false); navigate('/settings'); }} className="flex items-center gap-2 rounded-lg apk-elevated px-3 py-2 text-sm font-semibold txt-secondary"><RiSettings4Line className="h-5 w-5" />{t.nav.settings}</button>
@@ -346,7 +348,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 }
               >
                 <Icon className="h-5 w-5" />
-                <span className="truncate max-w-full px-0.5">{item.label}</span>
+                <span className="truncate max-w-full px-0.5">{item.label}{item.to === '/friends' && unread > 0 && <span className="ml-1 rounded-full bg-rose-500 px-1.5 text-[10px] text-white">{unread}</span>}</span>
               </NavLink>
             );
           })}

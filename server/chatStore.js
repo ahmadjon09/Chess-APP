@@ -40,11 +40,11 @@ class MemoryChatStore {
     if (this.messages.length > 20000) this.messages.splice(0, this.messages.length - 20000);
     return row;
   }
-  async markRead(userId, otherId) {
+  async markRead(userId, otherId, through = Date.now()) {
     const conv = conversationIdFor(userId, otherId);
     let count = 0;
     for (const m of this.messages) {
-      if (m.conversation === conv && m.to === userId && !m.read) {
+      if (m.conversation === conv && m.to === userId && !m.read && m.ts <= through) {
         m.read = true;
         count += 1;
       }
@@ -101,10 +101,10 @@ class MongoChatStore {
     await this.collection.insertOne({ ...row });
     return row;
   }
-  async markRead(userId, otherId) {
+  async markRead(userId, otherId, through = Date.now()) {
     const conv = conversationIdFor(userId, otherId);
     const res = await this.collection.updateMany(
-      { conversation: conv, to: userId, read: false },
+      { conversation: conv, to: userId, read: false, ts: { $lte: through } },
       { $set: { read: true, readAt: Date.now() } }
     );
     return res.modifiedCount || 0;

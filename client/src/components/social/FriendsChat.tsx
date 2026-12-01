@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import useSWR from 'swr';
 import { RiSendPlaneFill, RiArrowLeftLine, RiChat1Line } from 'react-icons/ri';
+import { useAuth } from '../../context/AuthContext';
 import { useSocket } from '../../context/SocketContext';
 import { useSettings } from '../../context/SettingsContext';
 import { apiFetch } from '../../utils/api';
@@ -34,6 +35,7 @@ interface ChatMessage {
   text: string;
   ts: number;
   clientId?: string;
+  read?: boolean;
 }
 
 const PAGE_SIZE = 30;
@@ -54,6 +56,7 @@ const timeLabel = (ts: number, lang: string) => {
  */
 export const FriendsChat: React.FC = () => {
   const { t, lang } = useSettings();
+  const { user } = useAuth();
   const { socket, connected } = useSocket();
   const [activeId, setActiveId] = useState<string | null>(null);
   const [mobileThread, setMobileThread] = useState(false);
@@ -72,9 +75,9 @@ export const FriendsChat: React.FC = () => {
   activeIdRef.current = activeId;
 
   // Lazy conversations: one page at a time, never the whole address book.
-  const { data, mutate, error } = useSWR<{ conversations: Conversation[] }>('/api/chats?limit=30', {
+  const { data, mutate, error } = useSWR<{ conversations: Conversation[] }>(user ? ['/api/chats?limit=30', user.id] : null, {
     refreshInterval: 30000,
-    keepPreviousData: true,
+    keepPreviousData: false,
   });
   const conversations = useMemo(() => data?.conversations || [], [data]);
 
@@ -124,7 +127,7 @@ export const FriendsChat: React.FC = () => {
       if (activeIdRef.current !== userId) return;
       setMessages(res.messages || []);
       setHasMore((res.messages || []).length >= PAGE_SIZE);
-      void apiFetch(`/api/chats/${encodeURIComponent(userId)}/read`, { method: 'POST' }).catch(() => {});
+      if (document.visibilityState === 'visible') void apiFetch(`/api/chats/${encodeURIComponent(userId)}/read`, { method: 'POST' }).catch(() => {});
       void mutate();
     } catch {
       // errors surface through the empty-state message
@@ -146,7 +149,7 @@ export const FriendsChat: React.FC = () => {
       const inActiveThread = active && (msg.from === active || msg.to === active);
       if (inActiveThread) {
         setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
-        if (msg.from === active) void apiFetch(`/api/chats/${encodeURIComponent(active)}/read`, { method: 'POST' }).catch(() => {});
+        if (msg.from === active && document.visibilityState === 'visible') void apiFetch(`/api/chats/${encodeURIComponent(active)}/read`, { method: 'POST' }).catch(() => {});
       }
       // Always refresh badges for background conversations.
       void mutate();
@@ -159,18 +162,35 @@ export const FriendsChat: React.FC = () => {
     const onPresence = ({ userId, online }: { userId: string; online: boolean }) => {
       setOnlineMap((prev) => ({ ...prev, [userId]: online }));
     };
-    const onRead = () => void mutate();
+    const onUpdated = () => { void mutate(); };
+    const onRead = ({ by, through }: { by: string; through: number }) => {
+      setMessages(prev => prev.map(m => m.to === by && m.ts <= through ? { ...m, read: true } : m));
+      void mutate();
+    };
     socket.on('chat:message', onMessage);
     socket.on('chat:typing', onTyping);
     socket.on('presence:update', onPresence);
     socket.on('chat:read', onRead);
+    socket.on('chat:updated', onUpdated);
     return () => {
       socket.off('chat:message', onMessage);
       socket.off('chat:typing', onTyping);
       socket.off('presence:update', onPresence);
       socket.off('chat:read', onRead);
+      socket.off('chat:updated', onUpdated);
     };
   }, [socket, mutate]);
+
+  useEffect(() => {
+    const markVisibleRead = () => {
+      const active = activeIdRef.current;
+      if (active && document.visibilityState === 'visible') {
+        void apiFetch(`/api/chats/${encodeURIComponent(active)}/read`, { method: 'POST' }).then(() => mutate()).catch(() => {});
+      }
+    };
+    document.addEventListener('visibilitychange', markVisibleRead);
+    return () => document.removeEventListener('visibilitychange', markVisibleRead);
+  }, [mutate]);
 
   // Keep the newest message in view.
   useEffect(() => {
@@ -373,7 +393,7 @@ export const FriendsChat: React.FC = () => {
                       >
                         <span className="whitespace-pre-wrap">{m.text}</span>
                         <span className={`mt-1 block text-right font-mono text-[9px] ${mine ? 'text-white/70' : 'txt-muted'}`}>
-                          {timeLabel(m.ts, lang)}
+                          {timeLabel(m.ts, lang)} {mine && <span aria-label={m.read ? 'Read' : 'Sent'} className={m.read ? 'text-sky-200' : 'text-white/70'}>{m.read ? '✓✓' : '✓'}</span>}
                         </span>
                       </div>
                     </div>
