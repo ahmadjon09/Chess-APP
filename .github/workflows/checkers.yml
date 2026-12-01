@@ -1,0 +1,21 @@
+name: Shared-server draughts clients
+on:
+  push:
+    paths: ['client/**', 'checkers-client/**', 'server/**', 'tests/checkers-rules.test.cjs', '.github/workflows/checkers.yml']
+  pull_request:
+    paths: ['client/**', 'checkers-client/**', 'server/**', 'tests/checkers-rules.test.cjs', '.github/workflows/checkers.yml']
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --prefix server
+      - run: npm ci --prefix client
+      - run: node --test tests/checkers-rules.test.cjs server/tests/checkers.test.cjs server/tests/socket-move.test.cjs server/tests/admin-bot-reports.test.cjs
+      - run: cd client && node --test tests/checkers-client.test.mjs
+      - run: npm run typecheck --prefix client
+      - run: npm run build --prefix client
+      - run: npm run build --prefix checkers-client

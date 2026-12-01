@@ -203,6 +203,9 @@ export interface ChatMessage {
 export type GameRatingChanges = { white: { before: number; after: number }; black: { before: number; after: number } };
 
 export interface LiveGameState {
+  botControl?: { w: boolean; b: boolean };
+  botOfferBy?: 'w' | 'b' | null;
+  botPractice?: boolean;
   ratingChanges?: GameRatingChanges | null;
   firstMoveRemainingMs?: number | null;
   id: string;

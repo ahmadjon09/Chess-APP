@@ -1,3 +1,4 @@
+import { IS_CHECKERS, CHESS_URL, CHECKERS_URL } from '../../utils/product';
 import { useChatNotifications } from '../../utils/useChatNotifications';
 import { BackgroundImage } from '../common/BackgroundImage';
 import React, { useState } from 'react';
@@ -50,8 +51,9 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     { to: '/friends', label: lang === 'uz' ? 'Do‘stlar' : lang === 'ru' ? 'Друзья' : 'Friends', icon: LuUsersRound },
     { to: '/shop', label: t.nav.shop, icon: LuStore },
     { to: '/profile', label: t.nav.profile, icon: LuUserRound },
-  ];
+  ].filter(item => !IS_CHECKERS || !['/watch', '/learn', '/leaderboard'].includes(item.to));
 
+  const otherClientUrl = IS_CHECKERS ? CHESS_URL : CHECKERS_URL;
   const profileMatch = location.pathname.match(/^\/players\/([^/]+)\/?$/);
   let profileName: string | null = null;
   try { profileName = profileMatch ? decodeURIComponent(profileMatch[1]) : null; } catch { /* Invalid URL encoding: do not load a profile. */ }
@@ -70,6 +72,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
       {/* Desktop Left Navigation Rail (Chess.com matte charcoal / crisp stone light) */}
       <aside className={`${gameFocused ? '!hidden' : ''} hidden md:flex ${sidebarOpen ? 'w-56' : 'w-[72px]'} shrink-0 flex-col justify-between apk-surface border-t-0 border-b-0 border-l-0 sticky top-0 h-[100dvh] overflow-hidden p-2.5`}>
         <div className="space-y-3 min-h-0 flex-1 overflow-y-auto overscroll-contain pr-0.5">
+          {otherClientUrl && <a href={otherClientUrl} className="block rounded-lg apk-elevated px-2 py-2 text-center text-xs font-bold text-[#81B64C]">{IS_CHECKERS ? '♟ Shaxmat' : '◉ Shashka'} ↗</a>}
           <button
             type="button"
             onClick={() => navigate('/')}
@@ -78,10 +81,10 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             <BackgroundImage src="/icons/farzin-icon-192.png" className="h-9 w-9 shrink-0 rounded-md" />
             <div className={`${sidebarOpen ? 'block' : 'hidden'} min-w-0`}>
               <div className="font-black tracking-tight text-lg leading-none txt-primary">
-                {t.appName}
+                {IS_CHECKERS ? 'FARZIN · Shashka' : t.appName}
               </div>
               <div className="text-[11px] txt-muted font-medium truncate mt-0.5">
-                {t.tagline}
+                {IS_CHECKERS ? (lang === 'uz' ? 'Rus shashkasi · 8×8' : lang === 'ru' ? 'Русские шашки · 8×8' : 'Russian draughts · 8×8') : t.tagline}
               </div>
             </div>
           </button>
@@ -230,7 +233,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
           <div className="flex items-center justify-between gap-2">
             <button type="button" onClick={() => { toggleMobileSidebar(false); navigate('/'); }} className="flex min-w-0 items-center gap-2 text-left">
               <BackgroundImage src="/icons/farzin-icon-192.png" className="h-9 w-9 shrink-0 rounded-md" />
-              <span className="min-w-0"><strong className="block truncate txt-primary">{t.appName}</strong><span className="block truncate text-[11px] txt-muted">{t.tagline}</span></span>
+              <span className="min-w-0"><strong className="block truncate txt-primary">{IS_CHECKERS ? 'FARZIN · Shashka' : t.appName}</strong><span className="block truncate text-[11px] txt-muted">{IS_CHECKERS ? (lang === 'uz' ? 'Rus shashkasi · 8×8' : lang === 'ru' ? 'Русские шашки · 8×8' : 'Russian draughts · 8×8') : t.tagline}</span></span>
             </button>
             <button type="button" onClick={() => toggleMobileSidebar(false)} aria-label="Close sidebar" className="shrink-0 rounded-lg p-2 apk-elevated"><RiCloseLine className="h-5 w-5" /></button>
           </div>
@@ -322,7 +325,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
         {!gameFocused && !isGameScreen && (
           <footer className="w-full max-w-[2100px] mx-auto px-3 sm:px-6 pb-6 md:pb-8">
             <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 border-t border-[var(--border-hairline)] pt-3 text-[11px] txt-muted">
-              <span className="font-black tracking-tight">{t.appName}</span>
+              <span className="font-black tracking-tight">{IS_CHECKERS ? 'FARZIN · Shashka' : t.appName}</span>
               <Link to="/terms" className="hover:txt-primary transition">{t.legal.terms}</Link>
               <Link to="/privacy" className="hover:txt-primary transition">{t.legal.privacy}</Link>
               <Link to="/about" className="hover:txt-primary transition">{t.legal.about}</Link>

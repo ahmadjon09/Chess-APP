@@ -218,3 +218,41 @@ Admin user deletion is irreversible, requires typing the username, revokes accou
 Set `MONGODB_URI` and optionally `MONGODB_DB` in the server environment to store new game analyses in MongoDB. Do not commit connection strings. Startup fails if MongoDB is configured but cannot connect or create its TTL index; without the environment variable the existing SQL/JSON analysis store remains in use. A cached legacy SQL/JSON analysis is copied to MongoDB on first access, without deleting the original. Mongo documents expire 30 days after the game's end time, and reads enforce the deadline independently of MongoDB's asynchronous TTL cleanup.
 
 This does **not** yet move game history to MongoDB or delete old SQL/JSON/IndexedDB history or legacy analysis records. Do not treat this partial rollout as a 30-day retention policy. Safe deletion still needs to preserve monthly league aggregates and offline sync deduplication and needs a migration and integration test against an actual MongoDB instance.
+
+
+## Two clients, one account and server
+
+FARZIN now includes an independently built **Russian draughts (8×8)** client.
+The existing `client/` remains chess; `checkers-client/` builds draughts using
+shared React components and styling. Both use the same `server/`, accounts,
+shop, coins and inventory. Draughts uses isolated game rules, events and history.
+
+```sh
+npm ci --prefix client
+npm ci --prefix server
+npm --prefix server run dev
+# In separate terminals:
+npm --prefix client run dev          # Chess :5173
+npm --prefix checkers-client run dev # Draughts :5174
+```
+
+See [checkers-client/README.md](checkers-client/README.md) for deployment,
+configuration, implemented modes and current feature-parity boundaries.
+
+
+### Admin chess practice bot and reports
+
+Admins can request Stockfish control for their own active chess game from the
+admin dashboard or game screen. The opponent must accept. Acceptance is visible
+to players/spectators, makes the game permanently unrated and disables coin
+rewards. The admin must keep the game screen connected for automatic moves;
+manual moves remain possible if the engine is unavailable. The engine is
+Stockfish 18 lite at a bounded one-second search, not a claimed 9999 Elo bot.
+
+Player reports now accept live games as well as archives. `reports.game_id` is
+an application-validated room UUID, not an archive-only foreign key, because
+live games do not yet have rows in `games`. The API checks UUIDs, account
+existence and participant ownership, and rate-limits submissions. The game UI
+provides report categories and details, prevents repeat clicks and explains
+when the opponent is a guest. Admin report links open live rooms, falling back
+to archived review through the existing game route after completion.

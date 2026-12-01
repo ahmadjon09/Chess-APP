@@ -164,7 +164,7 @@ CREATE TABLE IF NOT EXISTS reports (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   reporter_id UUID REFERENCES users(id) ON DELETE SET NULL,
   reported_user_id UUID REFERENCES users(id) ON DELETE CASCADE,
-  game_id UUID REFERENCES games(id) ON DELETE SET NULL,
+  game_id UUID,
   category VARCHAR(24) NOT NULL CHECK (category IN ('cheating', 'harassment', 'stalling', 'other')),
   details TEXT NOT NULL DEFAULT '',
   status VARCHAR(24) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'reviewed', 'dismissed', 'actioned')),
@@ -197,3 +197,17 @@ CREATE TABLE IF NOT EXISTS friendships (
 CREATE UNIQUE INDEX IF NOT EXISTS idx_friendship_pair ON friendships (LEAST(requester_id, addressee_id), GREATEST(requester_id, addressee_id));
 CREATE INDEX IF NOT EXISTS idx_friendship_requester ON friendships (requester_id);
 CREATE INDEX IF NOT EXISTS idx_friendship_addressee ON friendships (addressee_id);
+
+-- Russian draughts archives are separate from chess ratings and rewards.
+CREATE TABLE IF NOT EXISTS checkers_games (
+  id UUID PRIMARY KEY,
+  white_id UUID NOT NULL,
+  black_id UUID,
+  snapshot JSONB NOT NULL
+);
+CREATE INDEX IF NOT EXISTS checkers_games_white_idx ON checkers_games(white_id);
+CREATE INDEX IF NOT EXISTS checkers_games_black_idx ON checkers_games(black_id);
+
+-- Reports can reference live game UUIDs before their archive row exists.
+-- The API validates the room and both participants instead of this FK.
+ALTER TABLE reports DROP CONSTRAINT IF EXISTS reports_game_id_fkey;

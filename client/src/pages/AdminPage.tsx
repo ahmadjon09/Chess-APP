@@ -1,3 +1,5 @@
+import { AdminBotPanel } from '../components/admin/AdminBotPanel';
+import { IS_CHECKERS, CHESS_URL } from '../utils/product';
 import { BackgroundImage } from '../components/common/BackgroundImage';
 import { CoinAmount } from '../components/common/CoinAmount';
 import React, { useEffect, useMemo, useState } from 'react';
@@ -440,6 +442,7 @@ export const AdminPage: React.FC = () => {
 
   return (
     <div className="space-y-4">
+      {!IS_CHECKERS && <AdminBotPanel />}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <h1 className="flex items-center gap-2 text-2xl font-black text-amber-500">
           <RiShieldKeyholeLine />
@@ -893,7 +896,7 @@ export const AdminPage: React.FC = () => {
                       {report.reporterUsername} · {new Date(report.createdAt).toLocaleString()}
                     </div>
                   </div>
-                  {report.gameId && <button type="button" className="btn-chess-secondary rounded-lg px-3 py-2 text-xs font-bold" onClick={() => navigate(`/game/${encodeURIComponent(report.gameId!)}/review`)}>{lang === 'uz' ? 'O‘yinni ko‘rish' : lang === 'ru' ? 'Смотреть партию' : 'View game'}</button>}
+                  {report.gameId && (!IS_CHECKERS || CHESS_URL) && <button type="button" className="btn-chess-secondary rounded-lg px-3 py-2 text-xs font-bold" onClick={() => { const path = `/game/${encodeURIComponent(report.gameId!)}`; if (IS_CHECKERS) window.location.assign(`${CHESS_URL.replace(/\/$/, '')}${path}`); else navigate(path); }}>{lang === 'uz' ? 'O‘yinni ko‘rish' : lang === 'ru' ? 'Смотреть партию' : 'View game'}</button>}
                   {report.status === 'pending' && (
                     <div className="flex shrink-0 gap-2">
                       <button
