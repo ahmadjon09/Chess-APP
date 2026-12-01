@@ -28,13 +28,13 @@ export function AdminBotPanel({ gameId }: { gameId?: string }) {
       aria-label="Admin bot mode"
     >
       <h2 className="font-black text-[#81B64C]">
-        Stockfish · {tr("Bot rejimi", "Режим бота", "Bot mode")}
+        FARZIN Bot · {tr("Bot rejimi", "Режим бота", "Bot mode")}
       </h2>
       <p className="text-xs txt-muted">
         {tr(
-          "Raqib rozilik bergach yoqiladi. Rejim hammaga ko‘rinadi; o‘yin reytingsiz va coin mukofotisiz qoladi. Avtomatik yurish uchun o‘yin sahifasini ochiq tuting. 9999 Elo deb baholanmaydi.",
-          "Включается с согласия соперника и виден обоим. Игра остаётся без рейтинга и наград. Для автоматических ходов держите страницу партии открытой. Это не рейтинг 9999 Elo.",
-          "Enabled with opponent consent and visible to both players. The game becomes unrated with no rewards. Keep the game page open for automatic moves. No 9999 Elo claim.",
+          "Admin test rejimini o‘zi yoqadi. Rejim hammaga ko‘rinadi; o‘yin reytingsiz va coin mukofotisiz qoladi. Avtomatik yurish uchun o‘yin sahifasini ochiq tuting. 9999 Elo deb baholanmaydi.",
+          "Администратор включает тестовый режим сам; он виден обоим. Игра остаётся без рейтинга и наград. Для автоматических ходов держите страницу партии открытой. Это не рейтинг 9999 Elo.",
+          "Admins can enable test control directly; it stays visible to both players. The game becomes unrated with no rewards. Keep the game page open for automatic moves. No 9999 Elo claim.",
         )}
       </p>
       {error && (
@@ -202,9 +202,9 @@ export function PracticeBotStatus({
           className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm font-bold text-amber-500"
         >
           {tr(
-            "Stockfish mashg‘uloti — reytingsiz, coin mukofotisiz.",
-            "Тренировка со Stockfish — без рейтинга и наград.",
-            "Stockfish practice — unrated, no coin rewards.",
+            "FARZIN Bot mashg‘uloti — reytingsiz, coin mukofotisiz.",
+            "Тренировка со FARZIN Bot — без рейтинга и наград.",
+            "FARZIN Bot practice — unrated, no coin rewards.",
           )}{" "}
           {game.botControl?.w && "⚪ Bot"} {game.botControl?.b && "⚫ Bot"}
         </div>
@@ -225,9 +225,9 @@ export function PracticeBotStatus({
           <div className="rounded-lg apk-surface p-4 space-y-3" role="alert">
             <p className="text-sm">
               {tr(
-                "Raqib Stockfish botini yoqmoqchi. Qabul qilsangiz, o‘yin reyting va coin bermaydi. Rozimisiz?",
-                "Соперник предлагает включить Stockfish. При согласии игра не повлияет на рейтинг и не даст монет. Согласны?",
-                "Your opponent requests Stockfish control. Accepting makes this game unrated with no coin rewards. Allow?",
+                "Raqib FARZIN Bot botini yoqmoqchi. Qabul qilsangiz, o‘yin reyting va coin bermaydi. Rozimisiz?",
+                "Соперник предлагает включить FARZIN Bot. При согласии игра не повлияет на рейтинг и не даст монет. Согласны?",
+                "Your opponent requests FARZIN Bot control. Accepting makes this game unrated with no coin rewards. Allow?",
               )}
             </p>
             <button

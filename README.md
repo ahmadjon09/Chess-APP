@@ -242,12 +242,25 @@ configuration, implemented modes and current feature-parity boundaries.
 
 ### Admin chess practice bot and reports
 
-Admins can request Stockfish control for their own active chess game from the
-admin dashboard or game screen. The opponent must accept. Acceptance is visible
-to players/spectators, makes the game permanently unrated and disables coin
-rewards. The admin must keep the game screen connected for automatic moves;
-manual moves remain possible if the engine is unavailable. The engine is
-Stockfish 18 lite at a bounded one-second search, not a claimed 9999 Elo bot.
+Admins can directly enable FARZIN Bot control for their own active test game
+from the admin dashboard or game screen. No opponent approval is needed. The
+mode remains visible, makes the game permanently unrated and disables coins
+for both sides, even after the bot is switched off. Keep the admin game page
+open for its automatic moves; manual play remains possible.
+
+Two permanent managed account identities (`farzin_bot_easy`, `farzin_bot_strong`)
+are provisioned at startup, with `bot: true` (Postgres `is_bot`). They have no
+login passwords, start disabled, and admins can enable/disable them persistently.
+Enabled bots are offered on the chess home page and playable from their profile.
+They play server-side without an admin browser. Disabling stops new matches;
+existing games finish normally. Bot games do not change either participant's
+rating, ranked win/loss counters or coin balance. Bot identities are excluded
+from ranking calculations. Existing human accounts with reserved-looking bot
+names are never taken over.
+
+The interface uses FARZIN Bot branding. Technical engine attribution stays here
+and in the license documentation: Stockfish 18 lite, with bounded skill/search
+settings (Easy skill 0 / 100ms; Strong skill 20 / 1000ms), not a 9999 Elo claim.
 
 Player reports now accept live games as well as archives. `reports.game_id` is
 an application-validated room UUID, not an archive-only foreign key, because

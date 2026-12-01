@@ -405,6 +405,9 @@ function mapPgUser(r) {
     country: r.country || null,
     role: r.role,
     isBanned: r.is_banned,
+    bot: Boolean(r.is_bot),
+    botEnabled: Boolean(r.bot_enabled),
+    botLevel: Number(r.bot_level || 3),
     banReason: r.ban_reason,
     coins: Number(r.coins),
     rating: Number(r.rating),
@@ -1057,7 +1060,7 @@ class LocalJsonStore {
   }
   async getLeaderboard(period = 'alltime', limit = 50) {
     const itemsMap = new Map(this.data.shopItems.map((i) => [i.id, i]));
-    const activeUsers = this.data.users.filter((u) => !u.isBanned && u.role !== 'admin');
+    const activeUsers = this.data.users.filter((u) => !u.isBanned && !u.bot && u.role !== 'admin');
 
     if (period === 'alltime') {
       return activeUsers
@@ -1219,7 +1222,7 @@ class LocalJsonStore {
   async searchPlayers(query = '', limit = 25) {
     const q = String(query || '').trim().toLowerCase();
     const itemsMap = new Map(this.data.shopItems.map((i) => [i.id, i]));
-    const active = this.data.users.filter((u) => !u.isBanned && u.role !== 'admin');
+    const active = this.data.users.filter((u) => !u.isBanned && !u.bot && u.role !== 'admin');
     const ranked = active
       .slice()
       .sort((a, b) => b.rating - a.rating || b.gamesWon - a.gamesWon);
@@ -1264,7 +1267,7 @@ class LocalJsonStore {
   }
   async getUserRank(userId) {
     const sorted = this.data.users
-      .filter((u) => !u.isBanned && u.role !== 'admin')
+      .filter((u) => !u.isBanned && !u.bot && u.role !== 'admin')
       .sort((a, b) => b.rating - a.rating || b.gamesWon - a.gamesWon);
     const idx = sorted.findIndex((u) => u.id === userId);
     return idx === -1 ? null : idx + 1;
@@ -1353,6 +1356,7 @@ class PostgresStore {
   }
   async updateUser(id, patch) {
     const colMap = {
+      bot: 'is_bot', botEnabled: 'bot_enabled', botLevel: 'bot_level',
       bio: 'bio',
       displayName: 'display_name',
       avatarUrl: 'avatar_url',
@@ -1646,7 +1650,7 @@ class PostgresStore {
     const itemsMap = new Map(items.map((i) => [i.id, i]));
     if (period === 'alltime') {
       const { rows } = await this.pool.query(
-        "SELECT * FROM users WHERE is_banned = FALSE AND role <> 'admin' ORDER BY rating DESC, games_won DESC LIMIT $1",
+        "SELECT * FROM users WHERE is_banned = FALSE AND is_bot = FALSE AND role <> 'admin' ORDER BY rating DESC, games_won DESC LIMIT $1",
         [limit]
       );
       return rows.map((r, idx) => {
@@ -1692,7 +1696,7 @@ class PostgresStore {
        SELECT u.*, COALESCE(a.p_games,0) AS p_games, COALESCE(a.p_wins,0) AS p_wins, COALESCE(a.p_delta,0) AS p_delta,
               (u.rating * (0.7 + 0.3 * LEAST(1.0, COALESCE(a.p_games,0)/3.0)) + COALESCE(a.p_wins,0)*18 + COALESCE(a.p_draws,0)*6 + COALESCE(a.p_delta,0)*0.8) AS composite
        FROM users u LEFT JOIN agg a ON a.uid = u.id
-       WHERE u.is_banned = FALSE AND u.role <> 'admin'
+       WHERE u.is_banned = FALSE AND u.is_bot = FALSE AND u.role <> 'admin'
        ORDER BY composite DESC
        LIMIT $2`,
       [interval, limit]
@@ -1855,7 +1859,7 @@ class PostgresStore {
     const { rows } = await this.pool.query(
       `WITH ranked AS (
          SELECT id, ROW_NUMBER() OVER (ORDER BY rating DESC, games_won DESC) AS rank
-         FROM users WHERE is_banned = FALSE AND role <> 'admin'
+         FROM users WHERE is_banned = FALSE AND is_bot = FALSE AND role <> 'admin'
        )
        SELECT u.*, r.rank
        FROM users u
@@ -1897,7 +1901,7 @@ class PostgresStore {
     const { rows } = await this.pool.query(
       `SELECT rank FROM (
          SELECT id, ROW_NUMBER() OVER (ORDER BY rating DESC, games_won DESC) AS rank
-         FROM users WHERE is_banned = FALSE AND role <> 'admin'
+         FROM users WHERE is_banned = FALSE AND is_bot = FALSE AND role <> 'admin'
        ) t WHERE id = $1 LIMIT 1`,
       [userId]
     );
@@ -2224,6 +2228,7 @@ async function buildAuthUserPayload(user) {
     id: user.id,
     username: user.username,
     email: user.email,
+    bot: Boolean(user.bot),
     displayName: user.displayName,
     bio: user.bio || '',
     avatarUrl: user.avatarUrl,
@@ -2382,7 +2387,7 @@ app.post('/api/auth/login', authLimiter, async (req, res) => {
     const user = identifier.includes('@')
       ? await db.findUserByEmail(identifier)
       : await db.findUserByUsername(identifier);
-    if (!user || !user.passwordHash) {
+    if (!user || user.bot || !user.passwordHash) {
       return res.status(401).json({ error: 'INVALID_CREDENTIALS' });
     }
     const ok = await bcrypt.compare(password, user.passwordHash);
@@ -3039,7 +3044,8 @@ app.get('/api/players', async (req, res) => {
     const limit = Math.min(40, Math.max(1, Number(req.query.limit || 25)));
     const players = await db.searchPlayers(q, limit);
     const ranks = await getMonthlyRanks(players.map((player) => player.id));
-    res.json({ players: players.map((player) => ({ ...player, monthlyRank: ranks[player.id] })) });
+    const bots = new Set((await listFarzinBots()).map(u=>u.id));
+    res.json({ players: players.map((player) => ({ ...player, bot: bots.has(player.id), monthlyRank: ranks[player.id] })) });
   } catch (err) {
     console.error('[PLAYER SEARCH]', err);
     res.status(500).json({ error: 'INTERNAL_ERROR' });
@@ -3209,6 +3215,7 @@ app.get('/api/players/:username', async (req, res) => {
         rank,
         monthlyRank: monthlyRanks[user.id],
         isBanned: Boolean(user.isBanned),
+        bot: Boolean(user.bot),
         country: user.country || null,
         username: user.username,
         displayName: user.displayName,
@@ -3680,13 +3687,83 @@ app.post('/api/admin/bot/games/:id', requireAuth, requireAdmin, async (req, res)
     if (g.botOfferBy === side) g.botOfferBy = null;
     adminBotSearches.get(g.id)?.abort();
   } else if (!g.botControl?.[side]) {
-    if (g.botOfferBy && g.botOfferBy !== side) return res.status(409).json({ error: 'BOT_OFFER_PENDING' });
-    g.botOfferBy = side;
+    activatePracticeBot(g, side);
   }
   io.to(`game:${g.id}`).emit('game:state', { game: serializeLiveGame(g) });
   await mirrorLiveGameToRedis(g);
   res.json({ game: serializeLiveGame(g) });
 });
+
+function activatePracticeBot(g, side) {
+  g.botControl ||= { w: false, b: false }; g.botControl[side] = true;
+  g.botUsed ||= { w: false, b: false }; g.botUsed[side] = true;
+  g.botOfferBy = null; g.botPractice = true; g.rated = false;
+  g.chess.header('Event', 'FARZIN Bot practice - unrated, no rewards'); g.pgn = g.chess.pgn();
+}
+async function listFarzinBots() {
+  if (db.pool) return (await db.pool.query('SELECT * FROM users WHERE is_bot = TRUE ORDER BY bot_level, username')).rows.map(mapPgUser);
+  return db.data.users.filter(u => u.bot).sort((a,b) => a.botLevel-b.botLevel);
+}
+async function seedFarzinBots() {
+  for (const [username, displayName, level] of [['farzin_bot_easy','FARZIN Bot · Easy',1], ['farzin_bot_strong','FARZIN Bot · Strong',3]]) {
+    let user = await db.findUserByUsername(username);
+    // Never take over an existing human account with a reserved-looking name.
+    if (user && !user.bot) { console.warn('[BOTS] Reserved name already owned:', username); continue; }
+    if (!user) {
+      user = await db.createUser({username,email:username+'@bots.invalid',displayName,coins:0});
+      await db.updateUser(user.id,{bot:true,botEnabled:false,botLevel:level});
+    }
+  }
+}
+const botSummary = u => ({id:u.id,username:u.username,displayName:u.displayName,bot:true,enabled:Boolean(u.botEnabled && !u.isBanned),level:u.botLevel});
+app.get('/api/bots', async (_req,res) => {
+  try { res.json({bots:(await listFarzinBots()).filter(u=>u.botEnabled&&!u.isBanned).map(botSummary)}); }
+  catch {res.status(500).json({error:'BOTS_UNAVAILABLE'});}
+});
+app.get('/api/admin/bots', requireAuth, requireAdmin, async (_req,res) => {
+  try {res.json({bots:(await listFarzinBots()).map(botSummary)});}catch{res.status(500).json({error:'BOTS_UNAVAILABLE'});}
+});
+app.post('/api/admin/bots/:id', requireAuth, requireAdmin, async (req,res) => {
+  try {
+    const user = await db.findUserById(req.params.id);
+    if(!user?.bot) return res.status(404).json({error:'BOT_NOT_FOUND'});
+    if(typeof req.body?.enabled !== 'boolean') return res.status(400).json({error:'VALIDATION_ERROR'});
+    const updated=await db.updateUser(user.id,{botEnabled:req.body.enabled});res.json({bot:botSummary(updated)});
+  }catch{res.status(500).json({error:'BOT_UPDATE_FAILED'});}
+});
+app.post('/api/bots/:id/play', requireAuth, async (req,res) => {
+  try {
+    if(req.user.bot) return res.status(403).json({error:'BOT_ACCOUNT'});
+    const bot = await db.findUserById(req.params.id);
+    if(!bot?.bot || !bot.botEnabled || bot.isBanned) return res.status(404).json({error:'BOT_NOT_AVAILABLE'});
+    if([...liveGames.values()].some(g=>g.status==='active'&&[g.white.userId,g.black.userId].includes(req.user.id))) return res.status(409).json({error:'PLAYER_BUSY'});
+    const white = await buildSocketPlayerInfo(req.user.id, '', '');
+    const black = await buildSocketPlayerInfo(bot.id, '', '');
+    // Recheck after database awaits: simultaneous HTTP clicks cannot create two games.
+    if([...liveGames.values()].some(g=>g.status==='active'&&[g.white.userId,g.black.userId].includes(req.user.id))) return res.status(409).json({error:'PLAYER_BUSY'});
+    const game = await createAndStartLiveGame({whitePlayer:white,blackPlayer:black,mode:'bot',timeControl:'5+0',rated:false});
+    if(!game) return res.status(409).json({error:'PLAYER_BUSY'});
+    res.status(201).json({game:serializeLiveGame(game)});
+  }catch{res.status(500).json({error:'BOT_GAME_FAILED'});}
+});
+const managedBotTimer = setInterval(() => {
+  for(const g of liveGames.values()) {
+    if(g.status!=='active') continue;
+    for(const [side,player] of [['w',g.white],['b',g.black]]) if(player.bot) g[side==='w'?'whiteDisconnectedAt':'blackDisconnectedAt']=null;
+    const player=g.turn==='w'?g.white:g.black;
+    if(!player.bot || adminBotSearches.has(g.id) || adminBotSearches.size>=2) continue;
+    const controller=new AbortController(), fen=g.fen, side=g.turn;
+    adminBotSearches.set(g.id,controller);
+    const timeout=setTimeout(()=>controller.abort(),7000);
+    const actor={id:'managed-bot:'+g.id,data:{userId:player.userId},join(){},emit(){}};
+    void bestMoveForPractice(fen,{signal:controller.signal,level:player.botLevel}).then(async move=>{
+      if(!move || controller.signal.aborted || g.status!=='active' || g.fen!==fen || g.turn!==side) return;
+      await executeLiveMove(actor,{gameId:g.id,...move,expectedFen:fen},()=>{});
+    }).catch(err=>console.warn('[FARZIN BOT]',err.message)).finally(()=>{
+      clearTimeout(timeout);if(adminBotSearches.get(g.id)===controller)adminBotSearches.delete(g.id);
+    });
+  }
+},500);managedBotTimer.unref();
 
 const challengeRooms = new Map(); // code -> ChallengeRoom
 const matchmakingQueues = new Map(); // timeControl -> Array<QueueEntry>
@@ -3812,6 +3889,8 @@ async function buildSocketPlayerInfo(userId, guestName, guestId) {
   return {
     userId: u.id,
     isAdmin: u.role === 'admin',
+    bot: Boolean(u.bot),
+    botLevel: u.botLevel || 3,
     username: u.username,
     displayName: u.displayName,
     avatarUrl: u.avatarUrl,
@@ -4023,6 +4102,8 @@ async function createAndStartLiveGame({ whitePlayer, blackPlayer, mode, timeCont
     createdAt: new Date().toISOString(),
     endedAt: null,
   };
+  if (whitePlayer.bot) activatePracticeBot(game, 'w');
+  if (blackPlayer.bot) activatePracticeBot(game, 'b');
   liveGames.set(id, game);
   await mirrorLiveGameToRedis(game);
   io.emit('lobby:live_games', listLiveGamesSummary());
@@ -4188,7 +4269,7 @@ io.use(async (socket, next) => {
       const decoded = jwt.verify(token, JWT_ACCESS_SECRET);
       if (decoded.typ === 'access') {
         const user = await db.findUserById(decoded.sub);
-        if (user && !user.isBanned) {
+        if (user && !user.isBanned && !user.bot) {
           socket.data.userId = user.id;
           socket.data.username = user.username;
           return next();
@@ -4255,6 +4336,102 @@ function removeSocketFromQueues(socketId) {
   }
 }
 
+async function executeLiveMove(socket, { gameId, from, to, promotion, expectedFen } = {}, ack) {
+    const reply = (payload) => { if (typeof ack === 'function') ack(payload); };
+    const rejectMove = (reason, game, playerSide) => {
+      const payload = { reason, game: game ? serializeLiveGame(game) : undefined, playerSide };
+      if (typeof ack === 'function') reply({ ok: false, ...payload });
+      else socket.emit('game:invalid_move', payload);
+    };
+    if (!(await allowSocketEvent(`mv:${socket.id}`, 12, 5))) {
+      return rejectMove('RATE_LIMITED', null, null);
+    }
+    const g = liveGames.get(String(gameId || ''));
+    if (!g || g.status !== 'active') return rejectMove('GAME_NOT_ACTIVE', g, null);
+
+    if (expectedFen && g.fen !== expectedFen) return rejectMove('BOT_POSITION_CHANGED', g, null);
+    const playerSide = resolveAndBindLiveGamePlayerSide(g, socket);
+
+    if (!playerSide || playerSide !== g.turn) {
+      return rejectMove('NOT_YOUR_TURN', g, playerSide);
+    }
+
+    const now = Date.now();
+    if (g.moves.length === 0 && now - new Date(g.createdAt).getTime() >= 60000) {
+      await finalizeLiveGame(g, '*', 'no_first_move');
+      return rejectMove('GAME_NOT_ACTIVE', g, playerSide);
+    }
+    const thinkMs = g.moves.length >= 1 ? Math.max(0, now - g.lastMoveAt) : 0;
+
+    // Validate the clock before the move, but do not deduct elapsed time on an
+    // illegal move: lastMoveAt is unchanged, so doing so would charge it twice.
+    if (g.moves.length >= 1) {
+      const remaining = playerSide === 'w' ? g.whiteMs : g.blackMs;
+      if (remaining <= thinkMs) {
+        if (playerSide === 'w') g.whiteMs = 0;
+        else g.blackMs = 0;
+        await finalizeLiveGame(g, playerSide === 'w' ? '0-1' : '1-0', 'timeout');
+        return rejectMove('TIMEOUT', g, playerSide);
+      }
+    }
+
+    const preFen = g.fen;
+    let moveObj;
+    try {
+      moveObj = g.chess.move({ from, to, promotion: promotion || 'q' });
+    } catch {
+      return rejectMove('ILLEGAL_MOVE', g, playerSide);
+    }
+    if (!moveObj) {
+      return rejectMove('ILLEGAL_MOVE', g, playerSide);
+    }
+
+    if (g.moves.length >= 1) {
+      if (playerSide === 'w') g.whiteMs = Math.max(0, g.whiteMs - thinkMs) + g.incMs;
+      else g.blackMs = Math.max(0, g.blackMs - thinkMs) + g.incMs;
+    }
+
+    const uci = `${moveObj.from}${moveObj.to}${moveObj.promotion || ''}`;
+    const telemetry = g.moves.length >= 6 ? evaluateMoveTelemetry(preFen, uci) : { legalCount: 20, matchedTopHeuristic: false };
+
+    g.fen = g.chess.fen();
+    g.pgn = g.chess.pgn();
+    g.turn = g.chess.turn();
+    g.lastMoveAt = now;
+    g.drawOfferBy = null;
+    g.moves.push({
+      ply: g.moves.length + 1,
+      san: moveObj.san,
+      from: moveObj.from,
+      to: moveObj.to,
+      promotion: moveObj.promotion || null,
+      color: moveObj.color,
+      thinkMs,
+      legalCount: telemetry.legalCount,
+      matchedTopHeuristic: telemetry.matchedTopHeuristic,
+      fenAfter: g.fen,
+    });
+
+    io.to(`game:${g.id}`).emit('game:state', { game: serializeLiveGame(g) });
+    reply({ ok: true });
+
+    // Check termination conditions strictly on server
+    if (g.chess.isCheckmate()) {
+      const winnerResult = playerSide === 'w' ? '1-0' : '0-1';
+      await finalizeLiveGame(g, winnerResult, 'checkmate');
+    } else if (g.chess.isStalemate()) {
+      await finalizeLiveGame(g, '1/2-1/2', 'stalemate');
+    } else if (g.chess.isThreefoldRepetition()) {
+      await finalizeLiveGame(g, '1/2-1/2', 'repetition');
+    } else if (g.chess.isInsufficientMaterial()) {
+      await finalizeLiveGame(g, '1/2-1/2', 'insufficient');
+    } else if (g.chess.isDrawByFiftyMoves() || g.chess.isDraw()) {
+      await finalizeLiveGame(g, '1/2-1/2', 'fifty_moves');
+    } else {
+      await mirrorLiveGameToRedis(g);
+    }
+  }
+
 io.on('connection', (socket) => {
   if (socket.data.userId) {
     socket.join(`user:${socket.data.userId}`);
@@ -4294,7 +4471,7 @@ io.on('connection', (socket) => {
       if (!token) return;
       const decoded = jwt.verify(token, JWT_ACCESS_SECRET);
       const user = await db.findUserById(decoded.sub);
-      if (user && !user.isBanned) {
+      if (user && !user.isBanned && !user.bot) {
         const previousIdentityKey = getSocketIdentityKey(socket);
         if (socket.data.userId && socket.data.userId !== user.id) socket.leave(`user:${socket.data.userId}`);
         if (socket.data.presenceUserId && socket.data.presenceUserId !== String(user.id)) {
@@ -4514,101 +4691,7 @@ io.on('connection', (socket) => {
   });
 
   // Shared authoritative move path for human and disclosed practice bot moves.
-  const executeMove = async ({ gameId, from, to, promotion, expectedFen } = {}, ack) => {
-    const reply = (payload) => { if (typeof ack === 'function') ack(payload); };
-    const rejectMove = (reason, game, playerSide) => {
-      const payload = { reason, game: game ? serializeLiveGame(game) : undefined, playerSide };
-      if (typeof ack === 'function') reply({ ok: false, ...payload });
-      else socket.emit('game:invalid_move', payload);
-    };
-    if (!(await allowSocketEvent(`mv:${socket.id}`, 12, 5))) {
-      return rejectMove('RATE_LIMITED', null, null);
-    }
-    const g = liveGames.get(String(gameId || ''));
-    if (!g || g.status !== 'active') return rejectMove('GAME_NOT_ACTIVE', g, null);
-
-    if (expectedFen && g.fen !== expectedFen) return rejectMove('BOT_POSITION_CHANGED', g, null);
-    const playerSide = resolveAndBindLiveGamePlayerSide(g, socket);
-
-    if (!playerSide || playerSide !== g.turn) {
-      return rejectMove('NOT_YOUR_TURN', g, playerSide);
-    }
-
-    const now = Date.now();
-    if (g.moves.length === 0 && now - new Date(g.createdAt).getTime() >= 60000) {
-      await finalizeLiveGame(g, '*', 'no_first_move');
-      return rejectMove('GAME_NOT_ACTIVE', g, playerSide);
-    }
-    const thinkMs = g.moves.length >= 1 ? Math.max(0, now - g.lastMoveAt) : 0;
-
-    // Validate the clock before the move, but do not deduct elapsed time on an
-    // illegal move: lastMoveAt is unchanged, so doing so would charge it twice.
-    if (g.moves.length >= 1) {
-      const remaining = playerSide === 'w' ? g.whiteMs : g.blackMs;
-      if (remaining <= thinkMs) {
-        if (playerSide === 'w') g.whiteMs = 0;
-        else g.blackMs = 0;
-        await finalizeLiveGame(g, playerSide === 'w' ? '0-1' : '1-0', 'timeout');
-        return rejectMove('TIMEOUT', g, playerSide);
-      }
-    }
-
-    const preFen = g.fen;
-    let moveObj;
-    try {
-      moveObj = g.chess.move({ from, to, promotion: promotion || 'q' });
-    } catch {
-      return rejectMove('ILLEGAL_MOVE', g, playerSide);
-    }
-    if (!moveObj) {
-      return rejectMove('ILLEGAL_MOVE', g, playerSide);
-    }
-
-    if (g.moves.length >= 1) {
-      if (playerSide === 'w') g.whiteMs = Math.max(0, g.whiteMs - thinkMs) + g.incMs;
-      else g.blackMs = Math.max(0, g.blackMs - thinkMs) + g.incMs;
-    }
-
-    const uci = `${moveObj.from}${moveObj.to}${moveObj.promotion || ''}`;
-    const telemetry = g.moves.length >= 6 ? evaluateMoveTelemetry(preFen, uci) : { legalCount: 20, matchedTopHeuristic: false };
-
-    g.fen = g.chess.fen();
-    g.pgn = g.chess.pgn();
-    g.turn = g.chess.turn();
-    g.lastMoveAt = now;
-    g.drawOfferBy = null;
-    g.moves.push({
-      ply: g.moves.length + 1,
-      san: moveObj.san,
-      from: moveObj.from,
-      to: moveObj.to,
-      promotion: moveObj.promotion || null,
-      color: moveObj.color,
-      thinkMs,
-      legalCount: telemetry.legalCount,
-      matchedTopHeuristic: telemetry.matchedTopHeuristic,
-      fenAfter: g.fen,
-    });
-
-    io.to(`game:${g.id}`).emit('game:state', { game: serializeLiveGame(g) });
-    reply({ ok: true });
-
-    // Check termination conditions strictly on server
-    if (g.chess.isCheckmate()) {
-      const winnerResult = playerSide === 'w' ? '1-0' : '0-1';
-      await finalizeLiveGame(g, winnerResult, 'checkmate');
-    } else if (g.chess.isStalemate()) {
-      await finalizeLiveGame(g, '1/2-1/2', 'stalemate');
-    } else if (g.chess.isThreefoldRepetition()) {
-      await finalizeLiveGame(g, '1/2-1/2', 'repetition');
-    } else if (g.chess.isInsufficientMaterial()) {
-      await finalizeLiveGame(g, '1/2-1/2', 'insufficient');
-    } else if (g.chess.isDrawByFiftyMoves() || g.chess.isDraw()) {
-      await finalizeLiveGame(g, '1/2-1/2', 'fifty_moves');
-    } else {
-      await mirrorLiveGameToRedis(g);
-    }
-  };
+  const executeMove = (data, ack) => executeLiveMove(socket, data, ack);
   socket.on('game:move', executeMove);
 
   socket.on('game:bot_respond', async ({ gameId, accept } = {}, ack) => {
@@ -4968,6 +5051,7 @@ const clockSweeperTimer = setInterval(async () => {
 
 async function start() {
   await initDatabase();
+  await seedFarzinBots();
   if (process.env.MONGODB_URI) {
     try {
       mongoAnalysis = await connectMongoAnalysis(process.env.MONGODB_URI, process.env.MONGODB_DB);
@@ -4996,6 +5080,7 @@ async function start() {
 
 function shutdown(sig) {
   checkersService.close();
+  clearInterval(managedBotTimer);
   for (const controller of adminBotSearches.values()) controller.abort();
   console.log(`[FARZIN SERVER] Received ${sig}, shutting down cleanly...`);
   clearInterval(matchmakingTimer);

@@ -1,3 +1,4 @@
+import { FarzinBots } from '../components/admin/FarzinBots';
 import { AdminBotPanel } from '../components/admin/AdminBotPanel';
 import { IS_CHECKERS, CHESS_URL } from '../utils/product';
 import { BackgroundImage } from '../components/common/BackgroundImage';
@@ -442,7 +443,7 @@ export const AdminPage: React.FC = () => {
 
   return (
     <div className="space-y-4">
-      {!IS_CHECKERS && <AdminBotPanel />}
+      {!IS_CHECKERS && <><FarzinBots admin /><AdminBotPanel /></>}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <h1 className="flex items-center gap-2 text-2xl font-black text-amber-500">
           <RiShieldKeyholeLine />

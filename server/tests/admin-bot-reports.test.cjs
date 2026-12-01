@@ -22,7 +22,7 @@ const ack = (s, name, data) =>
       .emit(name, data, (err, res) => (err ? reject(err) : resolve(res))),
   );
 test(
-  "active-game reports and consent-based admin Stockfish control use one authoritative chess game",
+  "active reports, direct admin bot control and managed bot accounts have no stakes",
   { timeout: 40000 },
   async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "farzin-admin-bot-")),
@@ -200,27 +200,10 @@ test(
         a.accessToken,
       );
       assert.equal(offered.status, 200);
-      assert.equal(offered.body.game.botOfferBy, "w");
-      assert.equal(offered.body.game.botControl.w, false);
-      assert.equal(offered.body.game.rated, true);
-      assert.equal(
-        (await ack(sa, "game:bot_respond", { gameId, accept: true })).ok,
-        false,
-      );
-      assert.equal(
-        (await ack(sb, "game:bot_respond", { gameId, accept: false })).ok,
-        true,
-      );
-      await http(
-        `/api/admin/bot/games/${gameId}`,
-        "POST",
-        { enabled: true },
-        a.accessToken,
-      );
-      assert.equal(
-        (await ack(sb, "game:bot_respond", { gameId, accept: true })).ok,
-        true,
-      );
+      assert.equal(offered.body.game.botOfferBy, null);
+      assert.equal(offered.body.game.botControl.w, true);
+      assert.equal(offered.body.game.rated, false);
+      assert.equal((await ack(sb, "game:bot_respond", {gameId,accept:false})).ok,false);
       const active = await http(
         "/api/admin/bot/games",
         "GET",
@@ -281,7 +264,7 @@ test(
       await over;
       const archive = await http(`/api/games/history/${gameId}`);
       assert.equal(archive.body.game.rated, false);
-      assert.match(archive.body.game.pgn, /Disclosed Stockfish practice/);
+      assert.match(archive.body.game.pgn, /FARZIN Bot practice/);
       assert.equal(
         (await http("/api/auth/me", "GET", null, a.accessToken)).body.user
           .coins,
@@ -292,6 +275,36 @@ test(
           .rating,
         b.user.rating,
       );
+      const botList = await http('/api/admin/bots','GET',null,a.accessToken);
+      assert.equal(botList.body.bots.length,2);
+      assert.deepEqual(botList.body.bots.map(x=>x.level),[1,3]);
+      const managed = botList.body.bots[0];
+      assert.equal(managed.bot,true);
+      assert.equal((await http(`/api/admin/bots/${managed.id}`,'POST',{enabled:true},b.accessToken)).status,403);
+      assert.equal((await http(`/api/admin/bots/${managed.id}`,'POST',{enabled:true},a.accessToken)).body.bot.enabled,true);
+      assert.equal((await http('/api/bots')).body.bots[0].bot,true);
+      const managedStart = await http(`/api/bots/${managed.id}/play`,'POST',{},a.accessToken);
+      assert.equal(managedStart.status,201);
+      const botGameId=managedStart.body.game.id;
+      assert.equal(managedStart.body.game.black.bot,true);
+      assert.equal(managedStart.body.game.rated,false);
+      for(let n=0;n<3;n++) {
+        const snap=(await http(`/api/games/live/${botGameId}`)).body.game;
+        const position=new Chess(snap.fen), move=position.moves({verbose:true})[0];
+        assert.equal((await ack(sa,'game:move',{gameId:botGameId,from:move.from,to:move.to,promotion:move.promotion})).ok,true);
+        const deadline=Date.now()+6000;
+        let updated;
+        do {await new Promise(r=>setTimeout(r,100));updated=(await http(`/api/games/live/${botGameId}`)).body.game;} while(updated.moves.length < (n+1)*2 && Date.now()<deadline);
+        assert.equal(updated.moves.length,(n+1)*2,'Managed account answers without a browser bot client');
+      }
+      const managedOver=event(sa,'game:over');await ack(sa,'game:resign',{gameId:botGameId});await managedOver;
+      const afterManaged=(await http('/api/auth/me','GET',null,a.accessToken)).body.user;
+      assert.equal(afterManaged.rating,a.user.rating);assert.equal(afterManaged.coins,a.user.coins);
+      const botProfile=(await http(`/api/players/${managed.username}`)).body.player;
+      assert.equal(botProfile.bot,true);assert.equal(botProfile.rating,400);assert.equal(botProfile.gamesPlayed,0);
+      await http(`/api/admin/bots/${managed.id}`,'POST',{enabled:false},a.accessToken);
+      assert.equal((await http(`/api/bots/${managed.id}/play`,'POST',{},a.accessToken)).status,404);
+
     } finally {
       sockets.forEach((s) => s.disconnect());
       child.kill("SIGTERM");

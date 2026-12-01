@@ -30,6 +30,7 @@ export interface ShopItem {
 }
 
 export interface UserProfile {
+  bot?: boolean;
   monthlyRank?: MonthlyRank;
   country?: string | null;
   id: string;
@@ -66,6 +67,7 @@ export interface UserProfile {
 }
 
 export interface PlayerSearchResult {
+  bot?: boolean;
   monthlyRank?: MonthlyRank;
   country?: string | null;
   id: string;
@@ -135,6 +137,7 @@ export interface SyncedOfflineGame {
 
 export interface PlayerPortfolioResponse {
   player: {
+    bot?: boolean;
     monthlyRank?: MonthlyRank;
     country?: string | null;
     id: string;
@@ -170,6 +173,8 @@ export interface PlayerPortfolioResponse {
 }
 
 export interface GamePlayerMeta {
+  bot?: boolean;
+  botLevel?: number;
   userId: string | null;
   username: string;
   displayName: string;

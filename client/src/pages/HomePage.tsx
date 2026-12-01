@@ -1,3 +1,4 @@
+import { FarzinBots } from '../components/admin/FarzinBots';
 import { formatCoins } from '../utils/coins';
 import React, { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -283,6 +284,7 @@ export const HomePage: React.FC = () => {
       </div>
 
       {/* Lower Standings & Recent Offline Matches */}
+      <FarzinBots />
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <section className="rounded-xl apk-surface p-4 space-y-3">
           <div className="flex items-center justify-between">

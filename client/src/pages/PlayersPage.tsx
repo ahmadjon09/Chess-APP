@@ -202,6 +202,10 @@ export const PlayersPage: React.FC = () => {
               <button type="button" disabled={inviteBusy} className="btn-chess-primary rounded-lg px-4 py-2.5 text-xs font-extrabold disabled:opacity-50" onClick={() => {
                 if (!socket || !connected) { pushToast(t.status.reconnecting, 'error'); return; }
                 setInviteBusy(true);
+                if (p.bot && !IS_CHECKERS) {
+                  void apiFetch<{game:{id:string}}>(`/api/bots/${p.id}/play`,{method:'POST',body:'{}'}).then(result=>navigate(`/game/${result.game.id}`)).catch(err=>pushToast(err?.message||t.common.error,'error')).finally(()=>setInviteBusy(false));
+                  return;
+                }
                 socket.timeout(5000).emit(IS_CHECKERS ? 'checkers:create' : 'challenge:player', IS_CHECKERS ? { targetUserId: p.id } : { userId: p.id, timeControl: '5+0' }, (err: Error | null, response?: { ok: boolean; reason?: string }) => {
                   setInviteBusy(false);
                   const message = err ? t.status.reconnecting : response?.ok ? (lang === 'uz' ? 'Taklif yuborildi' : lang === 'ru' ? 'Приглашение отправлено' : 'Invitation sent') : response?.reason === 'PLAYER_OFFLINE' ? (lang === 'uz' ? 'Foydalanuvchi online emas' : lang === 'ru' ? 'Игрок не в сети' : 'Player is offline') : response?.reason === 'PLAYER_BUSY' ? (lang === 'uz' ? 'O‘yinchi hozir o‘yinda' : lang === 'ru' ? 'Игрок занят' : 'Player is busy') : t.common.error;
@@ -210,6 +214,7 @@ export const PlayersPage: React.FC = () => {
               }}>{lang === 'uz' ? 'O‘yinga chaqirish' : lang === 'ru' ? 'Вызвать на игру' : 'Challenge to a game'}</button>
             </div>}
           </div>
+          {p.bot && <span className="inline-block rounded-lg bg-amber-500/20 px-3 py-1 text-xs font-bold text-amber-500">FARZIN BOT · {lang === 'uz' ? 'Reytingsiz' : lang === 'ru' ? 'Без рейтинга' : 'Unrated'}</span>}
           {p.isBanned && <div role="status" className="rounded-lg bg-rose-500/15 px-3 py-2 text-sm font-bold text-rose-500">{t.admin.bannedUsers}</div>}
           {p.bio && <BioMarkdown value={p.bio} />}
 

@@ -211,3 +211,8 @@ CREATE INDEX IF NOT EXISTS checkers_games_black_idx ON checkers_games(black_id);
 -- Reports can reference live game UUIDs before their archive row exists.
 -- The API validates the room and both participants instead of this FK.
 ALTER TABLE reports DROP CONSTRAINT IF EXISTS reports_game_id_fkey;
+
+-- Managed bot identities share accounts/inventory but cannot log in as humans.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS is_bot BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS bot_enabled BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS bot_level SMALLINT NOT NULL DEFAULT 3 CHECK (bot_level BETWEEN 1 AND 3);
