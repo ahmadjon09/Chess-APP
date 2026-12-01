@@ -1,0 +1,69 @@
+# FARZIN Shashka client
+
+Independent Russian draughts (8×8) web client using the existing FARZIN server.
+React components, CSS, authentication, shop, inventory, settings, friends/chat
+and administration are shared with `client/`, not copied into a divergent app.
+
+## Run locally
+
+```sh
+npm ci --prefix server
+npm ci --prefix client
+npm --prefix server run dev          # API + both game protocols on :3001
+npm --prefix client run dev          # Chess on :5173
+npm --prefix checkers-client run dev # Draughts on :5174
+```
+
+Both Vite servers proxy `/api` and `/socket.io` to the same backend. Never put a
+sandbox localhost URL in browser-facing API configuration.
+
+## Build / deploy
+
+```sh
+npm --prefix client run build               # client/dist (chess)
+npm --prefix checkers-client run build      # checkers-client/dist (draughts)
+```
+
+Deploy each output separately, with SPA fallback to `/index.html`. The common
+server needs `ALLOWED_ORIGINS` to include both deployed client origins. Set
+`VITE_API_BASE` to the **same** backend origin for both builds. Optional
+`VITE_CHESS_URL` / `VITE_CHECKERS_URL` expose a product-switch link in navigation.
+For example, build using:
+
+```sh
+VITE_API_BASE=https://api.example.com VITE_CHESS_URL=https://chess.example.com npm --prefix checkers-client run build
+VITE_API_BASE=https://api.example.com VITE_CHECKERS_URL=https://checkers.example.com npm --prefix client run build
+```
+
+There is one user/password, coin balance, inventory and shop in one database.
+This is shared identity, **not cross-domain single sign-on**: the user signs in
+on each client origin. Tokens are not copied through URLs or exposed between
+origins. Google sign-in also needs both authorized client origins configured.
+
+## Included
+
+- Server-authoritative Russian moves: forced captures (choice of sequence, not
+  maximum capture), backward man captures, flying kings, multi-jumps, immediate
+  crowning during jumps and captured-piece blocking until the sequence ends.
+- Online authenticated matchmaking and 2-minute room invitation codes.
+- 5+0 server clocks, 60-second White first-move deadline; Black starts counting
+  immediately after White moves. Disconnections do not stop clocks.
+- Resign, offer/accept draw, no-move loss, repetition and 15-move king non-progress
+  draws. Specialized tournament endgame draw adjudications are not implemented.
+- Local two-player and bounded-search bot (no invented Elo claim).
+- Shared board palettes, themes, frames, profile cosmetics, background and shop.
+- Completed online game history and move-by-move review. Archives are stored in
+  PostgreSQL `checkers_games`, or the existing JSON dev store without Postgres.
+- Independent `checkers:*` socket events; no changes to chess ELO/rewards.
+
+## Current boundaries
+
+Online draughts is explicitly **unrated and awards no coins**. Chess ranking,
+lessons and Stockfish analysis do not apply to draughts and are not advertised
+as draughts features. Shared profile/player pages still show the user's chess
+portfolio; draughts history is on its own home page. Local/bot games are not
+synced to online archives. Live draughts rooms are process-local; completed
+archives survive restarts, but active games do not yet have restart recovery.
+Bot/local play works without networking after loading the app; offline reload
+PWA caching and two-device offline P2P are not yet included for this client.
+This initial client does not claim full feature parity with the chess product.

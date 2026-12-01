@@ -1,3 +1,4 @@
+import { IS_CHECKERS } from '../utils/product';
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { io, type Socket } from 'socket.io-client';
 import type { LiveGameState, LiveGameSummary } from '../types';
@@ -113,6 +114,7 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
       auth: (callback) => {
         callback({
           token: getAccessToken() || undefined,
+          game: IS_CHECKERS ? 'checkers' : 'chess',
           guestId: getGuestId(),
           guestName: stringsRef.current.guest,
         });
@@ -129,7 +131,7 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 
     const announceResume = () => {
       setConnected(true);
-      s.emit('game:resume', { gameId: getActiveOnlineGameId() });
+      if (!IS_CHECKERS) s.emit('game:resume', { gameId: getActiveOnlineGameId() });
     };
     const handleDisconnect = () => { setConnected(false); setSearchingTc(null); };
     const handleMatchFound = ({
@@ -140,7 +142,7 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
       game: LiveGameState;
       playerSide?: 'w' | 'b' | null;
     }) => {
-      if (!game) return;
+      if (!game || IS_CHECKERS) return;
       setSearchingTc(null);
       setActiveOnlineGameId(game.id);
       cacheMatchState(game, playerSide);
@@ -153,7 +155,7 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
       game: LiveGameState;
       playerSide?: 'w' | 'b' | null;
     }) => {
-      if (!game) return;
+      if (!game || IS_CHECKERS) return;
       setSearchingTc(null);
       setActiveOnlineGameId(game.id);
       cacheMatchState(game, playerSide);
@@ -173,9 +175,9 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
     s.on('challenge:unavailable', () => pushToast(stringsRef.current.unavailable, 'error'));
     s.on('match:found', handleMatchFound);
     s.on('game:resume_found', handleResumeFound);
-    s.on('game:resume_none', () => setActiveOnlineGameId(null));
+    s.on('game:resume_none', () => { if (!IS_CHECKERS) setActiveOnlineGameId(null); });
     s.on('auth:socket_ok', () => {
-      s.emit('game:resume', { gameId: getActiveOnlineGameId() });
+      if (!IS_CHECKERS) s.emit('game:resume', { gameId: getActiveOnlineGameId() });
     });
     s.on('matchmaking:waiting', ({ timeControl }: { timeControl: string }) => {
       setSearchingTc(timeControl);

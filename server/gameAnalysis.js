@@ -110,4 +110,18 @@ async function analyzePgn(pgn, options = {}) {
     return { engine: ENGINE_VERSION, approximate: true, analyzedPlies: annotations.length, totalPlies: history.length, movetimeMs: movetime, annotations };
   } finally { engine.close(); }
 }
-module.exports = { analyzePgn, ENGINE_VERSION, classify, scoreValue };
+async function bestMoveForPractice(fen, { signal } = {}) {
+  const chess = new Chess(fen);
+  if (chess.isGameOver()) return null;
+  const engine = new Engine(signal);
+  try {
+    await engine.init();
+    const result = await engine.search(`position fen ${chess.fen()}`, 1000);
+    const move = result.bestMove;
+    if (!/^[a-h][1-8][a-h][1-8][qrbn]?$/.test(move)) throw new Error('INVALID_ENGINE_MOVE');
+    const candidate = { from: move.slice(0, 2), to: move.slice(2, 4), ...(move[4] ? { promotion: move[4] } : {}) };
+    chess.move(candidate);
+    return candidate;
+  } finally { engine.close(); }
+}
+module.exports = { analyzePgn, ENGINE_VERSION, classify, scoreValue, bestMoveForPractice };

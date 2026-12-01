@@ -1,3 +1,5 @@
+import { AdminBotPanel, PracticeBotStatus } from '../components/admin/AdminBotPanel';
+import { PlayerReportButton } from '../components/social/PlayerReportButton';
 import { CustomSelect } from '../components/common/CustomSelect';
 import { CoinAmount } from '../components/common/CoinAmount';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -512,26 +514,6 @@ export const GameScreen: React.FC = () => {
     sendGameAction('game:resign');
   };
 
-  const handleReportCheating = async () => {
-    if (!onlineState || !user) return;
-    const opp = myOnlineSide === 'w' ? onlineState.black : onlineState.white;
-    if (!opp.userId) return;
-    try {
-      await apiFetch('/api/reports', {
-        method: 'POST',
-        body: JSON.stringify({
-          reportedUserId: opp.userId,
-          gameId: onlineState.id,
-          category: 'cheating',
-          details: `Reported during/after game ${onlineState.id}`,
-        }),
-      });
-      pushToast(t.game.reportPlayer, 'success');
-    } catch (err: any) {
-      pushToast(err?.message || t.common.error, 'error');
-    }
-  };
-
   const sendChat = (e: React.FormEvent) => {
     e.preventDefault();
     if (!chatInput.trim()) return;
@@ -616,6 +598,8 @@ export const GameScreen: React.FC = () => {
             {t.status.reconnecting}
           </div>
         )}
+        {onlineState && <PracticeBotStatus game={onlineState} side={myOnlineSide} />}
+        {user?.role === 'admin' && myOnlineSide && onlineState?.status === 'active' && <AdminBotPanel gameId={roomId} />}
         {onlineState?.status === 'active' && onlineState.moves.length === 0 && onlineState.firstMoveRemainingMs != null && <FirstMoveNotice remainingMs={onlineState.firstMoveRemainingMs} lang={lang} />}
         {onlineState?.status === 'aborted' && onlineState.termination === 'no_first_move' && (
           <div role="alert" className="rounded-lg border border-amber-500/40 bg-amber-500/15 p-3 text-sm font-bold text-amber-500">{lang === 'uz' ? 'Oq 60 soniyada yurmagani uchun o‘yin bekor qilindi.' : lang === 'ru' ? 'Игра отменена: белые не сделали первый ход за 60 секунд.' : 'Game aborted: White did not move within 60 seconds.'}</div>
@@ -822,16 +806,7 @@ export const GameScreen: React.FC = () => {
             </button>
           )}
 
-          {myOnlineSide && user && (
-            <button
-              type="button"
-              onClick={handleReportCheating}
-              className="rounded-lg apk-surface px-3 py-2 text-xs font-bold text-amber-500 inline-flex items-center gap-1"
-            >
-              <RiShieldFlashLine className="h-4 w-4" />
-              {t.game.reportPlayer}
-            </button>
-          )}
+          {myOnlineSide && user && onlineState && <PlayerReportButton key={onlineState.id} gameId={onlineState.id} opponentId={(myOnlineSide === 'w' ? onlineState.black : onlineState.white).userId} />}
         </div>
       </div>
 

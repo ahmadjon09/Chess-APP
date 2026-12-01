@@ -1,0 +1,10 @@
+{
+  "name": "farzin-checkers-client",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": {
+    "dev": "npm --prefix ../client run dev:checkers",
+    "build": "npm --prefix ../client run build:checkers",
+    "typecheck": "npm --prefix ../client run typecheck"
+  }
+}
