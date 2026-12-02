@@ -295,6 +295,19 @@ test(
       const botGameId=managedStart.body.game.id;
       assert.equal(managedStart.body.game.black.bot,true);
       assert.equal(managedStart.body.game.rated,false);
+      assert.equal((await http(`/api/presence?ids=${managed.id}`,'GET',null,a.accessToken)).body.online[managed.id],true);
+      const frames=(await http('/api/shop?type=frame')).body.items;
+      assert.ok(frames.length);
+      assert.equal((await http(`/api/admin/bots/${managed.id}/frame`,'POST',{frameId:frames[0].id},b.accessToken)).status,403);
+      assert.equal((await http(`/api/admin/bots/${managed.id}/frame`,'POST',{frameId:frames[0].id},a.accessToken)).body.bot.equippedFrameId,frames[0].id);
+      const found=event(sb,'match:found');
+      const challenged=await ack(sb,'challenge:player',{userId:managed.id,timeControl:'5+0'});
+      assert.equal(challenged.ok,true,'Bot accepts a second player while the first game is active');
+      const second=(await found).game;
+      assert.equal(second.black.userId,managed.id);
+      assert.notEqual(second.id,botGameId);
+      assert.equal(second.black.equippedFrame.id,frames[0].id);
+      assert.equal((await ack(sb,'game:move',{gameId:second.id,from:'e2',to:'e4'})).ok,true);
       for(let n=0;n<3;n++) {
         const snap=(await http(`/api/games/live/${botGameId}`)).body.game;
         const position=new Chess(snap.fen), move=position.moves({verbose:true})[0];
@@ -304,6 +317,9 @@ test(
         do {await new Promise(r=>setTimeout(r,100));updated=(await http(`/api/games/live/${botGameId}`)).body.game;} while(updated.moves.length < (n+1)*2 && Date.now()<deadline);
         assert.equal(updated.moves.length,(n+1)*2,'Managed account answers without a browser bot client');
       }
+      const other=(await http(`/api/games/live/${second.id}`)).body.game;
+      assert.equal(other.moves.length,2,'Same bot answers independently in both games');
+      const secondOver=event(sb,'game:over');await ack(sb,'game:resign',{gameId:second.id});await secondOver;
       const managedOver=event(sa,'game:over');await ack(sa,'game:resign',{gameId:botGameId});await managedOver;
       const afterManaged=(await http('/api/auth/me','GET',null,a.accessToken)).body.user;
       assert.equal(afterManaged.rating,a.user.rating);assert.equal(afterManaged.coins,a.user.coins);
@@ -311,6 +327,7 @@ test(
       assert.equal(botProfile.bot,true);assert.equal(botProfile.rating,400);assert.equal(botProfile.gamesPlayed,0);
       await http(`/api/admin/bots/${managed.id}`,'POST',{enabled:false},a.accessToken);
       assert.equal((await http(`/api/bots/${managed.id}/play`,'POST',{},a.accessToken)).status,404);
+      assert.equal((await http(`/api/presence?ids=${managed.id}`,'GET',null,a.accessToken)).body.online[managed.id],false);
       const disabledList=await http('/api/admin/bots','GET',null,a.accessToken);
       assert.equal(disabledList.body.bots.find(bot=>bot.id===managed.id).enabled,false,'Provisioning preserves admin disable');
       assert.equal((await http(`/api/admin/users/${managed.id}`,'DELETE',null,a.accessToken)).status,200);

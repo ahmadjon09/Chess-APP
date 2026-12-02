@@ -200,12 +200,12 @@ export const PlayersPage: React.FC = () => {
                 return <button type="button" disabled={inviteBusy || !friendsData || Boolean(relation && (relation.status === 'accepted' || !relation.incoming))} className="btn-chess-secondary rounded-lg px-4 py-2.5 text-xs font-bold disabled:opacity-50" onClick={async () => { setInviteBusy(true); try { if (relation?.incoming) await apiFetch(`/api/friends/${relation.id}/accept`, { method: 'POST' }); else await apiFetch('/api/friends/request', { method: 'POST', body: JSON.stringify({ username: p.username }) }); await mutateFriends(); pushToast(lang === 'uz' ? 'Bajarildi' : lang === 'ru' ? 'Готово' : 'Done', 'success'); } catch (err: any) { pushToast(err?.message || t.common.error, 'error'); } finally { setInviteBusy(false); } }}>{label}</button>;
               })()}
               <button type="button" disabled={inviteBusy} className="btn-chess-primary rounded-lg px-4 py-2.5 text-xs font-extrabold disabled:opacity-50" onClick={() => {
-                if (!socket || !connected) { pushToast(t.status.reconnecting, 'error'); return; }
                 setInviteBusy(true);
                 if (p.bot && !IS_CHECKERS) {
                   void apiFetch<{game:{id:string}}>(`/api/bots/${p.id}/play`,{method:'POST',body:'{}'}).then(result=>navigate(`/game/${result.game.id}`)).catch(err=>pushToast(err?.message||t.common.error,'error')).finally(()=>setInviteBusy(false));
                   return;
                 }
+                if (!socket || !connected) { setInviteBusy(false); pushToast(t.status.reconnecting, 'error'); return; }
                 socket.timeout(5000).emit(IS_CHECKERS ? 'checkers:create' : 'challenge:player', IS_CHECKERS ? { targetUserId: p.id } : { userId: p.id, timeControl: '5+0' }, (err: Error | null, response?: { ok: boolean; reason?: string }) => {
                   setInviteBusy(false);
                   const message = err ? t.status.reconnecting : response?.ok ? (lang === 'uz' ? 'Taklif yuborildi' : lang === 'ru' ? 'Приглашение отправлено' : 'Invitation sent') : response?.reason === 'PLAYER_OFFLINE' ? (lang === 'uz' ? 'Foydalanuvchi online emas' : lang === 'ru' ? 'Игрок не в сети' : 'Player is offline') : response?.reason === 'PLAYER_BUSY' ? (lang === 'uz' ? 'O‘yinchi hozir o‘yinda' : lang === 'ru' ? 'Игрок занят' : 'Player is busy') : t.common.error;

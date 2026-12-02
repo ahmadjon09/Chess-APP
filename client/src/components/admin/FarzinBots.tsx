@@ -12,6 +12,8 @@ interface ManagedBot {
   bot: true;
   enabled: boolean;
   level: number;
+  online: boolean;
+  equippedFrameId: string | null;
 }
 export function FarzinBots({ admin = false }: { admin?: boolean }) {
   const { user } = useAuth();
@@ -28,6 +30,9 @@ export function FarzinBots({ admin = false }: { admin?: boolean }) {
         : null
       : "/api/bots",
     { refreshInterval: 15000 },
+  );
+  const { data: shop } = useSWR<{items:{id:string;name:string;type:string}[]}>(
+    admin && user?.role === "admin" ? "/api/shop?type=frame" : null,
   );
   if (admin && user?.role !== "admin") return null;
   if (!admin && !data?.bots.length) return null;
@@ -55,7 +60,7 @@ export function FarzinBots({ admin = false }: { admin?: boolean }) {
           <div>
             <strong>{bot.displayName}</strong>
             <span className="ml-2 rounded bg-amber-500/20 px-2 py-0.5 text-[10px] text-amber-500">
-              BOT
+              BOT · {bot.online ? "Online" : "Offline"}
             </span>
             <p className="text-xs txt-muted">
               @{bot.username} ·{" "}
@@ -64,6 +69,21 @@ export function FarzinBots({ admin = false }: { admin?: boolean }) {
                 : tr("Kuchli", "Сильный", "Strong")}
             </p>
           </div>
+          {admin && <label className="text-xs">
+            {tr("Ramka", "Рамка", "Frame")}
+            <select className="ml-2 rounded apk-elevated p-2" value={bot.equippedFrameId || ""} disabled={busy === bot.id}
+              onChange={async event => {
+                setBusy(bot.id);
+                try {
+                  await apiFetch(`/api/admin/bots/${bot.id}/frame`, {method:"POST",body:JSON.stringify({frameId:event.target.value || null})});
+                  await mutate();
+                } catch(err:any) {pushToast(err?.message || "ERROR","error");}
+                finally {setBusy(null);}
+              }}>
+              <option value="">{tr("Ramkasiz", "Без рамки", "No frame")}</option>
+              {shop?.items.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}
+            </select>
+          </label>}
           <button
             type="button"
             disabled={busy === bot.id}

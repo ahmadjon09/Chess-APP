@@ -255,7 +255,15 @@ with `bot: true` (Postgres `is_bot`). They have no login passwords. New bots sta
 enabled; an existing admin disable is preserved. If a human owns the usual name,
 a numbered bot username is selected instead of taking over that account.
 Enabled bots are offered on the chess home page and playable from their profile.
-They play server-side without an admin browser. Disabling stops new matches;
+They play server-side without an admin browser. Enabled bot identities show online
+without a socket login, and direct player challenges immediately open a bot game.
+A single bot identity can play multiple humans concurrently; engine search work
+is bounded to two concurrent jobs and scheduled fairly across active games.
+An individual human still plays only one active game at a time. Bot accounts have
+no login password and cannot sign in. Admins can select or clear their frame in
+**Admin → FARZIN Bots**, via the admin-only `/api/admin/bots/:id/frame` endpoint;
+the selected frame is used for newly created games. This does not spend coins or
+modify a human inventory. Server uptime is required for bots to play. Disabling stops new matches;
 existing games finish normally. Bot games do not change either participant's
 rating, ranked win/loss counters or coin balance. Bot identities are excluded
 from ranking calculations. Existing human accounts with reserved-looking bot
