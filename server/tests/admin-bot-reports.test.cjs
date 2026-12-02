@@ -193,6 +193,7 @@ test(
         (await ack(sa, "game:admin_bot_step", { gameId })).ok,
         false,
       );
+      const publicBotChange = event(sb,"game:state");
       let offered = await http(
         `/api/admin/bot/games/${gameId}`,
         "POST",
@@ -203,6 +204,11 @@ test(
       assert.equal(offered.body.game.botOfferBy, null);
       assert.equal(offered.body.game.botControl.w, true);
       assert.equal(offered.body.game.rated, false);
+      const publicGame=(await publicBotChange).game;
+      assert.equal(publicGame.botControl.w,false);
+      assert.equal(publicGame.rated,false);
+      assert.doesNotMatch(publicGame.pgn,/FARZIN Bot|Stockfish/);
+
       assert.equal((await ack(sb, "game:bot_respond", {gameId,accept:false})).ok,false);
       const active = await http(
         "/api/admin/bot/games",
@@ -221,7 +227,7 @@ test(
       let state = await http(`/api/games/live/${gameId}`);
       assert.equal(state.body.game.moves.length, 1);
       assert.equal(state.body.game.turn, "b");
-      assert.equal(state.body.game.botControl.w, true);
+      assert.equal(state.body.game.botControl.w, false, "Public state does not disclose admin automation");
       const { Chess } = require("chess.js");
       const board = new Chess(state.body.game.fen);
       for (let ply = 1; ply < 6; ply++) {
@@ -264,7 +270,7 @@ test(
       await over;
       const archive = await http(`/api/games/history/${gameId}`);
       assert.equal(archive.body.game.rated, false);
-      assert.match(archive.body.game.pgn, /FARZIN Bot practice/);
+      assert.match(archive.body.game.pgn, /FARZIN Test game/);
       assert.equal(
         (await http("/api/auth/me", "GET", null, a.accessToken)).body.user
           .coins,
@@ -280,6 +286,7 @@ test(
       assert.deepEqual(botList.body.bots.map(x=>x.level),[1,3]);
       const managed = botList.body.bots[0];
       assert.equal(managed.bot,true);
+      assert.equal(managed.enabled,true,'New bots are ready without a manual create action');
       assert.equal((await http(`/api/admin/bots/${managed.id}`,'POST',{enabled:true},b.accessToken)).status,403);
       assert.equal((await http(`/api/admin/bots/${managed.id}`,'POST',{enabled:true},a.accessToken)).body.bot.enabled,true);
       assert.equal((await http('/api/bots')).body.bots[0].bot,true);
@@ -304,6 +311,15 @@ test(
       assert.equal(botProfile.bot,true);assert.equal(botProfile.rating,400);assert.equal(botProfile.gamesPlayed,0);
       await http(`/api/admin/bots/${managed.id}`,'POST',{enabled:false},a.accessToken);
       assert.equal((await http(`/api/bots/${managed.id}/play`,'POST',{},a.accessToken)).status,404);
+      const disabledList=await http('/api/admin/bots','GET',null,a.accessToken);
+      assert.equal(disabledList.body.bots.find(bot=>bot.id===managed.id).enabled,false,'Provisioning preserves admin disable');
+      assert.equal((await http(`/api/admin/users/${managed.id}`,'DELETE',null,a.accessToken)).status,200);
+      const healed=await Promise.all([http('/api/bots'),http('/api/admin/bots','GET',null,a.accessToken)]);
+      const restored=healed[1].body.bots;
+      assert.equal(restored.length,2);
+      assert.equal(restored.find(bot=>bot.username===managed.username).bot,true);
+      assert.notEqual(restored.find(bot=>bot.username===managed.username).id,managed.id,'Missing bot is automatically recreated');
+
 
     } finally {
       sockets.forEach((s) => s.disconnect());

@@ -32,9 +32,9 @@ export function AdminBotPanel({ gameId }: { gameId?: string }) {
       </h2>
       <p className="text-xs txt-muted">
         {tr(
-          "Admin test rejimini o‘zi yoqadi. Rejim hammaga ko‘rinadi; o‘yin reytingsiz va coin mukofotisiz qoladi. Avtomatik yurish uchun o‘yin sahifasini ochiq tuting. 9999 Elo deb baholanmaydi.",
-          "Администратор включает тестовый режим сам; он виден обоим. Игра остаётся без рейтинга и наград. Для автоматических ходов держите страницу партии открытой. Это не рейтинг 9999 Elo.",
-          "Admins can enable test control directly; it stays visible to both players. The game becomes unrated with no rewards. Keep the game page open for automatic moves. No 9999 Elo claim.",
+          "Admin test rejimini o‘zi yoqadi. Bot boshqaruvi faqat adminning o‘ziga ko‘rinadi; o‘yin reytingsiz va coin mukofotisiz qoladi. Avtomatik yurish uchun o‘yin sahifasini ochiq tuting. 9999 Elo deb baholanmaydi.",
+          "Администратор включает тестовый режим сам; управление ботом видно только ему. Игра остаётся без рейтинга и наград. Для автоматических ходов держите страницу партии открытой. Это не рейтинг 9999 Elo.",
+          "Admins can enable test control directly; bot controls and status stay private to the owning admin. The game becomes unrated with no rewards. Keep the game page open for automatic moves. No 9999 Elo claim.",
         )}
       </p>
       {error && (
@@ -137,7 +137,12 @@ export function PracticeBotStatus({
   const [engineError, setEngineError] = useState(false);
   const tr = (uz: string, ru: string, en: string) =>
     lang === "uz" ? uz : lang === "ru" ? ru : en;
-  const ownBot = side ? game.botControl?.[side] : false;
+  const { data: adminGames } = useSWR<{ games: LiveGameState[] }>(
+    user?.role === "admin" ? ["/api/admin/bot/games", user.id] : null,
+    { refreshInterval: 3000 },
+  );
+  const privateGame = adminGames?.games.find(item => item.id === game.id);
+  const ownBot = side && user?.role === "admin" ? privateGame?.botControl?.[side] : false;
   useEffect(() => {
     if (
       !socket ||
@@ -202,9 +207,9 @@ export function PracticeBotStatus({
           className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm font-bold text-amber-500"
         >
           {tr(
-            "FARZIN Bot mashg‘uloti — reytingsiz, coin mukofotisiz.",
-            "Тренировка со FARZIN Bot — без рейтинга и наград.",
-            "FARZIN Bot practice — unrated, no coin rewards.",
+            game.white.bot || game.black.bot ? "FARZIN Bot mashg‘uloti — reytingsiz, coin mukofotisiz." : "Test o‘yini — reytingsiz, coin mukofotisiz.",
+            game.white.bot || game.black.bot ? "Тренировка с FARZIN Bot — без рейтинга и наград." : "Тестовая игра — без рейтинга и наград.",
+            game.white.bot || game.black.bot ? "FARZIN Bot practice — unrated, no coin rewards." : "Test game — unrated, no coin rewards.",
           )}{" "}
           {game.botControl?.w && "⚪ Bot"} {game.botControl?.b && "⚫ Bot"}
         </div>

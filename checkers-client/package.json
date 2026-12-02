@@ -4,7 +4,10 @@
   "version": "1.0.0",
   "scripts": {
     "dev": "npm --prefix ../client run dev:checkers",
-    "build": "npm --prefix ../client run build:checkers",
+    "build": "node scripts/build.mjs",
     "typecheck": "npm --prefix ../client run typecheck"
+  },
+  "engines": {
+    "node": ">=20.19.0"
   }
 }
