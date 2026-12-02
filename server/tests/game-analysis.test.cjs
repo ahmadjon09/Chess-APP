@@ -45,9 +45,9 @@ test('classification thresholds, caps, invalid PGN, and cancellation', { timeout
 });
 
 
-test('nominal 1000 and 2000 practice profiles produce legal engine moves', {timeout:20000}, async()=>{
+test('nominal 1000, 2000 and 3000 practice profiles produce legal engine moves', {timeout:20000}, async()=>{
   const {bestMoveForPractice}=require('../gameAnalysis');
-  for(const elo of [1000,2000]) {
+  for(const elo of [1000,2000,3000]) {
     const chess=new Chess();chess.move('e4');
     const controller=new AbortController();
     const timer=setTimeout(()=>controller.abort(),8000);

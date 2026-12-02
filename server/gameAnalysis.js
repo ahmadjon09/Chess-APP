@@ -119,9 +119,9 @@ async function bestMoveForPractice(fen, { signal, level = 3, elo = null } = {}) 
     const tier = Math.max(1, Math.min(3, Number(level) || 3));
     // Nominal profiles: below the engine's supported UCI_Elo floor, use skill.
     // These labels are not independently calibrated human Elo ratings.
-    if (elo === 2000) {
+    if (elo === 2000 || elo === 3000) {
       engine.send('setoption name UCI_LimitStrength value true');
-      engine.send('setoption name UCI_Elo value 2000');
+      engine.send(`setoption name UCI_Elo value ${elo}`);
     } else {
       engine.send(`setoption name Skill Level value ${elo === 1000 ? 3 : tier === 1 ? 0 : tier === 2 ? 8 : 20}`);
     }

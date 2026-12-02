@@ -323,14 +323,14 @@ export const ProfilePage: React.FC = () => {
               <span className="block text-[11px] font-bold txt-muted">{t.profile.bio}</span>
               <textarea
                 rows={3}
-                maxLength={200}
+                maxLength={500}
                 value={bio}
                 onChange={(event) => setBio(event.target.value)}
                 disabled={!isOnline || saving}
                 placeholder={t.profile.bioPlaceholder}
                 className="w-full resize-y rounded-lg apk-input px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#81B64C]/50 disabled:opacity-60"
               />
-              <span className="block text-[10px] txt-muted">Markdown: **bold**, *italic*, [link](https://...)</span><span className="block text-right text-[10px] txt-muted">{bio.length}/200</span>
+              <span className="block text-[10px] txt-muted">Markdown: **bold**, *italic*, [link](https://...)</span><span className="block text-right text-[10px] txt-muted">{bio.length}/500</span>
             </label>
           </div>
           <CountrySelect value={country} onChange={setCountry} />

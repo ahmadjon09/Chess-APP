@@ -282,9 +282,9 @@ test(
         b.user.rating,
       );
       const botList = await http('/api/admin/bots','GET',null,a.accessToken);
-      assert.equal(botList.body.bots.length,4);
-      assert.deepEqual(botList.body.bots.map(x=>x.level),[1,2,3,3]);
-      assert.deepEqual(botList.body.bots.map(x=>x.elo).filter(Boolean).sort((a,b)=>a-b),[1000,2000]);
+      assert.equal(botList.body.bots.length,5);
+      assert.deepEqual(botList.body.bots.map(x=>x.level),[1,2,3,3,3]);
+      assert.deepEqual(botList.body.bots.map(x=>x.elo).filter(Boolean).sort((a,b)=>a-b),[1000,2000,3000]);
       const managed = botList.body.bots[0];
       assert.equal((await http(`/api/players/${managed.username}`)).body.player.online,true);
       assert.ok((await http('/api/players')).body.players.some(p=>p.id===managed.id&&p.bot&&p.online));
@@ -303,6 +303,26 @@ test(
 
       assert.equal((await http(`/api/presence?ids=${managed.id}`,'GET',null,a.accessToken)).body.online[managed.id],true);
       const frames=(await http('/api/shop?type=frame')).body.items;
+      const shop=(await http('/api/shop')).body.items;
+      const createdAvatar=await http('/api/admin/shop/items','POST',{type:'avatar',slug:'test-bot-avatar',nameUz:'Test Avatar',nameRu:'Test Avatar',nameEn:'Test Avatar',priceCoins:0,imageUrl:'/icons/farzin-mark.png'},a.accessToken);
+      assert.equal(createdAvatar.status,201);
+      const avatar=createdAvatar.body.item;
+      assert.ok(avatar);
+      const editPath=`/api/admin/bots/${managed.id}`;
+      assert.equal((await http(editPath,'PATCH',{displayName:'Edited'},b.accessToken)).status,403);
+      assert.equal((await http(editPath,'PATCH',{bio:'x'.repeat(501)},a.accessToken)).status,400);
+      assert.equal((await http(editPath,'PATCH',{equippedFrameId:avatar.id},a.accessToken)).status,400);
+      assert.equal((await http(editPath,'PATCH',{passwordHash:'bad'},a.accessToken)).status,400);
+      const edited=await http(editPath,'PATCH',{displayName:'Test Bot',bio:'b'.repeat(500),equippedAvatarId:avatar.id,strength:'3000'},a.accessToken);
+      assert.equal(edited.status,200);assert.equal(edited.body.bot.elo,3000);
+      assert.equal(edited.body.bot.equippedAvatarId,avatar.id);
+      const publicProfile=(await http(`/api/players/${managed.username}`)).body.player;
+      assert.equal(publicProfile.displayName,'Test Bot');assert.equal(publicProfile.bio.length,500);
+      // Restore strength before running the existing low-latency move tests.
+      assert.equal((await http(editPath,'PATCH',{strength:'easy',equippedAvatarId:null},a.accessToken)).status,200);
+      assert.equal((await http('/api/users/me','PATCH',{bio:'a'.repeat(500)},b.accessToken)).status,200);
+      assert.equal((await http('/api/users/me','PATCH',{bio:'a'.repeat(501)},b.accessToken)).status,400);
+
       assert.ok(frames.length);
       assert.equal((await http(`/api/admin/bots/${managed.id}/frame`,'POST',{frameId:frames[0].id},b.accessToken)).status,403);
       assert.equal((await http(`/api/admin/bots/${managed.id}/frame`,'POST',{frameId:frames[0].id},a.accessToken)).body.bot.equippedFrameId,frames[0].id);
@@ -350,7 +370,7 @@ test(
       assert.equal((await http(`/api/admin/users/${managed.id}`,'DELETE',null,a.accessToken)).status,200);
       const healed=await Promise.all([http('/api/bots'),http('/api/admin/bots','GET',null,a.accessToken)]);
       const restored=healed[1].body.bots;
-      assert.equal(restored.length,4);
+      assert.equal(restored.length,5);
       assert.equal(restored.find(bot=>bot.username===managed.username).bot,true);
       assert.notEqual(restored.find(bot=>bot.username===managed.username).id,managed.id,'Missing bot is automatically recreated');
 
