@@ -78,7 +78,9 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
       .then((data) => {
         if (data?.online) setOnlineUsers((prev) => ({ ...prev, ...data.online }));
       })
-      .catch(() => {});
+      .catch(() => { for (const id of fresh) presenceRequested.current.delete(id); });
+    // Re-check bot presence even though machines have no browser socket.
+    window.setTimeout(() => { for (const id of fresh) presenceRequested.current.delete(id); }, 15000);
   }, []);
 
   const cacheMatchState = useCallback((game: LiveGameState, playerSide?: 'w' | 'b' | null) => {

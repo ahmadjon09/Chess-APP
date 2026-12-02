@@ -249,12 +249,15 @@ neutral test-game notice. Activation makes the game permanently unrated and disa
 for both sides, even after the bot is switched off. Keep the admin game page
 open for its automatic moves; manual play remains possible.
 
-Two permanent managed account identities (`farzin_bot_easy`, `farzin_bot_strong`)
+Four permanent managed account identities (`farzin_bot_easy`, `farzin_bot_strong`,
+`farzin_bot_1000`, `farzin_bot_2000`)
 are provisioned atomically at startup and repaired on bot-list access if missing,
 with `bot: true` (Postgres `is_bot`). They have no login passwords. New bots start
 enabled; an existing admin disable is preserved. If a human owns the usual name,
 a numbered bot username is selected instead of taking over that account.
 Enabled bots are offered on the chess home page and playable from their profile.
+The ≈1000 profile uses Skill Level 3 / 400ms; ≈2000 uses UCI_LimitStrength
+with UCI_Elo 2000 / 1000ms. Both labels are nominal, not calibrated human ratings.
 They play server-side without an admin browser. Enabled bot identities show online
 without a socket login, and direct player challenges immediately open a bot game.
 A single bot identity can play multiple humans concurrently; engine search work

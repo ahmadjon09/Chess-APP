@@ -408,6 +408,7 @@ function mapPgUser(r) {
     bot: Boolean(r.is_bot),
     botEnabled: Boolean(r.bot_enabled),
     botLevel: Number(r.bot_level || 3),
+    botElo: r.bot_elo == null ? null : Number(r.bot_elo),
     banReason: r.ban_reason,
     coins: Number(r.coins),
     rating: Number(r.rating),
@@ -798,6 +799,7 @@ class LocalJsonStore {
       bot: Boolean(user.bot),
       botEnabled: Boolean(user.botEnabled),
       botLevel: user.botLevel || 3,
+      botElo: user.botElo || null,
       isBanned: false,
       banReason: null,
       coins: user.coins ?? 100,
@@ -1231,7 +1233,7 @@ class LocalJsonStore {
       .sort((a, b) => b.rating - a.rating || b.gamesWon - a.gamesWon);
     const rankById = new Map(ranked.map((u, idx) => [u.id, idx + 1]));
 
-    const filtered = (q ? this.data.users : active).filter(
+    const filtered = (q ? this.data.users : this.data.users.filter(u => !u.isBanned && u.role !== 'admin' && (!u.bot || u.botEnabled))).filter(
       (u) =>
         u.role === 'admin' ? Boolean(q && u.username.toLowerCase() === q) :
         !q || u.username.toLowerCase().includes(q) || u.displayName.toLowerCase().includes(q)
@@ -1359,7 +1361,7 @@ class PostgresStore {
   }
   async updateUser(id, patch) {
     const colMap = {
-      bot: 'is_bot', botEnabled: 'bot_enabled', botLevel: 'bot_level',
+      bot: 'is_bot', botEnabled: 'bot_enabled', botLevel: 'bot_level', botElo: 'bot_elo',
       bio: 'bio',
       displayName: 'display_name',
       avatarUrl: 'avatar_url',
@@ -3047,8 +3049,9 @@ app.get('/api/players', async (req, res) => {
     const limit = Math.min(40, Math.max(1, Number(req.query.limit || 25)));
     const players = await db.searchPlayers(q, limit);
     const ranks = await getMonthlyRanks(players.map((player) => player.id));
+    await refreshBotPresence();
     const bots = new Set((await listFarzinBots()).map(u=>u.id));
-    res.json({ players: players.map((player) => ({ ...player, bot: bots.has(player.id), monthlyRank: ranks[player.id] })) });
+    res.json({ players: players.map((player) => ({ ...player, bot: bots.has(player.id), online:isUserOnline(player.id), monthlyRank: ranks[player.id] })) });
   } catch (err) {
     console.error('[PLAYER SEARCH]', err);
     res.status(500).json({ error: 'INTERNAL_ERROR' });
@@ -3062,6 +3065,7 @@ app.get('/api/users/me/monthly-rank', requireAuth, async (req, res) => {
 
 app.get('/api/friends', requireAuth, async (req, res) => {
   try {
+    await refreshBotPresence();
     const [relations, items] = await Promise.all([db.listFriendsWithUsers(req.user.id), db.listShopItems(true)]);
     const map = new Map(items.map((item) => [item.id, item]));
     const ranks = await getMonthlyRanks(relations.map((f) => f.other.id));
@@ -3107,6 +3111,7 @@ app.delete('/api/friends/:id', requireAuth, async (req, res) => {
 // Presence: batch online lookup for any visible user list (friends, chat, profiles).
 app.get('/api/presence', requireAuth, async (req, res) => {
   try {
+    await refreshBotPresence();
     const ids = String(req.query.ids || '').split(',').map((s) => s.trim()).filter(Boolean).slice(0, 100);
     res.json({ online: Object.fromEntries(ids.map((id) => [id, isUserOnline(id)])) });
   } catch (err) { console.error('[PRESENCE]', err.message); res.status(500).json({ error: 'INTERNAL_ERROR' }); }
@@ -3199,6 +3204,7 @@ app.get('/api/players/:username', async (req, res) => {
   try {
     const user = await db.findUserByUsername(req.params.username);
     if (!user) return res.status(404).json({ error: 'PLAYER_NOT_FOUND' });
+    await refreshBotPresence();
     const [items, games, offlineGames, rank, monthlyRanks, friendships] = await Promise.all([
       db.listShopItems(true),
       db.getGamesForUser(user.id, 30),
@@ -3219,6 +3225,8 @@ app.get('/api/players/:username', async (req, res) => {
         monthlyRank: monthlyRanks[user.id],
         isBanned: Boolean(user.isBanned),
         bot: Boolean(user.bot),
+        online: isUserOnline(user.id),
+        botEnabled: Boolean(user.botEnabled&&!user.isBanned),
         country: user.country || null,
         username: user.username,
         displayName: user.displayName,
@@ -3704,6 +3712,12 @@ function activatePracticeBot(g, side) {
   g.chess.header('Event', g.white.bot || g.black.bot ? 'FARZIN Bot practice - unrated, no rewards' : 'FARZIN Test game - unrated, no rewards'); g.pgn = g.chess.pgn();
 }
 const enabledBotIds = new Set();
+async function refreshBotPresence() {
+  const bots=await listFarzinBots();
+  enabledBotIds.clear();
+  for(const bot of bots) if(bot.botEnabled&&!bot.isBanned) enabledBotIds.add(bot.id);
+}
+
 async function listFarzinBots() {
   if (db.pool) return (await db.pool.query('SELECT * FROM users WHERE is_bot = TRUE ORDER BY bot_level, username')).rows.map(mapPgUser);
   return db.data.users.filter(u => u.bot).sort((a,b) => a.botLevel-b.botLevel);
@@ -3714,7 +3728,7 @@ function seedFarzinBots() {
   // Postgres uniqueness + ON CONFLICT also protects concurrent server processes.
   if (botSeedJob) return botSeedJob;
   botSeedJob = (async () => {
-    for (const [base, displayName, level] of [['farzin_bot_easy','FARZIN Bot · Easy',1], ['farzin_bot_strong','FARZIN Bot · Strong',3]]) {
+    for (const [base, displayName, level, elo] of [['farzin_bot_easy','FARZIN Bot · Easy',1,null], ['farzin_bot_strong','FARZIN Bot · Strong',3,null], ['farzin_bot_1000','FARZIN Bot · ≈1000',2,1000], ['farzin_bot_2000','FARZIN Bot · ≈2000',3,2000]]) {
       let provisioned = false;
       for (let suffix = 0; suffix < 100; suffix++) {
         const username = suffix ? `${base}_${suffix}` : base;
@@ -3725,14 +3739,14 @@ function seedFarzinBots() {
           // Insert machine metadata in the SAME statement as the account. A crash
           // can no longer leave an unflagged user that future bootstraps skip.
           await db.pool.query(`INSERT INTO users
-            (username, username_lower, email, display_name, coins, is_bot, bot_enabled, bot_level)
-            VALUES ($1::text, LOWER($1::text), $2, $3, 0, TRUE, TRUE, $4)
-            ON CONFLICT DO NOTHING`, [username, `${username}@bots.invalid`, displayName, level]);
+            (username, username_lower, email, display_name, coins, is_bot, bot_enabled, bot_level, bot_elo)
+            VALUES ($1::text, LOWER($1::text), $2, $3, 0, TRUE, TRUE, $4, $5)
+            ON CONFLICT DO NOTHING`, [username, `${username}@bots.invalid`, displayName, level, elo]);
           user = await db.findUserByUsername(username);
           if (!user?.bot) continue;
         } else {
           try {
-            user = await db.createUser({username,email:`${username}@bots.invalid`,displayName,coins:0,bot:true,botEnabled:true,botLevel:level});
+            user = await db.createUser({username,email:`${username}@bots.invalid`,displayName,coins:0,bot:true,botEnabled:true,botLevel:level,botElo:elo});
           } catch (err) {
             if (err.code === '23505') continue;
             throw err;
@@ -3749,7 +3763,7 @@ function seedFarzinBots() {
     for (const bot of bots) if (bot.botEnabled && !bot.isBanned) enabledBotIds.add(bot.id);
   });
 }
-const botSummary = u => ({id:u.id,username:u.username,displayName:u.displayName,bot:true,enabled:Boolean(u.botEnabled && !u.isBanned),level:u.botLevel,online:Boolean(u.botEnabled&&!u.isBanned),equippedFrameId:u.equippedFrameId||null});
+const botSummary = u => ({id:u.id,username:u.username,displayName:u.displayName,bot:true,enabled:Boolean(u.botEnabled && !u.isBanned),level:u.botLevel,elo:u.botElo||null,online:Boolean(u.botEnabled&&!u.isBanned),equippedFrameId:u.equippedFrameId||null});
 app.get('/api/bots', async (_req,res) => {
   try { await seedFarzinBots(); res.json({bots:(await listFarzinBots()).filter(u=>u.botEnabled&&!u.isBanned).map(botSummary)}); }
   catch {res.status(500).json({error:'BOTS_UNAVAILABLE'});}
@@ -3764,6 +3778,7 @@ app.post('/api/admin/bots/:id', requireAuth, requireAdmin, async (req,res) => {
     if(typeof req.body?.enabled !== 'boolean') return res.status(400).json({error:'VALIDATION_ERROR'});
     const updated=await db.updateUser(user.id,{botEnabled:req.body.enabled});
     if(updated.botEnabled&&!updated.isBanned) enabledBotIds.add(updated.id);else enabledBotIds.delete(updated.id);
+    io.emit('presence:update',{userId:updated.id,online:Boolean(updated.botEnabled&&!updated.isBanned)});
     res.json({bot:botSummary(updated)});
   }catch{res.status(500).json({error:'BOT_UPDATE_FAILED'});}
 });
@@ -3787,6 +3802,11 @@ app.post('/api/bots/:id/play', requireAuth, async (req,res) => {
     if(req.user.bot) return res.status(403).json({error:'BOT_ACCOUNT'});
     const bot = await db.findUserById(req.params.id);
     if(!bot?.bot || !bot.botEnabled || bot.isBanned) return res.status(404).json({error:'BOT_NOT_AVAILABLE'});
+    // A retry/reload should reopen this human's existing match, not report busy.
+    const existing=[...liveGames.values()].find(g=>g.status==='active'&&g.mode==='bot'&&
+      [g.white.userId,g.black.userId].includes(req.user.id)&&[g.white.userId,g.black.userId].includes(bot.id));
+    if(existing) return res.json({game:serializeLiveGame(existing)});
+
     if(checkersService.hasActiveUser(req.user.id) || [...liveGames.values()].some(g=>g.status==='active'&&[g.white.userId,g.black.userId].includes(req.user.id))) return res.status(409).json({error:'PLAYER_BUSY'});
     const white = await buildSocketPlayerInfo(req.user.id, '', '');
     const black = await buildSocketPlayerInfo(bot.id, '', '');
@@ -3809,7 +3829,7 @@ const managedBotTimer = setInterval(() => {
     adminBotSearches.set(g.id,controller);
     const timeout=setTimeout(()=>controller.abort(),7000);
     const actor={id:'managed-bot:'+g.id,data:{userId:player.userId},join(){},emit(){}};
-    void bestMoveForPractice(fen,{signal:controller.signal,level:player.botLevel}).then(async move=>{
+    void bestMoveForPractice(fen,{signal:controller.signal,level:player.botLevel,elo:player.botElo}).then(async move=>{
       if(!move || controller.signal.aborted || g.status!=='active' || g.fen!==fen || g.turn!==side) return;
       await executeLiveMove(actor,{gameId:g.id,...move,expectedFen:fen},()=>{});
     }).catch(err=>console.warn('[FARZIN BOT]',err.message)).finally(()=>{
@@ -3944,6 +3964,7 @@ async function buildSocketPlayerInfo(userId, guestName, guestId) {
     isAdmin: u.role === 'admin',
     bot: Boolean(u.bot),
     botLevel: u.botLevel || 3,
+    botElo: u.botElo || null,
     username: u.username,
     displayName: u.displayName,
     avatarUrl: u.avatarUrl,
