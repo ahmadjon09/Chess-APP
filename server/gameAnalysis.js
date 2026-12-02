@@ -110,14 +110,21 @@ async function analyzePgn(pgn, options = {}) {
     return { engine: ENGINE_VERSION, approximate: true, analyzedPlies: annotations.length, totalPlies: history.length, movetimeMs: movetime, annotations };
   } finally { engine.close(); }
 }
-async function bestMoveForPractice(fen, { signal, level = 3 } = {}) {
+async function bestMoveForPractice(fen, { signal, level = 3, elo = null } = {}) {
   const chess = new Chess(fen);
   if (chess.isGameOver()) return null;
   const engine = new Engine(signal);
   try {
     await engine.init();
     const tier = Math.max(1, Math.min(3, Number(level) || 3));
-    engine.send(`setoption name Skill Level value ${tier === 1 ? 0 : tier === 2 ? 8 : 20}`);
+    // Nominal profiles: below the engine's supported UCI_Elo floor, use skill.
+    // These labels are not independently calibrated human Elo ratings.
+    if (elo === 2000) {
+      engine.send('setoption name UCI_LimitStrength value true');
+      engine.send('setoption name UCI_Elo value 2000');
+    } else {
+      engine.send(`setoption name Skill Level value ${elo === 1000 ? 3 : tier === 1 ? 0 : tier === 2 ? 8 : 20}`);
+    }
     const result = await engine.search(`position fen ${chess.fen()}`, tier === 1 ? 100 : tier === 2 ? 400 : 1000);
     const move = result.bestMove;
     if (!/^[a-h][1-8][a-h][1-8][qrbn]?$/.test(move)) throw new Error('INVALID_ENGINE_MOVE');

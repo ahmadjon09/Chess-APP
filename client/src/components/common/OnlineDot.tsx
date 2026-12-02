@@ -10,7 +10,10 @@ export const OnlineDot: React.FC<{ userId?: string | null; className?: string }>
   const { onlineUsers, fetchPresence } = useSocket();
   const { t } = useSettings();
   React.useEffect(() => {
-    if (userId) fetchPresence([userId]);
+    if (!userId) return;
+    fetchPresence([userId]);
+    const timer = window.setInterval(() => fetchPresence([userId]), 30000);
+    return () => window.clearInterval(timer);
   }, [userId, fetchPresence]);
   if (!userId) return null;
   const online = Boolean(onlineUsers[userId]);

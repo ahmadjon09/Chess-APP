@@ -12,6 +12,7 @@ interface ManagedBot {
   bot: true;
   enabled: boolean;
   level: number;
+  elo: number | null;
   online: boolean;
   equippedFrameId: string | null;
 }
@@ -35,7 +36,7 @@ export function FarzinBots({ admin = false }: { admin?: boolean }) {
     admin && user?.role === "admin" ? "/api/shop?type=frame" : null,
   );
   if (admin && user?.role !== "admin") return null;
-  if (!admin && !data?.bots.length) return null;
+  if (!admin && data && !data.bots.length) return null;
   return (
     <section className="rounded-xl apk-surface p-4 space-y-3">
       <h2 className="font-black text-[#81B64C]">FARZIN Bots</h2>
@@ -64,7 +65,7 @@ export function FarzinBots({ admin = false }: { admin?: boolean }) {
             </span>
             <p className="text-xs txt-muted">
               @{bot.username} ·{" "}
-              {bot.level === 1
+              {bot.elo ? `≈${bot.elo} Elo · ${tr("taxminiy", "примерно", "approximate")}` : bot.level === 1
                 ? tr("Yengil", "Лёгкий", "Easy")
                 : tr("Kuchli", "Сильный", "Strong")}
             </p>

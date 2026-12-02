@@ -16,16 +16,6 @@ export default defineConfig({
           return code.replace("module.exports =", "export");
       },
     },
-    {
-      name: "checkers-spa-fallback",
-      generateBundle() {
-        this.emitFile({
-          type: "asset",
-          fileName: "_redirects",
-          source: "/* /index.html 200\n",
-        });
-      },
-    },
     react(),
   ],
   define: { "import.meta.env.VITE_GAME": JSON.stringify("checkers") },

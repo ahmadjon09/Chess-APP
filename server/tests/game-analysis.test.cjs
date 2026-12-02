@@ -43,3 +43,17 @@ test('classification thresholds, caps, invalid PGN, and cancellation', { timeout
   setTimeout(() => controller.abort(), 100);
   await assert.rejects(pending);
 });
+
+
+test('nominal 1000 and 2000 practice profiles produce legal engine moves', {timeout:20000}, async()=>{
+  const {bestMoveForPractice}=require('../gameAnalysis');
+  for(const elo of [1000,2000]) {
+    const chess=new Chess();chess.move('e4');
+    const controller=new AbortController();
+    const timer=setTimeout(()=>controller.abort(),8000);
+    try {
+      const move=await bestMoveForPractice(chess.fen(),{level:elo===1000?2:3,elo,signal:controller.signal});
+      assert.ok(move);assert.ok(chess.move(move));
+    } finally {clearTimeout(timer);}
+  }
+});

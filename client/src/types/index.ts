@@ -137,6 +137,8 @@ export interface SyncedOfflineGame {
 
 export interface PlayerPortfolioResponse {
   player: {
+    online?: boolean;
+    botEnabled?: boolean;
     bot?: boolean;
     monthlyRank?: MonthlyRank;
     country?: string | null;
@@ -175,6 +177,7 @@ export interface PlayerPortfolioResponse {
 export interface GamePlayerMeta {
   bot?: boolean;
   botLevel?: number;
+  botElo?: number | null;
   userId: string | null;
   username: string;
   displayName: string;

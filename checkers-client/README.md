@@ -42,9 +42,30 @@ Recommended Pages project settings:
 
 Alternatively, with Root directory left at the repository root, use
 `npm --prefix checkers-client run build` and output `checkers-client/dist`.
-Do **not** select a Pages Functions/Workers preset or use `wrangler deploy`:
-this client is static Pages output. The output includes `_redirects` for SPA
-routes such as `/play/local`, `/shop` and `/game/:id`.
+Pages uses its built-in SPA fallback (no `404.html`). We deliberately do **not**
+emit `/* /index.html 200` in `_redirects`: Workers Static Assets rejects that
+rule with API error 100324 (infinite redirect loop).
+
+### Cloudflare Workers Static Assets (your current deployment log)
+
+The `/workers/scripts/checkers-client/versions` URL means this is a **Workers**
+deployment, not Pages. Both are supported now. In the existing Workers project:
+
+- Root directory: `checkers-client`
+- Build command: `npm run build`
+- Deploy command: `npx wrangler deploy`
+- Keep `wrangler.json` checked in; it serves `./dist` with native
+  `not_found_handling: single-page-application`. No Worker script is needed.
+- Set backend `ALLOWED_ORIGINS` to your exact deployed `https://…workers.dev`
+  origin (and custom domain if used), then restart/redeploy the backend. Workers
+  origins are not broadly allowlisted; Pages origins already are.
+- Set frontend `VITE_API_BASE` to that same backend origin before building.
+
+For a repository-root build/deploy use `npm --prefix checkers-client run build`
+and `cd checkers-client && npx wrangler deploy` so asset paths resolve correctly.
+
+If a deploy still reads an old `_redirects`, clear Cloudflare's build output
+cache and rebuild the updated commit. Verification fails if `_redirects` returns.
 
 The build script installs the shared client's **locked development dependencies**
 before building; it works on a fresh Pages machine where `client/node_modules`

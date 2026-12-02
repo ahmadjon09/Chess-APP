@@ -282,9 +282,12 @@ test(
         b.user.rating,
       );
       const botList = await http('/api/admin/bots','GET',null,a.accessToken);
-      assert.equal(botList.body.bots.length,2);
-      assert.deepEqual(botList.body.bots.map(x=>x.level),[1,3]);
+      assert.equal(botList.body.bots.length,4);
+      assert.deepEqual(botList.body.bots.map(x=>x.level),[1,2,3,3]);
+      assert.deepEqual(botList.body.bots.map(x=>x.elo).filter(Boolean).sort((a,b)=>a-b),[1000,2000]);
       const managed = botList.body.bots[0];
+      assert.equal((await http(`/api/players/${managed.username}`)).body.player.online,true);
+      assert.ok((await http('/api/players')).body.players.some(p=>p.id===managed.id&&p.bot&&p.online));
       assert.equal(managed.bot,true);
       assert.equal(managed.enabled,true,'New bots are ready without a manual create action');
       assert.equal((await http(`/api/admin/bots/${managed.id}`,'POST',{enabled:true},b.accessToken)).status,403);
@@ -295,6 +298,9 @@ test(
       const botGameId=managedStart.body.game.id;
       assert.equal(managedStart.body.game.black.bot,true);
       assert.equal(managedStart.body.game.rated,false);
+      const retry=await http(`/api/bots/${managed.id}/play`,'POST',{},a.accessToken);
+      assert.equal(retry.status,200);assert.equal(retry.body.game.id,botGameId);
+
       assert.equal((await http(`/api/presence?ids=${managed.id}`,'GET',null,a.accessToken)).body.online[managed.id],true);
       const frames=(await http('/api/shop?type=frame')).body.items;
       assert.ok(frames.length);
@@ -323,6 +329,17 @@ test(
       const managedOver=event(sa,'game:over');await ack(sa,'game:resign',{gameId:botGameId});await managedOver;
       const afterManaged=(await http('/api/auth/me','GET',null,a.accessToken)).body.user;
       assert.equal(afterManaged.rating,a.user.rating);assert.equal(afterManaged.coins,a.user.coins);
+      const expert=botList.body.bots.find(bot=>bot.elo===2000);
+      const expertStart=await http(`/api/bots/${expert.id}/play`,'POST',{},a.accessToken);
+      assert.equal(expertStart.status,201);
+      assert.equal(expertStart.body.game.black.botElo,2000);
+      const expertId=expertStart.body.game.id;
+      assert.equal((await ack(sa,'game:move',{gameId:expertId,from:'e2',to:'e4'})).ok,true);
+      let expertState;
+      const expertDeadline=Date.now()+8000;
+      do {await new Promise(r=>setTimeout(r,100));expertState=(await http(`/api/games/live/${expertId}`)).body.game;} while(expertState.moves.length<2&&Date.now()<expertDeadline);
+      assert.equal(expertState.moves.length,2,'2000 profile responds through the full authoritative path');
+      const expertOver=event(sa,'game:over');await ack(sa,'game:resign',{gameId:expertId});await expertOver;
       const botProfile=(await http(`/api/players/${managed.username}`)).body.player;
       assert.equal(botProfile.bot,true);assert.equal(botProfile.rating,400);assert.equal(botProfile.gamesPlayed,0);
       await http(`/api/admin/bots/${managed.id}`,'POST',{enabled:false},a.accessToken);
@@ -333,7 +350,7 @@ test(
       assert.equal((await http(`/api/admin/users/${managed.id}`,'DELETE',null,a.accessToken)).status,200);
       const healed=await Promise.all([http('/api/bots'),http('/api/admin/bots','GET',null,a.accessToken)]);
       const restored=healed[1].body.bots;
-      assert.equal(restored.length,2);
+      assert.equal(restored.length,4);
       assert.equal(restored.find(bot=>bot.username===managed.username).bot,true);
       assert.notEqual(restored.find(bot=>bot.username===managed.username).id,managed.id,'Missing bot is automatically recreated');
 

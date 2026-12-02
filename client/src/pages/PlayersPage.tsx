@@ -214,7 +214,7 @@ export const PlayersPage: React.FC = () => {
               }}>{lang === 'uz' ? 'O‘yinga chaqirish' : lang === 'ru' ? 'Вызвать на игру' : 'Challenge to a game'}</button>
             </div>}
           </div>
-          {p.bot && <span className="inline-block rounded-lg bg-amber-500/20 px-3 py-1 text-xs font-bold text-amber-500">FARZIN BOT · {lang === 'uz' ? 'Reytingsiz' : lang === 'ru' ? 'Без рейтинга' : 'Unrated'}</span>}
+          {p.bot && <span className="inline-block rounded-lg bg-amber-500/20 px-3 py-1 text-xs font-bold text-amber-500">FARZIN BOT · {p.online ? "🟢 Online" : "Offline"} · {lang === 'uz' ? 'Reytingsiz' : lang === 'ru' ? 'Без рейтинга' : 'Unrated'}</span>}
           {p.isBanned && <div role="status" className="rounded-lg bg-rose-500/15 px-3 py-2 text-sm font-bold text-rose-500">{t.admin.bannedUsers}</div>}
           {p.bio && <BioMarkdown value={p.bio} />}
 
