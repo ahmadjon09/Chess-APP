@@ -1,3 +1,4 @@
+import { BioPreview } from '../components/common/BioPreview';
 import { CoinAmount } from '../components/common/CoinAmount';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -333,6 +334,7 @@ export const ProfilePage: React.FC = () => {
               <span className="block text-[10px] txt-muted">Markdown: **bold**, *italic*, [link](https://...)</span><span className="block text-right text-[10px] txt-muted">{bio.length}/500</span>
             </label>
           </div>
+          <BioPreview value={bio} lang={lang} />
           <CountrySelect value={country} onChange={setCountry} />
           {!isOnline && <p className="text-xs font-semibold text-amber-500">{t.profile.offlineReadOnly}</p>}
           <button

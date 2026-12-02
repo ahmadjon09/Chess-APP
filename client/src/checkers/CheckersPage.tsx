@@ -1,3 +1,4 @@
+import { BoardResultAnimation } from "../components/common/BoardResultAnimation";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import useSWR from "swr";
@@ -432,6 +433,7 @@ export function CheckersPage() {
         <div className="grid items-start gap-5 lg:grid-cols-[minmax(280px,620px)_1fr]">
           <div className="space-y-2">
             {playerPanel(top)}
+            <div className="relative">
             <DraughtsBoard
               state={displayed}
               moves={legal}
@@ -440,6 +442,10 @@ export function CheckersPage() {
               orientation={online ? side || "w" : "w"}
               last={last}
             />
+              <BoardResultAnimation key={online ? game?.id : 'local'} result={result} termination={online ? game?.reason || undefined : undefined}
+                whiteName={game?.white.displayName || tr("Oq", "Белые", "White")} blackName={game?.black.displayName || tr("Qora", "Чёрные", "Black")}
+                lang={lang} hidden={view !== null} />
+            </div>
             {playerPanel(top === "w" ? "b" : "w")}
           </div>
           <div className="space-y-4 rounded-xl apk-surface p-4">

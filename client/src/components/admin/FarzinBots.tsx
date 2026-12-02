@@ -1,9 +1,11 @@
+import { BioPreview } from "../common/BioPreview";
 import React, { useState } from "react";
 import useSWR from "swr";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
 import { useSettings } from "../../context/SettingsContext";
 import { useToast } from "../../context/ToastContext";
+import { AvatarWithFrame } from "../common/UserIdentity";
 import { CustomSelect } from "../common/CustomSelect";
 import type { ShopItem } from "../../types";
 import { apiFetch } from "../../utils/api";
@@ -225,6 +227,7 @@ function BotEditor({
                 {draft.bio.length}/500
               </span>
             </label>
+            <BioPreview value={draft.bio} lang={lang} />
             <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
               {fields.map(([field, type, title]) => (
                 <div key={field} className="min-w-0 space-y-1">
@@ -246,6 +249,9 @@ function BotEditor({
                         .map((item) => ({
                           value: item.id,
                           label: label(item),
+                          icon: (type === "frame" || type === "avatar") ? <AvatarWithFrame size="xs" displayName={label(item)}
+                            frame={type === "frame" ? item : undefined}
+                            avatarItem={type === "avatar" ? item : items.find(other => other.id === draft.equippedAvatarId)} /> : undefined,
                         })),
                     ]}
                   />

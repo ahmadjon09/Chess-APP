@@ -24,3 +24,17 @@ test('search filters labels and codes without removing the selected option', asy
     assert.equal(filterSelectOptions(options, '').length, 3);
   } finally { await vite.close(); }
 });
+
+test('selected shop frames and avatars have the same visible preview as dropdown options', async () => {
+  const vite = await createServer({configFile:false,optimizeDeps:{noDiscovery:true,include:[]},server:{middlewareMode:true},appType:'custom'});
+  try {
+    const {CustomSelect}=await vite.ssrLoadModule('/src/components/common/CustomSelect.tsx');
+    const {AvatarWithFrame}=await vite.ssrLoadModule('/src/components/common/UserIdentity.tsx');
+    for(const type of ['frame','avatar']) {
+      const item={id:'item',type,imageUrl:`/assets/${type}.png`};
+      const icon=React.createElement(AvatarWithFrame,{displayName:'Preview',size:'xs',...(type==='frame'?{frame:item}:{avatarItem:item})});
+      const html=renderToStaticMarkup(React.createElement(CustomSelect,{label:type,value:'item',onChange(){},options:[{value:'item',label:'Shop cosmetic',icon}]}));
+      assert.match(html,new RegExp(`/assets/${type}.png`));assert.match(html,/Shop cosmetic/);
+    }
+  } finally {await vite.close();}
+});
