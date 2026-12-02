@@ -244,13 +244,16 @@ configuration, implemented modes and current feature-parity boundaries.
 
 Admins can directly enable FARZIN Bot control for their own active test game
 from the admin dashboard or game screen. No opponent approval is needed. The
-mode remains visible, makes the game permanently unrated and disables coins
+bot controls/status are private to the owning admin; other players see only a
+neutral test-game notice. Activation makes the game permanently unrated and disables coins
 for both sides, even after the bot is switched off. Keep the admin game page
 open for its automatic moves; manual play remains possible.
 
 Two permanent managed account identities (`farzin_bot_easy`, `farzin_bot_strong`)
-are provisioned at startup, with `bot: true` (Postgres `is_bot`). They have no
-login passwords, start disabled, and admins can enable/disable them persistently.
+are provisioned atomically at startup and repaired on bot-list access if missing,
+with `bot: true` (Postgres `is_bot`). They have no login passwords. New bots start
+enabled; an existing admin disable is preserved. If a human owns the usual name,
+a numbered bot username is selected instead of taking over that account.
 Enabled bots are offered on the chess home page and playable from their profile.
 They play server-side without an admin browser. Disabling stops new matches;
 existing games finish normally. Bot games do not change either participant's

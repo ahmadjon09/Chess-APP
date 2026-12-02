@@ -96,7 +96,7 @@ function isOriginAllowed(origin) {
   ) return true;
   if (/^https?:\/\/localhost(:\d+)?$/.test(origin)) return true;
   if (/^https?:\/\/127\.0\.0\.1(:\d+)?$/.test(origin)) return true;
-  if (/^https:\/\/[a-z0-9-]+\.pages\.dev$/.test(origin)) return true;
+  if (/^https:\/\/(?:[a-z0-9-]+\.)*?[a-z0-9-]+\.pages\.dev$/.test(origin)) return true;
   if (/^https:\/\/[a-z0-9-]+\.hf\.space$/.test(origin)) return true;
   if (/^https:\/\/\d+-[a-z0-9-]+\.e2b\.app$/.test(origin)) return true;
   return false;
@@ -795,6 +795,9 @@ class LocalJsonStore {
       avatarUrl: user.avatarUrl || null,
       country: user.country || null,
       role: user.role || 'user',
+      bot: Boolean(user.bot),
+      botEnabled: Boolean(user.botEnabled),
+      botLevel: user.botLevel || 3,
       isBanned: false,
       banReason: null,
       coins: user.coins ?? 100,
@@ -3674,7 +3677,7 @@ const checkersService = require('./checkersService').installCheckers({ app, io, 
 const liveGames = new Map(); // gameId -> LiveGame
 const adminBotSearches = new Map(); // abortable practice-engine searches, never checkpointed
 app.get('/api/admin/bot/games', requireAuth, requireAdmin, (req, res) => {
-  res.json({ games: [...liveGames.values()].filter(g => g.status === 'active' && [g.white.userId, g.black.userId].includes(req.user.id)).map(serializeLiveGame) });
+  res.json({ games: [...liveGames.values()].filter(g => g.status === 'active' && [g.white.userId, g.black.userId].includes(req.user.id)).map(g => serializeLiveGame(g, req.user.id)) });
 });
 app.post('/api/admin/bot/games/:id', requireAuth, requireAdmin, async (req, res) => {
   const g = liveGames.get(req.params.id);
@@ -3691,37 +3694,63 @@ app.post('/api/admin/bot/games/:id', requireAuth, requireAdmin, async (req, res)
   }
   io.to(`game:${g.id}`).emit('game:state', { game: serializeLiveGame(g) });
   await mirrorLiveGameToRedis(g);
-  res.json({ game: serializeLiveGame(g) });
+  res.json({ game: serializeLiveGame(g, req.user.id) });
 });
 
 function activatePracticeBot(g, side) {
   g.botControl ||= { w: false, b: false }; g.botControl[side] = true;
   g.botUsed ||= { w: false, b: false }; g.botUsed[side] = true;
   g.botOfferBy = null; g.botPractice = true; g.rated = false;
-  g.chess.header('Event', 'FARZIN Bot practice - unrated, no rewards'); g.pgn = g.chess.pgn();
+  g.chess.header('Event', g.white.bot || g.black.bot ? 'FARZIN Bot practice - unrated, no rewards' : 'FARZIN Test game - unrated, no rewards'); g.pgn = g.chess.pgn();
 }
 async function listFarzinBots() {
   if (db.pool) return (await db.pool.query('SELECT * FROM users WHERE is_bot = TRUE ORDER BY bot_level, username')).rows.map(mapPgUser);
   return db.data.users.filter(u => u.bot).sort((a,b) => a.botLevel-b.botLevel);
 }
-async function seedFarzinBots() {
-  for (const [username, displayName, level] of [['farzin_bot_easy','FARZIN Bot · Easy',1], ['farzin_bot_strong','FARZIN Bot · Strong',3]]) {
-    let user = await db.findUserByUsername(username);
-    // Never take over an existing human account with a reserved-looking name.
-    if (user && !user.bot) { console.warn('[BOTS] Reserved name already owned:', username); continue; }
-    if (!user) {
-      user = await db.createUser({username,email:username+'@bots.invalid',displayName,coins:0});
-      await db.updateUser(user.id,{bot:true,botEnabled:false,botLevel:level});
+let botSeedJob = null;
+function seedFarzinBots() {
+  // API requests and startup can overlap. Serialize provisioning within a process;
+  // Postgres uniqueness + ON CONFLICT also protects concurrent server processes.
+  if (botSeedJob) return botSeedJob;
+  botSeedJob = (async () => {
+    for (const [base, displayName, level] of [['farzin_bot_easy','FARZIN Bot · Easy',1], ['farzin_bot_strong','FARZIN Bot · Strong',3]]) {
+      let provisioned = false;
+      for (let suffix = 0; suffix < 100; suffix++) {
+        const username = suffix ? `${base}_${suffix}` : base;
+        let user = await db.findUserByUsername(username);
+        if (user?.bot) { provisioned = true; break; } // Preserve admin's enabled/disabled choice.
+        if (user) continue; // Never convert an existing human account.
+        if (db.pool) {
+          // Insert machine metadata in the SAME statement as the account. A crash
+          // can no longer leave an unflagged user that future bootstraps skip.
+          await db.pool.query(`INSERT INTO users
+            (username, username_lower, email, display_name, coins, is_bot, bot_enabled, bot_level)
+            VALUES ($1::text, LOWER($1::text), $2, $3, 0, TRUE, TRUE, $4)
+            ON CONFLICT DO NOTHING`, [username, `${username}@bots.invalid`, displayName, level]);
+          user = await db.findUserByUsername(username);
+          if (!user?.bot) continue;
+        } else {
+          try {
+            user = await db.createUser({username,email:`${username}@bots.invalid`,displayName,coins:0,bot:true,botEnabled:true,botLevel:level});
+          } catch (err) {
+            if (err.code === '23505') continue;
+            throw err;
+          }
+        }
+        provisioned = true; break;
+      }
+      if (!provisioned) throw new Error(`Unable to provision ${base} without taking over another account`);
     }
-  }
+  })().finally(() => { botSeedJob = null; });
+  return botSeedJob;
 }
 const botSummary = u => ({id:u.id,username:u.username,displayName:u.displayName,bot:true,enabled:Boolean(u.botEnabled && !u.isBanned),level:u.botLevel});
 app.get('/api/bots', async (_req,res) => {
-  try { res.json({bots:(await listFarzinBots()).filter(u=>u.botEnabled&&!u.isBanned).map(botSummary)}); }
+  try { await seedFarzinBots(); res.json({bots:(await listFarzinBots()).filter(u=>u.botEnabled&&!u.isBanned).map(botSummary)}); }
   catch {res.status(500).json({error:'BOTS_UNAVAILABLE'});}
 });
 app.get('/api/admin/bots', requireAuth, requireAdmin, async (_req,res) => {
-  try {res.json({bots:(await listFarzinBots()).map(botSummary)});}catch{res.status(500).json({error:'BOTS_UNAVAILABLE'});}
+  try {await seedFarzinBots();res.json({bots:(await listFarzinBots()).map(botSummary)});}catch{res.status(500).json({error:'BOTS_UNAVAILABLE'});}
 });
 app.post('/api/admin/bots/:id', requireAuth, requireAdmin, async (req,res) => {
   try {
@@ -3909,7 +3938,7 @@ function serializeSocketPlayerInfo(player) {
   return publicPlayer;
 }
 
-function serializeLiveGame(g) {
+function serializeLiveGame(g, adminUserId = null) {
   const now = Date.now();
   let whiteMs = g.whiteMs;
   let blackMs = g.blackMs;
@@ -3924,8 +3953,12 @@ function serializeLiveGame(g) {
     mode: g.mode,
     timeControl: g.timeControl,
     rated: g.rated,
-    botControl: g.botControl || { w: false, b: false },
-    botOfferBy: g.botOfferBy || null,
+    // Account bots are public; admin-account test automation is private to its owner.
+    botControl: {
+      w: Boolean(g.botControl?.w && (g.white.bot || g.white.userId === adminUserId)),
+      b: Boolean(g.botControl?.b && (g.black.bot || g.black.userId === adminUserId)),
+    },
+    botOfferBy: null,
     botPractice: Boolean(g.botPractice),
     status: g.status,
     result: g.result,

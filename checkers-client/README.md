@@ -24,6 +24,40 @@ npm --prefix client run build               # client/dist (chess)
 npm --prefix checkers-client run build      # checkers-client/dist (draughts)
 ```
 
+### Cloudflare Pages (Git integration)
+
+Keep the **entire repository** available; this app reuses sibling `client/` and
+`server/checkersRules.cjs` sources. Do not upload only `checkers-client/` source.
+
+Recommended Pages project settings:
+
+| Setting | Value |
+| --- | --- |
+| Framework preset | None |
+| Root directory | `checkers-client` |
+| Build command | `npm run build` |
+| Build output directory | `dist` |
+| Environment variable | `NODE_VERSION=22` |
+| Environment variable | `VITE_API_BASE=https://your-existing-backend` |
+
+Alternatively, with Root directory left at the repository root, use
+`npm --prefix checkers-client run build` and output `checkers-client/dist`.
+Do **not** select a Pages Functions/Workers preset or use `wrangler deploy`:
+this client is static Pages output. The output includes `_redirects` for SPA
+routes such as `/play/local`, `/shop` and `/game/:id`.
+
+The build script installs the shared client's **locked development dependencies**
+before building; it works on a fresh Pages machine where `client/node_modules`
+does not exist. Tailwind content resolution is relative to its config, not the
+Pages working directory. All `VITE_*` settings are build-time variables: changing
+them requires redeploying the client.
+
+If the static page loads but login/online play fails, check that the backend is
+reachable and `ALLOWED_ORIGINS` includes the deployed custom domain. The server
+also accepts `*.pages.dev`, including Cloudflare branch preview subdomains.
+No Cloudflare deployment was performed from this session; the actual deployment
+log is needed to diagnose any additional account/project-specific error.
+
 Deploy each output separately, with SPA fallback to `/index.html`. The common
 server needs `ALLOWED_ORIGINS` to include both deployed client origins. Set
 `VITE_API_BASE` to the **same** backend origin for both builds. Optional

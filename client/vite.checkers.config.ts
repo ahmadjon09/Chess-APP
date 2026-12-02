@@ -1,5 +1,7 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
+import tailwindcss from "tailwindcss";
+import autoprefixer from "autoprefixer";
 import { fileURLToPath } from "node:url";
 const client = fileURLToPath(new URL(".", import.meta.url));
 export default defineConfig({
@@ -27,7 +29,8 @@ export default defineConfig({
     react(),
   ],
   define: { "import.meta.env.VITE_GAME": JSON.stringify("checkers") },
-  css: { postcss: client },
+  // Resolve Tailwind from shared client sources, not Cloudflare's cwd.
+  css: { postcss: { plugins: [tailwindcss({ config: `${client}tailwind.config.js` }), autoprefixer()] } },
   resolve: {
     alias: {
       react: `${client}node_modules/react`,
