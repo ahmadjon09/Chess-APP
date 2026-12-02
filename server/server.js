@@ -2877,7 +2877,7 @@ app.patch('/api/users/me', requireAuth, async (req, res) => {
     const schema = z.object({
       username: z.string().trim().min(4).max(20).regex(/^[a-zA-Z0-9_]+$/).optional(),
       email: z.string().trim().email().max(255).transform((value) => value.toLowerCase()).optional(),
-      bio: z.string().trim().max(200).optional(),
+      bio: z.string().trim().max(500).optional(),
       country: countrySchema.optional(),
       displayName: z.string().trim().min(2).max(40).optional(),
       preferredLang: z.enum(['uz', 'ru', 'en']).optional(),
@@ -3728,7 +3728,7 @@ function seedFarzinBots() {
   // Postgres uniqueness + ON CONFLICT also protects concurrent server processes.
   if (botSeedJob) return botSeedJob;
   botSeedJob = (async () => {
-    for (const [base, displayName, level, elo] of [['farzin_bot_easy','FARZIN Bot · Easy',1,null], ['farzin_bot_strong','FARZIN Bot · Strong',3,null], ['farzin_bot_1000','FARZIN Bot · ≈1000',2,1000], ['farzin_bot_2000','FARZIN Bot · ≈2000',3,2000]]) {
+    for (const [base, displayName, level, elo] of [['farzin_bot_easy','FARZIN Bot · Easy',1,null], ['farzin_bot_strong','FARZIN Bot · Strong',3,null], ['farzin_bot_1000','FARZIN Bot · ≈1000',2,1000], ['farzin_bot_2000','FARZIN Bot · ≈2000',3,2000], ['farzin_bot_3000','FARZIN Bot · ≈3000',3,3000]]) {
       let provisioned = false;
       for (let suffix = 0; suffix < 100; suffix++) {
         const username = suffix ? `${base}_${suffix}` : base;
@@ -3763,7 +3763,7 @@ function seedFarzinBots() {
     for (const bot of bots) if (bot.botEnabled && !bot.isBanned) enabledBotIds.add(bot.id);
   });
 }
-const botSummary = u => ({id:u.id,username:u.username,displayName:u.displayName,bot:true,enabled:Boolean(u.botEnabled && !u.isBanned),level:u.botLevel,elo:u.botElo||null,online:Boolean(u.botEnabled&&!u.isBanned),equippedFrameId:u.equippedFrameId||null});
+const botSummary = u => ({id:u.id,username:u.username,displayName:u.displayName,bot:true,enabled:Boolean(u.botEnabled && !u.isBanned),level:u.botLevel,elo:u.botElo||null,online:Boolean(u.botEnabled&&!u.isBanned),equippedFrameId:u.equippedFrameId||null,equippedAvatarId:u.equippedAvatarId||null,equippedEffectId:u.equippedEffectId||null,equippedBackgroundId:u.equippedBackgroundId||null,bio:u.bio||''});
 app.get('/api/bots', async (_req,res) => {
   try { await seedFarzinBots(); res.json({bots:(await listFarzinBots()).filter(u=>u.botEnabled&&!u.isBanned).map(botSummary)}); }
   catch {res.status(500).json({error:'BOTS_UNAVAILABLE'});}
@@ -3781,6 +3781,36 @@ app.post('/api/admin/bots/:id', requireAuth, requireAdmin, async (req,res) => {
     io.emit('presence:update',{userId:updated.id,online:Boolean(updated.botEnabled&&!updated.isBanned)});
     res.json({bot:botSummary(updated)});
   }catch{res.status(500).json({error:'BOT_UPDATE_FAILED'});}
+});
+// Bot identity credentials and flags are never editable through this endpoint.
+app.patch('/api/admin/bots/:id', requireAuth, requireAdmin, async (req,res) => {
+  try {
+    const bot=await db.findUserById(req.params.id);
+    if(!bot?.bot) return res.status(404).json({error:'BOT_NOT_FOUND'});
+    const parsed=z.object({
+      displayName:z.string().trim().min(2).max(40).optional(),
+      bio:z.string().trim().max(500).optional(),
+      equippedFrameId:z.string().uuid().nullable().optional(),
+      equippedAvatarId:z.string().uuid().nullable().optional(),
+      equippedEffectId:z.string().uuid().nullable().optional(),
+      equippedBackgroundId:z.string().uuid().nullable().optional(),
+      strength:z.enum(['easy','strong','1000','2000','3000']).optional(),
+    }).strict().safeParse(req.body);
+    if(!parsed.success) return res.status(400).json({error:'VALIDATION_ERROR'});
+    const {strength,...patch}=parsed.data;
+    for(const [field,type] of [['equippedFrameId','frame'],['equippedAvatarId','avatar'],['equippedEffectId','effect'],['equippedBackgroundId','background']]) {
+      if(patch[field]) {
+        const item=await db.findShopItemById(patch[field]);
+        if(!item||item.type!==type) return res.status(400).json({error:'ITEM_TYPE_MISMATCH'});
+      }
+    }
+    if(strength) {
+      patch.botElo=['1000','2000','3000'].includes(strength)?Number(strength):null;
+      patch.botLevel=strength==='easy'?1:strength==='1000'?2:3;
+    }
+    const updated=await db.updateUser(bot.id,patch);
+    res.json({bot:botSummary(updated)});
+  }catch {res.status(500).json({error:'BOT_UPDATE_FAILED'});}
 });
 // Cosmetics are managed by admins without issuing login credentials for machines.
 app.post('/api/admin/bots/:id/frame', requireAuth, requireAdmin, async (req,res) => {

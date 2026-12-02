@@ -249,15 +249,15 @@ neutral test-game notice. Activation makes the game permanently unrated and disa
 for both sides, even after the bot is switched off. Keep the admin game page
 open for its automatic moves; manual play remains possible.
 
-Four permanent managed account identities (`farzin_bot_easy`, `farzin_bot_strong`,
-`farzin_bot_1000`, `farzin_bot_2000`)
+Five permanent managed account identities (`farzin_bot_easy`, `farzin_bot_strong`,
+`farzin_bot_1000`, `farzin_bot_2000`, `farzin_bot_3000`)
 are provisioned atomically at startup and repaired on bot-list access if missing,
 with `bot: true` (Postgres `is_bot`). They have no login passwords. New bots start
 enabled; an existing admin disable is preserved. If a human owns the usual name,
 a numbered bot username is selected instead of taking over that account.
 Enabled bots are offered on the chess home page and playable from their profile.
 The ≈1000 profile uses Skill Level 3 / 400ms; ≈2000 uses UCI_LimitStrength
-with UCI_Elo 2000 / 1000ms. Both labels are nominal, not calibrated human ratings.
+with UCI_Elo 2000 / 1000ms. The ≈3000 profile uses UCI_Elo 3000 / 1000ms. These labels are nominal, not calibrated human ratings.
 They play server-side without an admin browser. Enabled bot identities show online
 without a socket login, and direct player challenges immediately open a bot game.
 A single bot identity can play multiple humans concurrently; engine search work
@@ -283,3 +283,17 @@ existence and participant ownership, and rate-limits submissions. The game UI
 provides report categories and details, prevents repeat clicks and explains
 when the opponent is a guest. Admin report links open live rooms, falling back
 to archived review through the existing game route after completion.
+
+### Bot profile management
+
+Admin → FARZIN Bots → Manage offers display name, bio (up to 500 characters),
+frame, shop avatar, effect, background and nominal strength. Selectors use the
+shared searchable custom select with localized shop item names. Admin-only
+`PATCH /api/admin/bots/:id` validates every cosmetic type, never edits passwords,
+roles, reserved usernames or bot flags, and does not spend user coins. Cosmetic
+and strength edits apply to new matches; running games keep their snapshots.
+Profile bios for human accounts also accept up to 500 characters.
+
+The in-game bot-practice banner is removed to preserve mobile board space;
+admin autopilot is a compact ON/OFF button. Server-side unrated/no-reward rules,
+archive attribution and public bot identity markers remain unchanged.
