@@ -3703,6 +3703,7 @@ function activatePracticeBot(g, side) {
   g.botOfferBy = null; g.botPractice = true; g.rated = false;
   g.chess.header('Event', g.white.bot || g.black.bot ? 'FARZIN Bot practice - unrated, no rewards' : 'FARZIN Test game - unrated, no rewards'); g.pgn = g.chess.pgn();
 }
+const enabledBotIds = new Set();
 async function listFarzinBots() {
   if (db.pool) return (await db.pool.query('SELECT * FROM users WHERE is_bot = TRUE ORDER BY bot_level, username')).rows.map(mapPgUser);
   return db.data.users.filter(u => u.bot).sort((a,b) => a.botLevel-b.botLevel);
@@ -3742,9 +3743,13 @@ function seedFarzinBots() {
       if (!provisioned) throw new Error(`Unable to provision ${base} without taking over another account`);
     }
   })().finally(() => { botSeedJob = null; });
-  return botSeedJob;
+  return botSeedJob.then(async () => {
+    const bots = await listFarzinBots();
+    enabledBotIds.clear();
+    for (const bot of bots) if (bot.botEnabled && !bot.isBanned) enabledBotIds.add(bot.id);
+  });
 }
-const botSummary = u => ({id:u.id,username:u.username,displayName:u.displayName,bot:true,enabled:Boolean(u.botEnabled && !u.isBanned),level:u.botLevel});
+const botSummary = u => ({id:u.id,username:u.username,displayName:u.displayName,bot:true,enabled:Boolean(u.botEnabled && !u.isBanned),level:u.botLevel,online:Boolean(u.botEnabled&&!u.isBanned),equippedFrameId:u.equippedFrameId||null});
 app.get('/api/bots', async (_req,res) => {
   try { await seedFarzinBots(); res.json({bots:(await listFarzinBots()).filter(u=>u.botEnabled&&!u.isBanned).map(botSummary)}); }
   catch {res.status(500).json({error:'BOTS_UNAVAILABLE'});}
@@ -3757,31 +3762,50 @@ app.post('/api/admin/bots/:id', requireAuth, requireAdmin, async (req,res) => {
     const user = await db.findUserById(req.params.id);
     if(!user?.bot) return res.status(404).json({error:'BOT_NOT_FOUND'});
     if(typeof req.body?.enabled !== 'boolean') return res.status(400).json({error:'VALIDATION_ERROR'});
-    const updated=await db.updateUser(user.id,{botEnabled:req.body.enabled});res.json({bot:botSummary(updated)});
+    const updated=await db.updateUser(user.id,{botEnabled:req.body.enabled});
+    if(updated.botEnabled&&!updated.isBanned) enabledBotIds.add(updated.id);else enabledBotIds.delete(updated.id);
+    res.json({bot:botSummary(updated)});
   }catch{res.status(500).json({error:'BOT_UPDATE_FAILED'});}
+});
+// Cosmetics are managed by admins without issuing login credentials for machines.
+app.post('/api/admin/bots/:id/frame', requireAuth, requireAdmin, async (req,res) => {
+  try {
+    const bot=await db.findUserById(req.params.id);
+    if(!bot?.bot) return res.status(404).json({error:'BOT_NOT_FOUND'});
+    const frameId=req.body?.frameId;
+    if(frameId!==null && typeof frameId!=='string') return res.status(400).json({error:'VALIDATION_ERROR'});
+    if(frameId!==null) {
+      const item=await db.findShopItemById(frameId);
+      if(!item || item.type!=='frame') return res.status(400).json({error:'INVALID_FRAME'});
+    }
+    const updated=await db.updateUser(bot.id,{equippedFrameId:frameId});
+    res.json({bot:botSummary(updated)});
+  } catch {res.status(500).json({error:'BOT_UPDATE_FAILED'});}
 });
 app.post('/api/bots/:id/play', requireAuth, async (req,res) => {
   try {
     if(req.user.bot) return res.status(403).json({error:'BOT_ACCOUNT'});
     const bot = await db.findUserById(req.params.id);
     if(!bot?.bot || !bot.botEnabled || bot.isBanned) return res.status(404).json({error:'BOT_NOT_AVAILABLE'});
-    if([...liveGames.values()].some(g=>g.status==='active'&&[g.white.userId,g.black.userId].includes(req.user.id))) return res.status(409).json({error:'PLAYER_BUSY'});
+    if(checkersService.hasActiveUser(req.user.id) || [...liveGames.values()].some(g=>g.status==='active'&&[g.white.userId,g.black.userId].includes(req.user.id))) return res.status(409).json({error:'PLAYER_BUSY'});
     const white = await buildSocketPlayerInfo(req.user.id, '', '');
     const black = await buildSocketPlayerInfo(bot.id, '', '');
     // Recheck after database awaits: simultaneous HTTP clicks cannot create two games.
-    if([...liveGames.values()].some(g=>g.status==='active'&&[g.white.userId,g.black.userId].includes(req.user.id))) return res.status(409).json({error:'PLAYER_BUSY'});
+    if(checkersService.hasActiveUser(req.user.id) || [...liveGames.values()].some(g=>g.status==='active'&&[g.white.userId,g.black.userId].includes(req.user.id))) return res.status(409).json({error:'PLAYER_BUSY'});
     const game = await createAndStartLiveGame({whitePlayer:white,blackPlayer:black,mode:'bot',timeControl:'5+0',rated:false});
     if(!game) return res.status(409).json({error:'PLAYER_BUSY'});
     res.status(201).json({game:serializeLiveGame(game)});
   }catch{res.status(500).json({error:'BOT_GAME_FAILED'});}
 });
 const managedBotTimer = setInterval(() => {
-  for(const g of liveGames.values()) {
+  // Round-robin by last search time prevents a busy identity starving later games.
+  for(const g of [...liveGames.values()].sort((a,b)=>(a.botLastSearchAt||0)-(b.botLastSearchAt||0))) {
     if(g.status!=='active') continue;
     for(const [side,player] of [['w',g.white],['b',g.black]]) if(player.bot) g[side==='w'?'whiteDisconnectedAt':'blackDisconnectedAt']=null;
     const player=g.turn==='w'?g.white:g.black;
     if(!player.bot || adminBotSearches.has(g.id) || adminBotSearches.size>=2) continue;
     const controller=new AbortController(), fen=g.fen, side=g.turn;
+    g.botLastSearchAt=Date.now();
     adminBotSearches.set(g.id,controller);
     const timeout=setTimeout(()=>controller.abort(),7000);
     const actor={id:'managed-bot:'+g.id,data:{userId:player.userId},join(){},emit(){}};
@@ -4328,7 +4352,7 @@ function getSocketIdentityKey(socket) {
 const onlineUserSockets = new Map();
 
 function isUserOnline(userId) {
-  return (onlineUserSockets.get(String(userId)) || 0) > 0;
+  return enabledBotIds.has(String(userId)) || (onlineUserSockets.get(String(userId)) || 0) > 0;
 }
 
 async function notifyFriendsPresence(userId, online) {
@@ -4572,6 +4596,16 @@ io.on('connection', (socket) => {
       if (!socket.data.userId || typeof userId !== 'string' || !/^[0-9a-f-]{36}$/i.test(userId) || userId === socket.data.userId) return reply({ ok: false, reason: 'INVALID_USER' });
       const [relation, sender, target] = await Promise.all([db.findFriendship(socket.data.userId, userId), db.findUserById(socket.data.userId), db.findUserById(userId)]);
       if (!sender || !target || sender.isBanned || target.isBanned) return reply({ ok: false, reason: 'PLAYER_UNAVAILABLE' });
+      if (target.bot) {
+        if (!target.botEnabled) return reply({ok:false,reason:'PLAYER_UNAVAILABLE'});
+        const creator=await buildSocketPlayerInfo(sender.id,'','');
+        const opponent=await buildSocketPlayerInfo(target.id,'','');
+        if (checkersService.hasActiveUser(sender.id) || [...liveGames.values()].some(g=>g.status==='active'&&[g.white.userId,g.black.userId].includes(sender.id))) return reply({ok:false,reason:'PLAYER_BUSY'});
+        const game=await createAndStartLiveGame({whitePlayer:creator,blackPlayer:opponent,mode:'bot',timeControl,rated:false});
+        if(!game) return reply({ok:false,reason:'PLAYER_BUSY'});
+        socket.emit('match:found',{gameId:game.id,game:serializeLiveGame(game),playerSide:'w'});
+        return reply({ok:true,gameId:game.id});
+      }
       if (friendsOnly && (!relation || relation.status !== 'accepted')) return reply({ ok: false, reason: 'FRIENDS_ONLY' });
       if ([...liveGames.values()].some((g) => g.status === 'active' && [g.white.userId, g.black.userId].some((id) => id && (id === userId || id === sender.id)))) return reply({ ok: false, reason: 'PLAYER_BUSY' });
       if (!io.sockets.adapter.rooms.get(`user:${userId}`)?.size) return reply({ ok: false, reason: 'PLAYER_OFFLINE' });

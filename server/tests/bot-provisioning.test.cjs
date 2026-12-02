@@ -8,7 +8,7 @@ const source = fs.readFileSync(require('node:path').join(__dirname, '..', 'serve
 const seedSource = source.slice(source.indexOf('let botSeedJob = null;'), source.indexOf('const botSummary ='));
 
 function loadSeed(db) {
-  const context = vm.createContext({db});
+  const context = vm.createContext({db,enabledBotIds:new Set(),listFarzinBots:async()=>[]});
   return vm.runInContext(seedSource + '\nseedFarzinBots;', context);
 }
 test('local bot provisioning handles human-name conflicts, concurrency and disabled bots', async () => {
