@@ -1,3 +1,4 @@
+import { BoardResultAnimation } from '../components/common/BoardResultAnimation';
 import React, { useEffect, useRef, useState } from 'react';
 import { Chess } from 'chess.js';
 import { useBlocker, useNavigate } from 'react-router-dom';
@@ -28,7 +29,6 @@ export const LocalGamePage: React.FC = () => {
   const finished = useRef(false);
   const [resultShown, setResultShown] = useState(false);
   const [resignedBy, setResignedBy] = useState<'w' | 'b' | null>(null);
-  const [showFlag, setShowFlag] = useState(false);
   const closingTimer = useRef<number>();
   const peerColor = side === 'w' ? 'b' : 'w';
   const name = user?.displayName || t.status.guest;
@@ -47,7 +47,6 @@ export const LocalGamePage: React.FC = () => {
     setFen(game.fen()); setHistory(game.history({ verbose: true }).map(m => ({ san: m.san, from: m.from, to: m.to })));
     if (game.isGameOver()) { finished.current = true; setResult(game.isCheckmate() ? (game.turn() === 'w' ? '0-1' : '1-0') : '½–½'); }
   };
-  useEffect(() => { if (resultShown) setShowFlag(false); }, [resultShown]);
   useEffect(() => {
     if (!result) return;
     const timer = window.setTimeout(() => setResultShown(true), 3000);
@@ -58,7 +57,7 @@ export const LocalGamePage: React.FC = () => {
     if (!side || activeLocalP2P.dc?.readyState !== 'open') return;
     const onMessage = (msg: P2PMessage) => {
       if (msg.type === 'hello' && typeof msg.payload?.name === 'string') { setPeerName(msg.payload.name.slice(0, 48) || t.status.guest); return; }
-      if (msg.type === 'resign' && !finished.current) { finished.current = true; setResignedBy(peerColor); setShowFlag(true); setResult(side === 'w' ? '1-0' : '0-1'); return; }
+      if (msg.type === 'resign' && !finished.current) { finished.current = true; setResignedBy(peerColor); setResult(side === 'w' ? '1-0' : '0-1'); return; }
       if (msg.type !== 'move' || finished.current) return;
       if (!applyPeerMove(chess.current, peerColor, msg.payload)) { setDisconnected(true); return; }
       const move = chess.current.history({ verbose: true }).at(-1)!;
@@ -92,9 +91,9 @@ export const LocalGamePage: React.FC = () => {
     <div className="flex items-center justify-between"><h1 className="text-lg font-black">{lang === 'uz' ? 'Lokal o‘yin' : lang === 'ru' ? 'Локальная игра' : 'Local game'}</h1><button type="button" onClick={() => navigate('/')} className="btn-chess-secondary rounded-lg px-3 py-2 text-sm">{t.game.backHome}</button></div>
     <p role="status" className="rounded-lg apk-surface p-2 text-sm font-bold">{status}</p>
     <PlayerBar player={peerPlayer} color={peerColor} clockMs={0} untimed isTurn={chess.current.turn() === peerColor} isGameActive={active} fen={fen} pieceTheme={pieceTheme} captured={captures[peerColor]} />
-    <div className="relative"><ChessBoard fen={fen} orientation={side || 'w'} interactiveSide={active ? side : null} pieceTheme={pieceTheme} boardTheme={boardTheme} showCoords={showCoords} allowPremove={false} promoteTitle={t.game.promoteTitle} onMove={move} lastMove={last} />{resignedBy && showFlag && !resultShown && <div role="status" className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center gap-2 rounded-lg bg-black/55 text-center text-white"><span className="resignation-flag text-6xl" aria-hidden="true">🏳️</span><strong>{resignedBy === side ? name : peerName} {lang === 'uz' ? 'taslim bo‘ldi' : lang === 'ru' ? 'сдался' : 'resigned'}</strong><span>{resignedBy === side ? peerName : name} · {lang === 'uz' ? 'g‘alaba' : lang === 'ru' ? 'победа' : 'wins'}</span></div>}</div>
+    <div className="relative"><ChessBoard fen={fen} orientation={side || 'w'} interactiveSide={active ? side : null} pieceTheme={pieceTheme} boardTheme={boardTheme} showCoords={showCoords} allowPremove={false} promoteTitle={t.game.promoteTitle} onMove={move} lastMove={last} /><BoardResultAnimation result={result} termination={resignedBy ? 'resignation' : undefined} whiteName={side === 'w' ? name : peerName} blackName={side === 'b' ? name : peerName} lang={lang} hidden={resultShown} /></div>
     <PlayerBar player={localPlayer} color={side || 'w'} isSelf clockMs={0} untimed isTurn={chess.current.turn() === side} isGameActive={active} fen={fen} pieceTheme={pieceTheme} captured={captures[side || 'w']} />
-    {active && <button type="button" className="btn-chess-secondary rounded-lg px-4 py-2 text-sm" onClick={() => { if (!window.confirm(t.game.confirmResign)) return; activeLocalP2P.send({ type: 'resign' }); finished.current = true; setResignedBy(side); setShowFlag(true); setResult(side === 'w' ? '0-1' : '1-0'); }}>{t.game.resign}</button>}
+    {active && <button type="button" className="btn-chess-secondary rounded-lg px-4 py-2 text-sm" onClick={() => { if (!window.confirm(t.game.confirmResign)) return; activeLocalP2P.send({ type: 'resign' }); finished.current = true; setResignedBy(side); setResult(side === 'w' ? '0-1' : '1-0'); }}>{t.game.resign}</button>}
     {result && !resultShown && <button type="button" className="btn-chess-secondary rounded-lg px-4 py-2" onClick={() => setResultShown(true)}>{t.game.gameOver}</button>}
     <div className={`${active ? 'hidden' : ''} rounded-lg apk-surface p-3 text-sm`}><strong>{t.game.moves}</strong><div className="mt-2 flex flex-wrap gap-2">{history.map((m, i) => <span key={i}>{Math.floor(i / 2) + 1}{i % 2 ? '…' : '.'} {m.san}</span>)}</div></div>
   </div>;

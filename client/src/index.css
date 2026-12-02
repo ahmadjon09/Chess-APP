@@ -337,3 +337,22 @@ html.no-blur .farzin-scene .apk-surface, html.no-blur .farzin-scene .apk-elevate
 .bio-markdown p + p { margin-top: .5rem; }
 .bio-markdown ul, .bio-markdown ol { margin-left: 1.25rem; list-style: revert; }
 .bio-markdown blockquote { border-left: 3px solid #81b64c; padding-left: .75rem; }
+
+/* Board-scoped, transform-only finish effects; no page-sized overflow. */
+@keyframes boardResultFade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes boardResultRays { from { opacity: 0; transform: scale(.5) rotate(-12deg); } to { opacity: .55; transform: scale(1.3) rotate(12deg); } }
+@keyframes boardResultSpark { 0% { opacity: 0; transform: translateY(30px) rotate(0); } 20% { opacity: .9; } 100% { opacity: 0; transform: translateY(-220px) rotate(var(--spark-tilt)); } }
+.board-result-effect { animation: boardResultFade 250ms ease-out both; }
+.board-result-rays { background: radial-gradient(ellipse, rgba(234,179,8,.42), transparent 65%); animation: boardResultRays 2600ms ease-out both; }
+.board-result-draw .board-result-rays { background: radial-gradient(ellipse, rgba(125,211,252,.45), transparent 65%); }
+.board-result-spark { position: absolute; bottom: 8%; width: 6px; height: 12px; background: #fde047; border-radius: 2px; opacity: 0; animation: boardResultSpark 2400ms ease-out both; }
+.board-result-draw .board-result-spark { background: #bae6fd; border-radius: 50%; width: 7px; height: 7px; }
+@media (prefers-reduced-motion: reduce) {
+  .board-result-effect, .board-result-rays { animation: none; }
+  .board-result-spark { display: none; animation: none; }
+}
+.bio-markdown table { border-collapse: collapse; width: 100%; font-size: .85em; }
+.bio-markdown th, .bio-markdown td { border: 1px solid var(--border-hairline); padding: .4rem .6rem; min-width: 5rem; overflow-wrap: anywhere; }
+.bio-markdown th { background: var(--bg-elevated); font-weight: 700; }
+.bio-markdown pre { max-width: 100%; overflow-x: auto; padding: .5rem; border-radius: .5rem; background: var(--bg-elevated); }
+.bio-markdown :not(pre) > code { overflow-wrap: anywhere; }

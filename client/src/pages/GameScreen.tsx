@@ -1,3 +1,4 @@
+import { BoardResultAnimation } from '../components/common/BoardResultAnimation';
 import { AdminBotPanel, PracticeBotStatus } from '../components/admin/AdminBotPanel';
 import { PlayerReportButton } from '../components/social/PlayerReportButton';
 import { CustomSelect } from '../components/common/CustomSelect';
@@ -94,7 +95,6 @@ export const GameScreen: React.FC = () => {
   const [confirmResign, setConfirmResign] = useState(false);
   const [flipped, setFlipped] = useState(false);
   const [resultModalOpen, setResultModalOpen] = useState(false);
-  const [showResignation, setShowResignation] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const shownOnlineResultRef = useRef<string | null>(null);
   const resultTimerRef = useRef<ReturnType<typeof createResultTimer> | null>(null);
@@ -170,8 +170,6 @@ export const GameScreen: React.FC = () => {
     window.addEventListener('beforeunload', beforeUnload);
     return () => window.removeEventListener('beforeunload', beforeUnload);
   }, [guardGame]);
-  useEffect(() => { setShowResignation(false); }, [roomId]);
-  useEffect(() => { if (resultModalOpen) setShowResignation(false); }, [resultModalOpen]);
 
   // Online Socket Room Subscription: join on first mount and on every transport reconnect.
   useEffect(() => {
@@ -309,7 +307,6 @@ export const GameScreen: React.FC = () => {
       if (payload.ratingDelta) setRatingDelta(payload.ratingDelta);
       if (payload.coinRewards) setCoinRewards(payload.coinRewards);
       if (shownOnlineResultRef.current !== payload.game.id && payload.game.status === 'completed') {
-        if (payload.game.termination === 'resignation') setShowResignation(true);
         shownOnlineResultRef.current = payload.game.id;
         showResultAfterMove();
       }
@@ -640,7 +637,7 @@ export const GameScreen: React.FC = () => {
             onMove={handleMove}
           />
 
-          {showResignation && !resultModalOpen && finalReason === 'resignation' && <div role="status" className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center gap-2 rounded-lg bg-black/55 text-center text-white"><span className="resignation-flag text-6xl" aria-hidden="true">🏳️</span><strong className="text-lg sm:text-xl">{(finalResult === '1-0' ? onlineState.black : onlineState.white).displayName} {lang === 'uz' ? 'taslim bo‘ldi' : lang === 'ru' ? 'сдался' : 'resigned'}</strong><span className="text-sm">{(finalResult === '1-0' ? onlineState.white : onlineState.black).displayName} · {lang === 'uz' ? 'g‘alaba' : lang === 'ru' ? 'победа' : 'wins'}</span></div>}
+          <BoardResultAnimation key={roomId} result={onlineState.status === 'completed' ? finalResult : null} termination={finalReason} whiteName={onlineState.white.displayName} blackName={onlineState.black.displayName} lang={lang} hidden={resultModalOpen} />
           {!isGameActive && <GameAnalysisBadge data={analysis} ply={currentPlyIdx} />}
           {incomingDrawOffer && isGameActive && (
             <div className="absolute bottom-2 left-2 right-2 z-30 rounded-lg apk-surface border border-amber-500/40 p-3 flex items-center justify-between gap-2 text-xs shadow-lg">

@@ -1,5 +1,15 @@
 import React from 'react';
 import Markdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 
-/** Markdown is rendered as React elements, never raw HTML; images are disabled. */
-export const BioMarkdown: React.FC<{ value: string }> = ({ value }) => <div className="bio-markdown break-words text-sm leading-relaxed txt-secondary"><Markdown skipHtml disallowedElements={['img']} components={{ a: ({ href, children }) => <a href={href} target="_blank" rel="noopener noreferrer nofollow" className="text-[#81B64C] underline">{children}</a> }}>{value}</Markdown></div>;
+/** GFM tables and autolinks; no raw HTML or remote image tracking in bios. */
+export const BioMarkdown: React.FC<{ value: string }> = ({ value }) => (
+  <div className="bio-markdown min-w-0 max-w-full break-words text-sm leading-relaxed txt-secondary">
+    <Markdown skipHtml remarkPlugins={[remarkGfm]} disallowedElements={['img']}
+      components={{
+        a: ({ href, children }) => href ? <a href={href} target="_blank" rel="noopener noreferrer nofollow ugc" className="break-all text-[#81B64C] underline underline-offset-2">{children}</a> : <span>{children}</span>,
+        table: ({ children }) => <div className="my-2 max-w-full overflow-x-auto overscroll-contain" tabIndex={0} role="region" aria-label="Bio table"><table>{children}</table></div>,
+      }}
+    >{value}</Markdown>
+  </div>
+);

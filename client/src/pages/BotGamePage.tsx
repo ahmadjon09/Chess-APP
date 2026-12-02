@@ -1,3 +1,4 @@
+import { BoardResultAnimation } from '../components/common/BoardResultAnimation';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { useBlocker, useNavigate, useSearchParams } from 'react-router-dom';
@@ -91,7 +92,7 @@ export const BotGamePage: React.FC = () => {
     <p role="status" className="rounded-lg apk-surface p-2 text-sm font-bold">{status}{result ? ` · ${result.result}` : ''}</p>
     {workerError && <button className="btn-chess-secondary rounded-lg px-3 py-2 text-sm" onClick={() => setRetry(n => n + 1)}>{t.common.retry}</button>}
     <PlayerBar player={bot} color={botSide} clockMs={clocks[botSide]} untimed={tc === 'untimed'} isTurn={chess.current.turn() === botSide} isGameActive={active} fen={fen} pieceTheme={pieceTheme} captured={captures[botSide]} />
-    <ChessBoard fen={fen} orientation={side} interactiveSide={active && !thinking && chess.current.turn() === side ? side : null} pieceTheme={pieceTheme} boardTheme={boardTheme} showCoords={showCoords} allowPremove={false} promoteTitle={t.game.promoteTitle} onMove={m => applyMove(m, side)} lastMove={last} />
+    <div className="relative"><ChessBoard fen={fen} orientation={side} interactiveSide={active && !thinking && chess.current.turn() === side ? side : null} pieceTheme={pieceTheme} boardTheme={boardTheme} showCoords={showCoords} allowPremove={false} promoteTitle={t.game.promoteTitle} onMove={m => applyMove(m, side)} lastMove={last} /><BoardResultAnimation result={result?.result} termination={result?.reason} whiteName={side === 'w' ? (user?.displayName || t.status.guest) : 'FARZIN Bot'} blackName={side === 'b' ? (user?.displayName || t.status.guest) : 'FARZIN Bot'} lang={lang} hidden={showResult} /></div>
     <PlayerBar player={own} color={side} isSelf clockMs={clocks[side]} untimed={tc === 'untimed'} isTurn={chess.current.turn() === side} isGameActive={active} fen={fen} pieceTheme={pieceTheme} captured={captures[side]} />
     {active && <button className="btn-chess-secondary rounded-lg px-4 py-2 text-sm" onClick={() => { if (window.confirm(t.game.confirmResign)) finish({ result: side === 'w' ? '0-1' : '1-0', reason: 'resignation' }); }}>{t.game.resign}</button>}
     {result && <button className="btn-chess-secondary rounded-lg px-4 py-2 text-sm" onClick={() => setShowResult(true)}>{t.game.gameOver}</button>}
