@@ -1,0 +1,37 @@
+name: Rust server compatibility
+on:
+  push:
+    paths: ['server/rust/**', 'server/server.js', 'server/checkersRules.cjs', 'server/checkersService.js', '.github/workflows/rust-server.yml']
+  pull_request:
+    paths: ['server/rust/**', 'server/server.js', 'server/checkersRules.cjs', 'server/checkersService.js', '.github/workflows/rust-server.yml']
+jobs:
+  compatibility:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: farzin
+          POSTGRES_PASSWORD: test-only-password
+          POSTGRES_DB: farzin_rust_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U farzin -d farzin_rust_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: dtolnay/rust-toolchain@stable
+      - run: node server/rust/tools/inventory.cjs --check
+      - run: node server/rust/tools/generate-parity.cjs --check
+      - run: npm ci --prefix server --no-audit --no-fund
+      - run: node server/rust/tools/generate-auth-rating.cjs --check
+      - run: cargo test --manifest-path server/rust/Cargo.toml
+      - run: cargo test --manifest-path server/rust/Cargo.toml --test postgres_store -- --ignored
+        env:
+          TEST_DATABASE_URL: postgres://farzin:test-only-password@localhost:5432/farzin_rust_test

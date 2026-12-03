@@ -25,3 +25,6 @@ __pycache__/
 .vscode/
 .idea/
 .DS_Store
+
+# Rust server build artifacts (commit Cargo.lock when generated)
+server/rust/target/
