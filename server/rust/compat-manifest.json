@@ -1,0 +1,515 @@
+{
+  "note": "Source inventory only, not evidence of implemented Rust endpoints. Payload, auth, cookie, ack and error parity require behavioral tests.",
+  "contracts": [
+    {
+      "kind": "http",
+      "method": "DELETE",
+      "path": "/api/admin/shop/items/:id",
+      "source": "server.js"
+    },
+    {
+      "kind": "http",
+      "method": "DELETE",
+      "path": "/api/admin/users/:id",
+      "source": "server.js"
+    },
+    {
+      "kind": "http",
+      "method": "DELETE",
+      "path": "/api/friends/:id",
+      "source": "server.js"
+    },
+    {
+      "kind": "http",
+      "method": "GET",
+      "path": "/api/admin/analytics",
+      "source": "server.js"
+    },
+    {
+      "kind": "http",
+      "method": "GET",
+      "path": "/api/admin/bot/games",
+      "source": "server.js"
+    },
+    {
+      "kind": "http",
+      "method": "GET",
+      "path": "/api/admin/bots",
+      "source": "server.js"
+    },
+    {
+      "kind": "http",
+      "method": "GET",
+      "path": "/api/admin/reports",
+      "source": "server.js"
+    },
+    {
+      "kind": "http",
+      "method": "GET",
+      "path": "/api/admin/shop",
+      "source": "server.js"
+    },
+    {
+      "kind": "http",
+      "method": "GET",
+      "path": "/api/admin/users",
+      "source": "server.js"
+    },
+    {
+      "kind": "http",
+      "method": "GET",
+      "path": "/api/auth/me",
+      "source": "server.js"
+    },
+    {
+      "kind": "http",
+      "method": "GET",
+      "path": "/api/auth/username-available",
+      "source": "server.js"
+    },
+    {
+      "kind": "http",
+      "method": "GET",
+      "path": "/api/bots",
+      "source": "server.js"
+    },
+    {
+      "kind": "http",
+      "method": "GET",
+      "path": "/api/chats",
+      "source": "server.js"
+    },
+    {
+      "kind": "http",
+      "method": "GET",
+      "path": "/api/chats/:userId/messages",
+      "source": "server.js"
+    },
+    {
+      "kind": "http",
+      "method": "GET",
+      "path": "/api/checkers/games",
+      "source": "checkersService.js"
+    },
+    {
+      "kind": "http",
+      "method": "GET",
+      "path": "/api/checkers/games/:id",
+      "source": "checkersService.js"
+    },
+    {
+      "kind": "http",
+      "method": "GET",
+      "path": "/api/friends",
+      "source": "server.js"
+    },
+    {
+      "kind": "http",
+      "method": "GET",
+      "path": "/api/games/history/:id",
+      "source": "server.js"
+    },
+    {
+      "kind": "http",
+      "method": "GET",
+      "path": "/api/games/history/:id/analysis",
+      "source": "server.js"
+    },
+    {
+      "kind": "http",
+      "method": "GET",
+      "path": "/api/games/live",
+      "source": "server.js"
+    },
+    {
+      "kind": "http",
+      "method": "GET",
+      "path": "/api/games/live/:id",
+      "source": "server.js"
+    },
+    {
+      "kind": "http",
+      "method": "GET",
+      "path": "/api/health",
+      "source": "server.js"
+    },
+    {
+      "kind": "http",
+      "method": "GET",
+      "path": "/api/leaderboard",
+      "source": "server.js"
+    },
+    {
+      "kind": "http",
+      "method": "GET",
+      "path": "/api/players",
+      "source": "server.js"
+    },
+    {
+      "kind": "http",
+      "method": "GET",
+      "path": "/api/players/:username",
+      "source": "server.js"
+    },
+    {
+      "kind": "http",
+      "method": "GET",
+      "path": "/api/presence",
+      "source": "server.js"
+    },
+    {
+      "kind": "http",
+      "method": "GET",
+      "path": "/api/shop",
+      "source": "server.js"
+    },
+    {
+      "kind": "http",
+      "method": "GET",
+      "path": "/api/uploads/:id",
+      "source": "server.js"
+    },
+    {
+      "kind": "http",
+      "method": "GET",
+      "path": "/api/users/me/games",
+      "source": "server.js"
+    },
+    {
+      "kind": "http",
+      "method": "GET",
+      "path": "/api/users/me/monthly-rank",
+      "source": "server.js"
+    },
+    {
+      "kind": "http",
+      "method": "PATCH",
+      "path": "/api/admin/bots/:id",
+      "source": "server.js"
+    },
+    {
+      "kind": "http",
+      "method": "PATCH",
+      "path": "/api/admin/reports/:id",
+      "source": "server.js"
+    },
+    {
+      "kind": "http",
+      "method": "PATCH",
+      "path": "/api/admin/shop/items/:id",
+      "source": "server.js"
+    },
+    {
+      "kind": "http",
+      "method": "PATCH",
+      "path": "/api/admin/users/:id",
+      "source": "server.js"
+    },
+    {
+      "kind": "http",
+      "method": "PATCH",
+      "path": "/api/users/me",
+      "source": "server.js"
+    },
+    {
+      "kind": "http",
+      "method": "POST",
+      "path": "/api/admin/bot/games/:id",
+      "source": "server.js"
+    },
+    {
+      "kind": "http",
+      "method": "POST",
+      "path": "/api/admin/bots/:id",
+      "source": "server.js"
+    },
+    {
+      "kind": "http",
+      "method": "POST",
+      "path": "/api/admin/bots/:id/frame",
+      "source": "server.js"
+    },
+    {
+      "kind": "http",
+      "method": "POST",
+      "path": "/api/admin/shop/items",
+      "source": "server.js"
+    },
+    {
+      "kind": "http",
+      "method": "POST",
+      "path": "/api/admin/shop/upload-avatar",
+      "source": "server.js"
+    },
+    {
+      "kind": "http",
+      "method": "POST",
+      "path": "/api/admin/shop/upload",
+      "source": "server.js"
+    },
+    {
+      "kind": "http",
+      "method": "POST",
+      "path": "/api/auth/change-password",
+      "source": "server.js"
+    },
+    {
+      "kind": "http",
+      "method": "POST",
+      "path": "/api/auth/google",
+      "source": "server.js"
+    },
+    {
+      "kind": "http",
+      "method": "POST",
+      "path": "/api/auth/login",
+      "source": "server.js"
+    },
+    {
+      "kind": "http",
+      "method": "POST",
+      "path": "/api/auth/logout",
+      "source": "server.js"
+    },
+    {
+      "kind": "http",
+      "method": "POST",
+      "path": "/api/auth/qr/approve",
+      "source": "server.js"
+    },
+    {
+      "kind": "http",
+      "method": "POST",
+      "path": "/api/auth/qr/poll",
+      "source": "server.js"
+    },
+    {
+      "kind": "http",
+      "method": "POST",
+      "path": "/api/auth/qr/start",
+      "source": "server.js"
+    },
+    {
+      "kind": "http",
+      "method": "POST",
+      "path": "/api/auth/refresh",
+      "source": "server.js"
+    },
+    {
+      "kind": "http",
+      "method": "POST",
+      "path": "/api/auth/register",
+      "source": "server.js"
+    },
+    {
+      "kind": "http",
+      "method": "POST",
+      "path": "/api/bots/:id/play",
+      "source": "server.js"
+    },
+    {
+      "kind": "http",
+      "method": "POST",
+      "path": "/api/chats/:userId/messages",
+      "source": "server.js"
+    },
+    {
+      "kind": "http",
+      "method": "POST",
+      "path": "/api/chats/:userId/read",
+      "source": "server.js"
+    },
+    {
+      "kind": "http",
+      "method": "POST",
+      "path": "/api/friends/:id/accept",
+      "source": "server.js"
+    },
+    {
+      "kind": "http",
+      "method": "POST",
+      "path": "/api/friends/request",
+      "source": "server.js"
+    },
+    {
+      "kind": "http",
+      "method": "POST",
+      "path": "/api/reports",
+      "source": "server.js"
+    },
+    {
+      "kind": "http",
+      "method": "POST",
+      "path": "/api/shop/buy/:itemId",
+      "source": "server.js"
+    },
+    {
+      "kind": "http",
+      "method": "POST",
+      "path": "/api/users/me/avatar",
+      "source": "server.js"
+    },
+    {
+      "kind": "http",
+      "method": "POST",
+      "path": "/api/users/me/daily-bonus",
+      "source": "server.js"
+    },
+    {
+      "kind": "http",
+      "method": "POST",
+      "path": "/api/users/me/equip",
+      "source": "server.js"
+    },
+    {
+      "kind": "socket.io",
+      "event": "auth:refresh_socket",
+      "source": "server.js"
+    },
+    {
+      "kind": "socket.io",
+      "event": "challenge:accept",
+      "source": "server.js"
+    },
+    {
+      "kind": "socket.io",
+      "event": "challenge:create",
+      "source": "server.js"
+    },
+    {
+      "kind": "socket.io",
+      "event": "challenge:decline",
+      "source": "server.js"
+    },
+    {
+      "kind": "socket.io",
+      "event": "challenge:friend",
+      "source": "server.js"
+    },
+    {
+      "kind": "socket.io",
+      "event": "challenge:player",
+      "source": "server.js"
+    },
+    {
+      "kind": "socket.io",
+      "event": "chat:send",
+      "source": "server.js"
+    },
+    {
+      "kind": "socket.io",
+      "event": "chat:typing",
+      "source": "server.js"
+    },
+    {
+      "kind": "socket.io",
+      "event": "checkers:cancel",
+      "source": "checkersService.js"
+    },
+    {
+      "kind": "socket.io",
+      "event": "checkers:create",
+      "source": "checkersService.js"
+    },
+    {
+      "kind": "socket.io",
+      "event": "checkers:draw",
+      "source": "checkersService.js"
+    },
+    {
+      "kind": "socket.io",
+      "event": "checkers:join",
+      "source": "checkersService.js"
+    },
+    {
+      "kind": "socket.io",
+      "event": "checkers:move",
+      "source": "checkersService.js"
+    },
+    {
+      "kind": "socket.io",
+      "event": "checkers:queue",
+      "source": "checkersService.js"
+    },
+    {
+      "kind": "socket.io",
+      "event": "checkers:resign",
+      "source": "checkersService.js"
+    },
+    {
+      "kind": "socket.io",
+      "event": "checkers:sync",
+      "source": "checkersService.js"
+    },
+    {
+      "kind": "socket.io",
+      "event": "disconnect",
+      "source": "checkersService.js"
+    },
+    {
+      "kind": "socket.io",
+      "event": "disconnect",
+      "source": "server.js"
+    },
+    {
+      "kind": "socket.io",
+      "event": "game:admin_bot_step",
+      "source": "server.js"
+    },
+    {
+      "kind": "socket.io",
+      "event": "game:bot_respond",
+      "source": "server.js"
+    },
+    {
+      "kind": "socket.io",
+      "event": "game:chat",
+      "source": "server.js"
+    },
+    {
+      "kind": "socket.io",
+      "event": "game:draw_offer",
+      "source": "server.js"
+    },
+    {
+      "kind": "socket.io",
+      "event": "game:draw_respond",
+      "source": "server.js"
+    },
+    {
+      "kind": "socket.io",
+      "event": "game:join",
+      "source": "server.js"
+    },
+    {
+      "kind": "socket.io",
+      "event": "game:move",
+      "source": "server.js"
+    },
+    {
+      "kind": "socket.io",
+      "event": "game:rematch",
+      "source": "server.js"
+    },
+    {
+      "kind": "socket.io",
+      "event": "game:resign",
+      "source": "server.js"
+    },
+    {
+      "kind": "socket.io",
+      "event": "game:resume",
+      "source": "server.js"
+    },
+    {
+      "kind": "socket.io",
+      "event": "matchmaking:join",
+      "source": "server.js"
+    },
+    {
+      "kind": "socket.io",
+      "event": "matchmaking:leave",
+      "source": "server.js"
+    }
+  ]
+}
