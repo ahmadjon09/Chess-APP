@@ -92,6 +92,8 @@ function isOriginAllowed(origin) {
   if (
     origin === 'https://chess.vebox.uz' ||
     origin === 'https://chees.vebox.uz' ||
+    origin === 'https://checkers.vebox.uz' ||
+    origin === 'http://checkers.vebox.uz' ||
     ALLOWED_ORIGINS.includes(origin)
   ) return true;
   if (/^https?:\/\/localhost(:\d+)?$/.test(origin)) return true;

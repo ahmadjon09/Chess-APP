@@ -1,0 +1,358 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root,
+  html.dark {
+    color-scheme: dark;
+    --bg-canvas: #302e2b;
+    --bg-surface: #262421;
+    --bg-elevated: #383531;
+    --bg-hover: #45423d;
+    --bg-input: #211f1c;
+    --text-primary: #ffffff;
+    --text-secondary: #c8c5be;
+    --text-muted: #98948c;
+    --border-hairline: rgba(255, 255, 255, 0.08);
+    --border-strong: rgba(255, 255, 255, 0.16);
+    --chess-green: #81b64c;
+    --chess-green-hover: #93c85c;
+    --chess-green-shadow: #45753c;
+  }
+
+  html.light {
+    color-scheme: light;
+    --bg-canvas: #f1f0eb;
+    --bg-surface: #ffffff;
+    --bg-elevated: #e7e5dd;
+    --bg-hover: #dcd9d0;
+    --bg-input: #f8f7f4;
+    --text-primary: #1f1e1c;
+    --text-secondary: #4a4843;
+    --text-muted: #76726a;
+    --border-hairline: rgba(31, 30, 28, 0.1);
+    --border-strong: rgba(31, 30, 28, 0.2);
+    --chess-green: #6da33a;
+    --chess-green-hover: #7bb446;
+    --chess-green-shadow: #446f21;
+  }
+
+  html,
+  body {
+    height: 100%;
+    overscroll-behavior-y: contain;
+    -webkit-tap-highlight-color: transparent;
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+  }
+
+  body {
+    font-family: 'Plus Jakarta Sans', Inter, system-ui, -apple-system, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+}
+
+/* Tactile Architectural Surfaces (Dark + Light safe) */
+.apk-surface {
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  border: 1px solid var(--border-hairline);
+}
+
+.apk-elevated {
+  background-color: var(--bg-elevated);
+  color: var(--text-primary);
+  border: 1px solid var(--border-hairline);
+}
+
+.apk-input {
+  background-color: var(--bg-input);
+  color: var(--text-primary);
+  border: 1px solid var(--border-strong);
+}
+
+.apk-input::placeholder {
+  color: var(--text-muted);
+}
+
+.txt-primary {
+  color: var(--text-primary);
+}
+
+.txt-secondary {
+  color: var(--text-secondary);
+}
+
+.txt-muted {
+  color: var(--text-muted);
+}
+
+/* Authentic 3D-beveled Chess Platform Action Buttons */
+.btn-chess-primary {
+  background-color: var(--chess-green);
+  color: #ffffff;
+  border-bottom: 4px solid var(--chess-green-shadow);
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.25);
+  transition: background-color 120ms ease, transform 80ms ease, border-bottom-width 80ms ease;
+}
+
+.btn-chess-primary:hover:not(:disabled) {
+  background-color: var(--chess-green-hover);
+}
+
+.btn-chess-primary:active:not(:disabled) {
+  transform: translateY(2px);
+  border-bottom-width: 2px;
+}
+
+.btn-chess-secondary {
+  background-color: var(--bg-elevated);
+  color: var(--text-primary);
+  border: 1px solid var(--border-hairline);
+  border-bottom: 3px solid var(--border-strong);
+  transition: background-color 120ms ease, transform 80ms ease;
+}
+
+.btn-chess-secondary:hover:not(:disabled) {
+  background-color: var(--bg-hover);
+}
+
+.btn-chess-secondary:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.safe-bottom {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+.safe-top {
+  padding-top: max(0.5rem, env(safe-area-inset-top));
+}
+
+/* Custom animated Username CSS effects */
+@keyframes farzinShimmer {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+@keyframes farzinPulseGlow {
+  0%,
+  100% {
+    filter: brightness(1) drop-shadow(0 0 4px rgba(129, 182, 76, 0.4));
+  }
+  50% {
+    filter: brightness(1.15) drop-shadow(0 0 9px rgba(129, 182, 76, 0.8));
+  }
+}
+
+@keyframes farzinRainbow {
+  0% {
+    background-position: 0% 50%;
+  }
+  100% {
+    background-position: 200% 50%;
+  }
+}
+
+.fx-username-gradient {
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  background-size: 200% auto;
+}
+
+.fx-anim-shimmer {
+  animation: farzinShimmer 3.2s ease infinite;
+}
+
+.fx-anim-pulse {
+  animation: farzinPulseGlow 2.4s ease-in-out infinite;
+}
+
+.fx-anim-rainbow {
+  background-size: 220% auto;
+  animation: farzinRainbow 4s linear infinite;
+}
+
+/* Check pulse on king square */
+@keyframes checkPulse {
+  0%,
+  100% {
+    box-shadow: inset 0 0 18px rgba(220, 38, 38, 0.85);
+  }
+  50% {
+    box-shadow: inset 0 0 28px rgba(239, 68, 68, 1);
+  }
+}
+
+.square-in-check {
+  background: radial-gradient(circle, rgba(220, 38, 38, 0.85) 0%, rgba(153, 27, 27, 0.35) 65%, transparent 100%);
+  animation: checkPulse 1.1s ease-in-out infinite;
+}
+
+/* Crisp hardware-accelerated piece glide */
+.piece-glide {
+  transition: transform 155ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+@keyframes captureBurst {
+  0% {
+    transform: scale(0.75);
+    opacity: 0.7;
+  }
+  100% {
+    transform: scale(1.25);
+    opacity: 0;
+  }
+}
+
+.capture-ring-burst {
+  animation: captureBurst 240ms ease-out forwards;
+}
+
+/* Scrollbar polish */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(130, 128, 120, 0.35);
+  border-radius: 999px;
+}
+
+/* Explicit performance mode also disables third-party CSS animations. */
+.reduce-motion *, .reduce-motion *::before, .reduce-motion *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+
+@keyframes leaderboardEnter { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+.podium-entry, .leaderboard-entry { animation: leaderboardEnter 220ms ease-out both; }
+@media (prefers-reduced-motion: reduce) {
+  .podium-entry, .leaderboard-entry { animation: none; }
+}
+
+@keyframes ratingDraw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+.rating-line { stroke-dasharray: 1; animation: ratingDraw 700ms ease-out both; }
+@media (prefers-reduced-motion: reduce) { .rating-line { animation: none; } }
+
+@keyframes analysisPop { from { opacity: 0; transform: scale(.9); } to { opacity: 1; transform: scale(1); } }
+.analysis-badge { animation: analysisPop 250ms ease-out; }
+@media (prefers-reduced-motion: reduce) { .analysis-badge { animation: none; } }
+
+/* Ratings: subtle, low-cost gradients with strong contrast in both themes. */
+.rating-badge {
+  position: relative; overflow: hidden; isolation: isolate;
+  display: inline-flex; align-items: center; gap: .3rem; white-space: nowrap;
+  border: 1px solid rgba(129, 182, 76, .32); border-radius: .5rem;
+  padding: .16rem .42rem; color: var(--text-primary);
+  background: linear-gradient(135deg, rgba(129, 182, 76, .17), rgba(129, 182, 76, .04));
+  font: 800 .7rem/1.2 ui-monospace, monospace; letter-spacing: .01em;
+}
+/* Decorative absolutely-positioned pieces behind the number (never intercept clicks). */
+.rating-badge::before {
+  content: ''; position: absolute; z-index: -1; pointer-events: none;
+  right: -18%; top: 50%; width: 62%; aspect-ratio: 1; transform: translateY(-50%);
+  background: url('/pieces/chessnut/wN.svg') center / contain no-repeat;
+  opacity: .16;
+}
+.rating-badge::after {
+  content: ''; position: absolute; z-index: -1; pointer-events: none;
+  left: -14%; top: 50%; width: 52%; aspect-ratio: 1; transform: translateY(-50%) scaleX(-1);
+  background: url('/pieces/chessnut/bN.svg') center / contain no-repeat;
+  opacity: .10;
+}
+.rating-badge-large::before { width: 46%; right: -8%; opacity: .22; }
+.rating-badge-large::after { width: 40%; left: -6%; opacity: .14; }
+.rating-badge-icon { color: #81b64c; width: .8rem; height: .8rem; flex: none; }
+.rating-badge-large { font-size: 1.15rem; padding: .4rem .65rem; }
+.rating-badge-large .rating-badge-icon { width: 1rem; height: 1rem; }
+.leaderboard-hero { background: radial-gradient(ellipse at 85% 0%, rgba(129,182,76,.19), transparent 60%), var(--bg-surface); }
+.leaderboard-podium { position: relative; overflow: hidden; border: 1px solid var(--border-hairline); background: linear-gradient(160deg, rgba(129,182,76,.13), transparent 65%), var(--bg-surface); }
+.leaderboard-podium.first { background: linear-gradient(155deg, rgba(237,184,70,.22), transparent 70%), var(--bg-surface); border-color: rgba(237,184,70,.45); }
+.leaderboard-row:hover { background: rgba(129, 182, 76, .07); }
+
+/* A single transform animation avoids expensive per-frame rating updates. */
+@keyframes resultRatingPop { 0% { opacity: 0; transform: translateY(6px) scale(.9); } 65% { opacity: 1; transform: translateY(0) scale(1.06); } 100% { opacity: 1; transform: scale(1); } }
+.result-rating-delta { animation: resultRatingPop 500ms ease-out both; }
+@media (prefers-reduced-motion: reduce) { .result-rating-delta { animation: none; } }
+
+@keyframes resignationFlag { 0% { opacity: 0; transform: translateY(16px) rotate(-15deg) scale(.7); } 45% { opacity: 1; transform: translateY(0) rotate(8deg) scale(1.1); } 100% { opacity: 1; transform: rotate(0) scale(1); } }
+.resignation-flag { animation: resignationFlag 800ms ease-out both; }
+@media (prefers-reduced-motion: reduce) { .resignation-flag { animation: none; } }
+
+/* Original Farzin atmosphere: shop backgrounds fill the whole screen (cover), never letterboxed. */
+.farzin-scene { position: relative; isolation: isolate; }
+.farzin-scene::before { content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none; background-color: #0b0d10; background-image: linear-gradient(rgba(6,15,25,.10), rgba(6,15,25,.20)), var(--scene-image); background-size: 100% 100%, cover; background-position: center; background-repeat: no-repeat; }
+.farzin-scene .apk-surface { background-color: color-mix(in srgb, var(--bg-surface) 90%, transparent); }
+
+
+.profile-hero { position: relative; overflow: hidden; border-color: rgba(129,182,76,.23); background-image: radial-gradient(ellipse at 88% 0%, rgba(46,150,142,.16), transparent 45%), linear-gradient(130deg, rgba(129,182,76,.07), transparent 60%); }
+.profile-stat { border-color: rgba(129,182,76,.12); box-shadow: inset 0 1px rgba(255,255,255,.025); }
+.board-stage { border-radius: .65rem; box-shadow: 0 14px 36px rgba(0,0,0,.22); }
+.playback-dock { position: fixed; z-index: 35; left: .75rem; right: .75rem; bottom: calc(4.5rem + env(safe-area-inset-bottom, 0px)); padding: .5rem; border-radius: .85rem; border: 1px solid var(--border-strong); background: var(--bg-surface); box-shadow: 0 8px 30px rgba(0,0,0,.35); }
+
+/* Blur the scenery behind panels, never the text or chess pieces themselves. */
+.farzin-scene .apk-surface, .farzin-scene .apk-elevated {
+  background-color: color-mix(in srgb, var(--bg-surface) 72%, transparent);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+/* Settings toggle: turn backdrop blur off (helpful on low-end mobile devices). */
+html.no-blur .farzin-scene .apk-surface, html.no-blur .farzin-scene .apk-elevated {
+  background-color: color-mix(in srgb, var(--bg-surface) 92%, transparent);
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+/* Icons are clipped with a soft rounded cut instead of harsh squares. */
+.icon-cut { border-radius: 28%; overflow: hidden; }
+.icon-cut-full { border-radius: 999px; overflow: hidden; }
+.game-focus { min-height: 100dvh; }
+.game-focus-main { max-width: 100%; }
+@media (min-height: 480px) {
+  html.game-focus-lock, html.game-focus-lock body { overflow: hidden; overscroll-behavior: none; }
+  .game-focus { height: 100dvh; overflow: hidden; }
+  .game-focus-main { height: 100dvh; overflow: hidden; }
+  .focus-board-column, .focus-local-board { max-width: min(580px, calc(100dvh - 255px)); }
+  .focus-workbench { display: block; }
+}
+.focus-details { position: fixed; z-index: 60; inset: 1rem; max-width: 480px; max-height: calc(100dvh - 2rem); margin: auto; overflow-y: auto; padding: .75rem; border-radius: 1rem; background: var(--bg-surface); box-shadow: 0 0 0 100vmax rgba(0,0,0,.65); }
+.focus-details > * + * { margin-top: .75rem; }
+
+.bio-markdown p + p { margin-top: .5rem; }
+.bio-markdown ul, .bio-markdown ol { margin-left: 1.25rem; list-style: revert; }
+.bio-markdown blockquote { border-left: 3px solid #81b64c; padding-left: .75rem; }
+
+/* Board-scoped, transform-only finish effects; no page-sized overflow. */
+@keyframes boardResultFade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes boardResultRays { from { opacity: 0; transform: scale(.5) rotate(-12deg); } to { opacity: .55; transform: scale(1.3) rotate(12deg); } }
+@keyframes boardResultSpark { 0% { opacity: 0; transform: translateY(30px) rotate(0); } 20% { opacity: .9; } 100% { opacity: 0; transform: translateY(-220px) rotate(var(--spark-tilt)); } }
+.board-result-effect { animation: boardResultFade 250ms ease-out both; }
+.board-result-rays { background: radial-gradient(ellipse, rgba(234,179,8,.42), transparent 65%); animation: boardResultRays 2600ms ease-out both; }
+.board-result-draw .board-result-rays { background: radial-gradient(ellipse, rgba(125,211,252,.45), transparent 65%); }
+.board-result-spark { position: absolute; bottom: 8%; width: 6px; height: 12px; background: #fde047; border-radius: 2px; opacity: 0; animation: boardResultSpark 2400ms ease-out both; }
+.board-result-draw .board-result-spark { background: #bae6fd; border-radius: 50%; width: 7px; height: 7px; }
+@media (prefers-reduced-motion: reduce) {
+  .board-result-effect, .board-result-rays { animation: none; }
+  .board-result-spark { display: none; animation: none; }
+}
+.bio-markdown table { border-collapse: collapse; width: 100%; font-size: .85em; }
+.bio-markdown th, .bio-markdown td { border: 1px solid var(--border-hairline); padding: .4rem .6rem; min-width: 5rem; overflow-wrap: anywhere; }
+.bio-markdown th { background: var(--bg-elevated); font-weight: 700; }
+.bio-markdown pre { max-width: 100%; overflow-x: auto; padding: .5rem; border-radius: .5rem; background: var(--bg-elevated); }
+.bio-markdown :not(pre) > code { overflow-wrap: anywhere; }

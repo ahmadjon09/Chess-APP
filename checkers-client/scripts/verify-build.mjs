@@ -18,5 +18,5 @@ assert.ok(cssAsset, 'No stylesheet emitted');
 const css = readFileSync(path.join(dist, cssAsset), 'utf8');
 assert.match(css, /\.grid-cols-8\{/);
 assert.match(css, /\.apk-surface/);
-assert.ok(existsSync(path.join(dist, 'icons/farzin-mark.png')), 'Shared brand assets missing');
-console.log('[Pages] Native SPA fallback, bundles, board CSS and shared assets verified.');
+assert.ok(existsSync(path.join(dist, 'icons/farzin-mark.png')), 'Brand assets missing');
+console.log('[Pages] Native SPA fallback, bundles, board CSS and assets verified.');

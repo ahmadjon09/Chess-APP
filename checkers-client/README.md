@@ -1,14 +1,17 @@
 # FARZIN Shashka client
 
 Independent Russian draughts (8×8) web client using the existing FARZIN server.
-React components, CSS, authentication, shop, inventory, settings, friends/chat
-and administration are shared with `client/`, not copied into a divergent app.
+This is a standalone Vite app with its own source, assets, dependencies and build.
+Its initial UI and shop implementation were adapted from the chess client to
+retain the same appearance and behavior. Both apps use the same server, not the
+same frontend source; changes to one UI do not automatically update the other.
 
 ## Run locally
 
 ```sh
 npm ci --prefix server
 npm ci --prefix client
+npm ci --prefix checkers-client
 npm --prefix server run dev          # API + both game protocols on :3001
 npm --prefix client run dev          # Chess on :5173
 npm --prefix checkers-client run dev # Draughts on :5174
@@ -26,8 +29,8 @@ npm --prefix checkers-client run build      # checkers-client/dist (draughts)
 
 ### Cloudflare Pages (Git integration)
 
-Keep the **entire repository** available; this app reuses sibling `client/` and
-`server/checkersRules.cjs` sources. Do not upload only `checkers-client/` source.
+The frontend builds from `checkers-client/` alone; the running application must
+still connect to the existing server.
 
 Recommended Pages project settings:
 
@@ -56,7 +59,7 @@ deployment, not Pages. Both are supported now. In the existing Workers project:
 - Deploy command: `npx wrangler deploy`
 - Keep `wrangler.json` checked in; it serves `./dist` with native
   `not_found_handling: single-page-application`. No Worker script is needed.
-- Set backend `ALLOWED_ORIGINS` to your exact deployed `https://…workers.dev`
+- Set backend `CORS_ORIGINS` to your exact deployed `https://…workers.dev`
   origin (and custom domain if used), then restart/redeploy the backend. Workers
   origins are not broadly allowlisted; Pages origins already are.
 - Set frontend `VITE_API_BASE` to that same backend origin before building.
@@ -67,20 +70,22 @@ and `cd checkers-client && npx wrangler deploy` so asset paths resolve correctly
 If a deploy still reads an old `_redirects`, clear Cloudflare's build output
 cache and rebuild the updated commit. Verification fails if `_redirects` returns.
 
-The build script installs the shared client's **locked development dependencies**
-before building; it works on a fresh Pages machine where `client/node_modules`
-does not exist. Tailwind content resolution is relative to its config, not the
-Pages working directory. All `VITE_*` settings are build-time variables: changing
-them requires redeploying the client.
+The project has its own lockfile and build dependencies. Use `npm ci` before a
+local build. All `VITE_*` settings are build-time variables: changing them
+requires redeploying the client. For local/offline play the rules are copied in
+`src/rules/`; update both copies when changing `server/checkersRules.cjs` and
+run `node --test tests/checkers-rules-sync.test.cjs` from the repository root.
+The server remains authoritative for online moves.
 
 If the static page loads but login/online play fails, check that the backend is
-reachable and `ALLOWED_ORIGINS` includes the deployed custom domain. The server
+reachable and `CORS_ORIGINS` includes the deployed custom domain. The server
 also accepts `*.pages.dev`, including Cloudflare branch preview subdomains.
 No Cloudflare deployment was performed from this session; the actual deployment
 log is needed to diagnose any additional account/project-specific error.
 
 Deploy each output separately, with SPA fallback to `/index.html`. The common
-server needs `ALLOWED_ORIGINS` to include both deployed client origins. Set
+server accepts `http://checkers.vebox.uz` and `https://checkers.vebox.uz` by
+default; add any other deployed client origins to `CORS_ORIGINS`. Set
 `VITE_API_BASE` to the **same** backend origin for both builds. Optional
 `VITE_CHESS_URL` / `VITE_CHECKERS_URL` expose a product-switch link in navigation.
 For example, build using:

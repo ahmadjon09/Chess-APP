@@ -7,9 +7,7 @@
     "dev": "vite --host 0.0.0.0 --port 5173",
     "build": "vite build && node scripts/prerender-seo.mjs",
     "preview": "vite preview --host 0.0.0.0 --port 4173",
-    "typecheck": "tsc --noEmit",
-    "dev:checkers": "vite --config vite.checkers.config.ts",
-    "build:checkers": "vite build --config vite.checkers.config.ts"
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@radix-ui/react-dialog": "^1.3.1",
