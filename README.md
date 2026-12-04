@@ -223,12 +223,14 @@ This does **not** yet move game history to MongoDB or delete old SQL/JSON/Indexe
 ## Two clients, one account and server
 
 FARZIN now includes an independently built **Russian draughts (8×8)** client.
-The existing `client/` remains chess; `checkers-client/` builds draughts using
-shared React components and styling. Both use the same `server/`, accounts,
+The existing `client/` remains chess; `checkers-client/` is a standalone
+draughts frontend with its own sources and build. Its UI and shop were adapted
+from the chess frontend for visual parity. Both use the same `server/`, accounts,
 shop, coins and inventory. Draughts uses isolated game rules, events and history.
 
 ```sh
 npm ci --prefix client
+npm ci --prefix checkers-client
 npm ci --prefix server
 npm --prefix server run dev
 # In separate terminals:

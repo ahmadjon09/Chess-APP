@@ -59,6 +59,7 @@ test(
         DATABASE_URL: "",
         REDIS_URL: "",
         MONGODB_URI: "",
+        CORS_ORIGINS: "https://other.example",
         PORT: String(port),
       },
       stdio: ["ignore", "pipe", "pipe"],
@@ -89,6 +90,30 @@ test(
           reject(new Error(`exit ${c}`));
         });
       });
+      // Both the API and Socket.IO polling must accept the exact checkers
+      // origin, including when CORS_ORIGINS is explicitly configured.
+      for (const origin of ["http://checkers.vebox.uz", "https://checkers.vebox.uz"]) {
+        for (const [url, method] of [["/api/auth/login", "POST"], ["/socket.io/?EIO=4&transport=polling", "GET"]]) {
+          const response = await fetch(`http://127.0.0.1:${port}${url}`, {
+            method: "OPTIONS",
+            headers: { Origin: origin, "Access-Control-Request-Method": method },
+          });
+          assert.ok(response.ok, `${origin} ${url}: ${response.status}`);
+          assert.equal(response.headers.get("access-control-allow-origin"), origin);
+          assert.equal(response.headers.get("access-control-allow-credentials"), "true");
+        }
+        const shop = await fetch(`http://127.0.0.1:${port}/api/shop`, { headers: { Origin: origin } });
+        assert.equal(shop.headers.get("access-control-allow-origin"), origin);
+      }
+      for (const origin of ["https://checkers.vebox.uz.attacker.example", "https://other.vebox.uz"]) {
+        for (const url of ["/api/shop", "/socket.io/?EIO=4&transport=polling"]) {
+          const response = await fetch(`http://127.0.0.1:${port}${url}`, {
+            method: "OPTIONS",
+            headers: { Origin: origin, "Access-Control-Request-Method": "GET" },
+          });
+          assert.notEqual(response.headers.get("access-control-allow-origin"), origin);
+        }
+      }
       const a = (
         await http("/api/auth/login", "POST", {
           identifier: "nodir_uz",

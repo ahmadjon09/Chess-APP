@@ -1,9 +1,9 @@
 name: Shared-server draughts clients
 on:
   push:
-    paths: ['client/**', 'checkers-client/**', 'server/**', 'tests/checkers-rules.test.cjs', '.github/workflows/checkers.yml']
+    paths: ['client/**', 'checkers-client/**', 'server/**', 'tests/checkers-rules*.test.cjs', '.github/workflows/checkers.yml']
   pull_request:
-    paths: ['client/**', 'checkers-client/**', 'server/**', 'tests/checkers-rules.test.cjs', '.github/workflows/checkers.yml']
+    paths: ['client/**', 'checkers-client/**', 'server/**', 'tests/checkers-rules*.test.cjs', '.github/workflows/checkers.yml']
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -14,8 +14,10 @@ jobs:
           node-version: '22'
       - run: npm ci --prefix server
       - run: npm ci --prefix client
-      - run: node --test tests/checkers-rules.test.cjs server/tests/checkers.test.cjs server/tests/socket-move.test.cjs server/tests/admin-bot-reports.test.cjs server/tests/bot-provisioning.test.cjs
-      - run: cd client && node --test tests/checkers-client.test.mjs
+      - run: npm ci --prefix checkers-client
+      - run: node --test tests/checkers-rules.test.cjs tests/checkers-rules-sync.test.cjs server/tests/checkers.test.cjs server/tests/socket-move.test.cjs server/tests/admin-bot-reports.test.cjs server/tests/bot-provisioning.test.cjs
+      - run: npm test --prefix checkers-client
+      - run: npm run typecheck --prefix checkers-client
       - run: npm run typecheck --prefix client
       - run: npm run build --prefix client
       - run: npm run build

@@ -1,0 +1,11 @@
+Chessnut chess pieces by Alexis Luengas, Apache License 2.0:
+https://github.com/LexLuengas/chessnut-pieces
+License: chessnut-Apache-2.0.txt
+
+Fantasy, Spatial, and Celtic chess pieces by Maurizio Monge, MIT License:
+https://github.com/maurimo/chess-art
+License and copyright: chess-art-MIT.txt
+
+Unmodified SVG files sourced from Lichess:
+https://github.com/lichess-org/lila/tree/fbb479c2b552428d94592a6c85bc8549e56c19f3/public/piece
+See https://github.com/lichess-org/lila/blob/master/COPYING.md for attribution.
