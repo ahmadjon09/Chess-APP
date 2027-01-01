@@ -26,6 +26,7 @@ import type {
   UserProfile,
 } from '../types';
 import { ChessBoard } from '../components/chess/ChessBoard';
+import { ARENA_MODES } from '../arena/modes';
 import { LoadingState } from '../components/common/LoadingState';
 import { UserIdentity } from '../components/common/UserIdentity';
 
@@ -282,6 +283,34 @@ export const HomePage: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* Fun Arena: variantlar tanlovi */}
+      <section className="rounded-xl apk-surface p-4 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="font-black txt-primary flex items-center gap-2">
+            <span className="rounded-lg bg-fuchsia-500/15 p-1.5 text-fuchsia-400"><RiSwordFill className="h-4 w-4" /></span>
+            {lang === 'uz' ? 'Fun Arena' : 'Fun Arena'}
+            <span className="text-[11px] font-bold text-fuchsia-400">{lang === 'uz' ? '18 rejim' : lang === 'ru' ? '18 режимов' : '18 modes'}</span>
+          </h2>
+          <button type="button" onClick={() => navigate('/challenge/new?arena=1')} className="text-xs font-extrabold text-[#81B64C]">
+            {lang === 'uz' ? 'Barchasi →' : lang === 'ru' ? 'Все режимы →' : 'All modes →'}
+          </button>
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
+          {['manaChess', 'chess960', 'crazyhouse', 'duckChess', 'bossFight', 'portalBoard', 'lavaFloor', 'powerCards'].map((id) => {
+            const m = ARENA_MODES.find((x) => x.id === id)!;
+            return (
+              <button key={id} type="button" onClick={() => navigate(`/challenge/new?arena=${id}`)} className="rounded-xl apk-elevated p-3 text-left hover:bg-[var(--bg-hover)] transition">
+                <span className="flex items-center gap-1.5">
+                  <span className="h-2.5 w-2.5 rounded-full shrink-0" style={{ background: m.accent }} />
+                  <span className="text-xs font-extrabold txt-primary truncate">{m.name[lang]}</span>
+                </span>
+                <span className="block text-[10px] txt-muted mt-1 leading-snug">{m.desc[lang]}</span>
+              </button>
+            );
+          })}
+        </div>
+      </section>
 
       {/* Lower Standings & Recent Offline Matches */}
       <FarzinBots />

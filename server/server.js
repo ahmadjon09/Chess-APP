@@ -4060,6 +4060,7 @@ function serializeLiveGame(g, adminUserId = null, viewerSide = null) {
     termination: g.termination,
     ratingChanges: g.ratingChanges || null,
     fen: viewFen,
+    initialFen: g.initialFen || g.fen,
     pgn: g.pgn,
     turn: g.turn,
     moves: g.moves.map((m) => ({
@@ -4067,6 +4068,7 @@ function serializeLiveGame(g, adminUserId = null, viewerSide = null) {
       from: m.from,
       to: m.to,
       promotion: m.promotion,
+      captured: m.captured || null,
       color: m.color,
       thinkMs: m.thinkMs,
       fenAfter: m.fenAfter,
@@ -4091,7 +4093,8 @@ function serializeLiveGame(g, adminUserId = null, viewerSide = null) {
 function broadcastGameState(g) {
   const room = io.sockets.adapter.rooms.get(`game:${g.id}`);
   if (!room || room.size === 0) {
-    broadcastGameState(g);
+    // Xona bo'sh (masalan, o'yin hali ulangan emas) — to'liq holatni xonaga yuboramiz.
+    io.to(`game:${g.id}`).emit('game:state', { game: serializeLiveGame(g) });
     return;
   }
   for (const sid of room) {
@@ -4113,8 +4116,12 @@ async function mirrorLiveGameToRedis(g) {
         if (g.persistedCompletion) transaction.del(`game:recovery:${g.id}`);
       } else {
         const { chess, spectators, whiteSocketId, blackSocketId, ...state } = g;
+        // Variant o'yinlari uchun arena holati va pozitsiya hisoblagichlari ham checkpointda saqlanadi:
+        // PGN dan tiklab bo'lmaydi (drop/portallar va h.k.), faqat FEN + arena holati yetarli.
         const checkpoint = JSON.stringify({ ...state, whiteMs: snapshot.whiteMs,
-          blackMs: snapshot.blackMs, savedAt: Date.now(), version: 1 });
+          blackMs: snapshot.blackMs, savedAt: Date.now(), version: 1,
+          variant: g.variant || 'standard', arena: g.arena || null,
+          posCounts: g._posCounts || null });
         transaction.set(`game:recovery:${g.id}`, checkpoint, 'EX', 7200);
       }
       const results = await transaction.exec();
@@ -4149,11 +4156,19 @@ async function recoverLiveGame(id, socket) {
       // A stale checkpoint must never replay a game already finalized in SQL.
       if (await db.getGameById(id)) return null;
       const chess = new Chess();
-      if (saved.pgn) chess.loadPgn(saved.pgn);
-      if (chess.fen() !== saved.fen) throw new Error('Checkpoint FEN does not match PGN');
+      const variantId = saved.variant || 'standard';
+      if (variantId === 'standard') {
+        if (saved.pgn) chess.loadPgn(saved.pgn);
+        if (chess.fen() !== saved.fen) throw new Error('Checkpoint FEN does not match PGN');
+      } else {
+        // Variant: PGN dan tiklab bo'lmaydi — FEN + arena holatini yuklaymiz.
+        try { chess.load(saved.fen); } catch { chess.load(new Chess().fen()); }
+      }
       const now = Date.now();
       const game = { ...saved, chess, spectators: new Set(), whiteSocketId: null, blackSocketId: null,
-        whiteDisconnectedAt: now, blackDisconnectedAt: now, lastMoveAt: now };
+        whiteDisconnectedAt: now, blackDisconnectedAt: now, lastMoveAt: now,
+        arena: saved.arena || null, _posCounts: saved.posCounts || {},
+        variant: variantId };
       liveGames.set(id, game);
       console.log(`[REDIS] Recovered active game ${id} after restart`);
       return game;
@@ -4240,6 +4255,7 @@ async function createAndStartLiveGame({ whitePlayer, blackPlayer, mode, timeCont
     termination: 'normal',
     chess,
     fen: init.fen,
+    initialFen: init.fen,
     pgn: '',
     turn: init.fen.split(' ')[1] === 'b' ? 'b' : 'w',
     moves: [],
@@ -4496,7 +4512,11 @@ function removeSocketFromQueues(socketId) {
   }
 }
 
-async function executeLiveMove(socket, { gameId, from, to, promotion, expectedFen, drop, duckTo } = {}, ack) {
+async function executeLiveMove(socket, data = {}, ack) {
+  // Client `{ gameId, move: { from, to, ... } }` yuborishi mumkin — ichki obyektni ochamiz.
+  const nested = data && typeof data === 'object' ? data.move : null;
+  const d = nested && typeof nested === 'object' ? { ...nested, gameId: data.gameId ?? nested.gameId } : data;
+  const { gameId, from, to, promotion, expectedFen, drop, duckTo } = d || {};
     const reply = (payload) => { if (typeof ack === 'function') ack(payload); };
     const rejectMove = (reason, game, playerSide) => {
       const payload = { reason, game: game ? serializeLiveGame(game, null, playerSide) : undefined, playerSide };
@@ -4812,6 +4832,13 @@ io.on('connection', (socket) => {
     room.rated = Boolean(rated && socket.data.userId && (room.variant || 'standard') === 'standard');
     io.to(`challenge:${room.code}`).emit('challenge:updated', { room: publicChallengeRoom(room) });
     reply({ ok: true, room: publicChallengeRoom(room) });
+  });
+
+  socket.on('challenge:cancel', ({ code } = {}) => {
+    const room = challengeRooms.get(String(code || '').trim().toUpperCase());
+    if (!room || room.creatorIdentityKey !== getSocketIdentityKey(socket)) return;
+    challengeRooms.delete(room.code);
+    io.to(`challenge:${room.code}`).emit('challenge:expired', { code: room.code });
   });
 
   socket.on('challenge:accept', async ({ code, fighter = null, draft = null } = {}) => {

@@ -30,6 +30,9 @@ import { apiFetch } from '../utils/api';
 import { getActiveOnlineGameId, setActiveOnlineGameId } from '../utils/onlineGameSession';
 import { soundEngine, triggerHaptic } from '../utils/sound';
 import { ChessBoard } from '../components/chess/ChessBoard';
+import { ChessPieceSvg } from '../components/chess/ChessPieces';
+import { modeById } from '../arena/modes';
+import { CinematicOverlay, type FxEvent } from '../components/arena/CinematicOverlay';
 import { GameAnalysisBadge, useGameAnalysis } from '../components/review/GameAnalysis';
 import { PlayerBar } from '../components/chess/PlayerBar';
 import { LoadingState } from '../components/common/LoadingState';
@@ -93,6 +96,12 @@ export const GameScreen: React.FC = () => {
   const [ratingDelta, setRatingDelta] = useState<{ white: number; black: number } | null>(null);
   const [coinRewards, setCoinRewards] = useState<{ white: number; black: number } | null>(null);
   const [confirmResign, setConfirmResign] = useState(false);
+  // Fun Arena: qobiliyat/drop tanlash holati va kinematika hodisasi
+  const [abilityPick, setAbilityPick] = useState<{ ability: string; step: 'from' | 'to'; from?: string } | null>(null);
+  const [pickedDrop, setPickedDrop] = useState<string | null>(null);
+  const [fxEvent, setFxEvent] = useState<FxEvent | null>(null);
+  const [showArenaRules, setShowArenaRules] = useState(false);
+  useEffect(() => { setAbilityPick(null); setPickedDrop(null); }, [roomId, onlineState?.turn]);
   const [flipped, setFlipped] = useState(false);
   const [resultModalOpen, setResultModalOpen] = useState(false);
   const [leaving, setLeaving] = useState(false);
@@ -219,7 +228,7 @@ export const GameScreen: React.FC = () => {
           const isSelf = onlineSideRef.current ? last.color === onlineSideRef.current : true;
           fireMoveFeedback({
             san: last.san,
-            captured: last.san.includes('x'),
+            captured: last.captured ? true : last.san.includes('x'),
             isCheck: ch.isCheck(),
             isCastle: last.san.includes('O-O'),
             isPromotion: Boolean(last.promotion),
@@ -340,6 +349,8 @@ export const GameScreen: React.FC = () => {
     socket.on('game:chat_message', onChatMsg);
     socket.on('game:over', onGameOver);
     socket.on('game:rematch_started', onRematchStarted);
+    const onFx = (fx: FxEvent) => setFxEvent({ ...fx, ts: Date.now() });
+    socket.on('fx:event', onFx);
     socket.on('connect', joinCurrentGame);
 
     if (socket.connected) joinCurrentGame();
@@ -354,6 +365,7 @@ export const GameScreen: React.FC = () => {
       socket.off('game:chat_message', onChatMsg);
       socket.off('game:over', onGameOver);
       socket.off('game:rematch_started', onRematchStarted);
+      socket.off('fx:event', onFx);
       socket.off('connect', joinCurrentGame);
     };
   }, [
@@ -403,7 +415,7 @@ export const GameScreen: React.FC = () => {
   const isViewingHistory = viewPly !== null && viewPly < totalMoves;
   const displayedFen = useMemo(() => {
     if (viewPly !== null && viewPly < totalMoves) {
-      if (viewPly === 0) return new Chess().fen();
+      if (viewPly === 0) return onlineState?.initialFen || new Chess().fen();
       return onlineState?.moves[viewPly - 1]?.fenAfter || onlineState?.fen || new Chess().fen();
     }
     return pendingMove?.fen || onlineState?.fen || new Chess().fen();
@@ -419,6 +431,7 @@ export const GameScreen: React.FC = () => {
     return mv ? { from: mv.from, to: mv.to } : null;
   }, [viewPly, totalMoves, onlineState, pendingMove]);
   const captures = useMemo(() => capturedPieces(onlineState?.moves || [], viewPly ?? onlineState?.moves.length ?? 0), [onlineState?.moves, viewPly]);
+
   const isGameActive = onlineState?.status === 'active';
   useGameFocus(isGameActive);
   const [showGameDetails, setShowGameDetails] = useState(false);
@@ -482,6 +495,55 @@ export const GameScreen: React.FC = () => {
         }
   }, [socket, connected, onlineState, roomId, clearPendingMove, pushToast, t.status.reconnecting, t.game.opponentTurn, t.common.error]);
 
+
+  // Fun Arena: qobiliyat yuborish (server tekshiradi)
+  const sendAbility = useCallback((ability: string, payload: Record<string, string> = {}) => {
+    if (!socket || !connected) { pushToast(t.status.reconnecting, 'error'); return; }
+    socket.timeout(5000).emit('game:ability', { gameId: roomId, ability, ...payload }, (err: Error | null, response?: { ok: boolean; reason?: string }) => {
+      if (err || !response?.ok) {
+        pushToast(response?.reason ? `${t.common.error}: ${response.reason}` : t.common.error, 'error');
+        if (socket.connected) socket.emit('game:join', { gameId: roomId });
+      }
+    });
+  }, [socket, connected, roomId, pushToast, t.status.reconnecting, t.common.error]);
+
+  const sendDrop = useCallback((drop: string, to: string) => {
+    if (!socket || !connected) { pushToast(t.status.reconnecting, 'error'); return; }
+    socket.timeout(5000).emit('game:move', { gameId: roomId, drop, to }, (err: Error | null, response?: { ok: boolean }) => {
+      if (err || !response?.ok) {
+        pushToast(t.common.error, 'error');
+        if (socket.connected) socket.emit('game:join', { gameId: roomId });
+      }
+    });
+  }, [socket, connected, roomId, pushToast, t.status.reconnecting, t.common.error]);
+
+  const handleSquareClick = useCallback((sq: string) => {
+    if (!myOnlineSide || !onlineState) return;
+    if (abilityPick) {
+      let pieceColor: string | null = null;
+      try { pieceColor = new Chess(onlineState.fen).get(sq as never)?.color || null; } catch { pieceColor = null; }
+      const ab = abilityPick.ability;
+      if (ab === 'teleport' || ab === 'swap') {
+        if (abilityPick.step === 'from') {
+          if (pieceColor !== myOnlineSide) { pushToast(t.common.error, 'error'); return; }
+          setAbilityPick({ ...abilityPick, step: 'to', from: sq });
+          return;
+        }
+        sendAbility(ab, { from: abilityPick.from || sq, to: sq });
+        setAbilityPick(null);
+        return;
+      }
+      sendAbility(ab, { square: sq });
+      setAbilityPick(null);
+      return;
+    }
+    if (pickedDrop) {
+      sendDrop(pickedDrop, sq);
+      setPickedDrop(null);
+      return;
+    }
+  }, [abilityPick, pickedDrop, myOnlineSide, onlineState, sendAbility, sendDrop, pushToast, t.common.error]);
+
   const handleModalRematch = () => {
     socket?.emit('game:rematch', { gameId: roomId });
     pushToast(t.game.rematchSent, 'info');
@@ -536,6 +598,41 @@ export const GameScreen: React.FC = () => {
     a.download = `farzin-${roomId}.pgn`;
     a.click();
   };
+
+  // Fun Arena holatlari
+  const variantId = onlineState?.variant || 'standard';
+  const arenaState = onlineState?.arena || {};
+  const frozenSquares = useMemo(() => {
+    const fr = (arenaState.frozen || {}) as Record<string, number>;
+    const n = onlineState?.moves.length || 0;
+    return Object.entries(fr).filter(([, until]) => Number(until) > n).map(([sq]) => sq);
+  }, [arenaState.frozen, onlineState?.moves.length]);
+  const boardMarkers = useMemo(() => {
+    const marks: Record<string, { kind: string; label?: string }> = {};
+    for (const sq of arenaState.portals || []) marks[sq] = { kind: 'portal', label: 'Portal' };
+    for (const sq of arenaState.lava || []) marks[sq] = { kind: 'lava', label: 'Lava' };
+    if (arenaState.meteor) marks[arenaState.meteor] = { kind: 'meteor', label: 'Meteor' };
+    if (arenaState.duck) marks[arenaState.duck] = { kind: 'duck', label: "O'rdak" };
+    for (const sh of arenaState.shields || []) marks[sh.sq] = { kind: 'shield', label: 'Qalqon' };
+    for (const sq of frozenSquares) marks[sq] = { kind: 'frozen' };
+    return marks;
+  }, [arenaState.portals, arenaState.lava, arenaState.meteor, arenaState.duck, arenaState.shields, frozenSquares]);
+  const blockedSquares = useMemo(() => [...(arenaState.duck ? [arenaState.duck] : []), ...frozenSquares], [arenaState.duck, frozenSquares]);
+  const isDuckPlacing = variantId === 'duckChess' && arenaState.phase === 'placeDuck' && arenaState.pendingBy === myOnlineSide && onlineState?.turn === myOnlineSide && !abilityPick && !pickedDrop;
+  const pickModeActive = Boolean(isDuckPlacing || pickedDrop || abilityPick);
+  const handleBoardSquareClick = useCallback((sq: string) => {
+    if (isDuckPlacing) {
+      if (!socket || !connected) { pushToast(t.status.reconnecting, 'error'); return; }
+      socket.timeout(5000).emit('game:move', { gameId: roomId, duckTo: sq }, (err: Error | null, response?: { ok: boolean }) => {
+        if (err || !response?.ok) {
+          pushToast(t.common.error, 'error');
+          if (socket.connected) socket.emit('game:join', { gameId: roomId });
+        }
+      });
+      return;
+    }
+    handleSquareClick(sq);
+  }, [isDuckPlacing, handleSquareClick, socket, connected, roomId, pushToast, t.status.reconnecting, t.common.error]);
 
   // Never display placeholder opponents while the authoritative state is loading.
   if (!onlineState) return gameNotFound && connected ? <div role="alert" className="rounded-xl apk-surface p-6 text-center space-y-3"><p className="txt-primary font-bold">{lang === 'uz' ? 'O‘yin topilmadi yoki yakunlangan.' : lang === 'ru' ? 'Игра не найдена или завершена.' : 'Game not found or no longer available.'}</p><button type="button" onClick={() => navigate('/play/new')} className="btn-chess-primary rounded-lg px-4 py-2">{t.game.newGame}</button></div> : <LoadingState label={connected ? t.common.loading : t.status.reconnecting} className="min-h-32 rounded-lg apk-surface py-3" />;
@@ -635,6 +732,11 @@ export const GameScreen: React.FC = () => {
             analysisMarker={displayedLastMove && currentAnnotation ? { square: displayedLastMove.to, kind: currentAnnotation.kind, symbol: currentAnnotation.symbol } : null}
             promoteTitle={t.game.promoteTitle}
             onMove={handleMove}
+            blockedSquares={blockedSquares}
+            markers={boardMarkers}
+            pickMode={pickModeActive}
+            onSquareClick={handleBoardSquareClick}
+            castle960={variantId === 'chess960'}
           />
 
           <BoardResultAnimation key={roomId} result={onlineState.status === 'completed' ? finalResult : null} termination={finalReason} whiteName={onlineState.white.displayName} blackName={onlineState.black.displayName} lang={lang} hidden={resultModalOpen} />
@@ -677,6 +779,105 @@ export const GameScreen: React.FC = () => {
           fen={displayedFen}
           pieceTheme={pieceTheme}
         />
+
+
+        {/* Fun Arena paneli */}
+        {variantId !== 'standard' && myOnlineSide && (
+          <section className="rounded-xl apk-surface p-3 space-y-2.5" aria-label="Fun Arena">
+            <div className="flex items-center gap-2">
+              <span className="h-2.5 w-2.5 rounded-full shrink-0" style={{ background: modeById(variantId).accent }} />
+              <span className="text-sm font-extrabold txt-primary">{modeById(variantId).name[lang]}</span>
+              <button type="button" onClick={() => setShowArenaRules((v) => !v)} className="ml-auto rounded-md apk-elevated px-2 py-1 text-[11px] font-bold txt-secondary">
+                {lang === 'uz' ? 'Qoidalar' : lang === 'ru' ? 'Правила' : 'Rules'}
+              </button>
+            </div>
+            {showArenaRules && <p className="text-xs txt-secondary leading-relaxed rounded-lg apk-elevated p-2.5">{modeById(variantId).rules[lang]}</p>}
+            {isDuckPlacing && <p className="text-xs font-bold text-amber-400">{lang === 'uz' ? "Endi bo'sh kvadratga o'rdak qo'ying — kvadratni bosing" : lang === 'ru' ? 'Теперь поставьте утку — нажмите пустую клетку' : 'Now place the duck — tap an empty square'}</p>}
+            {variantId === 'bossFight' && arenaState.bossHp !== undefined && (
+              <div>
+                <div className="flex justify-between text-[11px] font-bold txt-secondary"><span>{lang === 'uz' ? 'Boss HP' : 'Boss HP'}</span><span className="font-mono">{arenaState.bossHp} / {arenaState.bossMaxHp}</span></div>
+                <div className="mt-1 h-2.5 rounded-full bg-black/30 overflow-hidden"><div className="h-full bg-gradient-to-r from-orange-600 to-red-500 transition-all" style={{ width: `${Math.max(0, Math.min(100, ((arenaState.bossHp || 0) / (arenaState.bossMaxHp || 12)) * 100))}%` }} /></div>
+              </div>
+            )}
+            {variantId === 'threeCheck' && arenaState.checks && (
+              <p className="text-xs font-bold txt-secondary">
+                {lang === 'uz' ? 'Shaxlar' : 'Шахи'}: {lang === 'uz' ? 'siz' : 'вы'} <b className="txt-primary font-mono">{arenaState.checks[myOnlineSide] || 0}</b> — {lang === 'uz' ? 'raqib' : 'соперник'} <b className="txt-primary font-mono">{arenaState.checks[myOnlineSide === 'w' ? 'b' : 'w'] || 0}</b> / 3
+              </p>
+            )}
+            {variantId === 'manaChess' && arenaState.energy && (
+              <div className="space-y-2">
+                <div className="flex items-center gap-2 text-xs font-bold txt-secondary">
+                  <span>{lang === 'uz' ? 'Energiya' : 'Мана'}:</span>
+                  <span className="inline-flex gap-1">{Array.from({ length: 9 }).map((_, i) => (
+                    <span key={i} className={`h-2.5 w-2.5 rounded-full ${i < (arenaState.energy?.[myOnlineSide] || 0) ? 'bg-sky-400' : 'bg-black/25'}`} />
+                  ))}</span>
+                  <span className="font-mono txt-primary">{arenaState.energy[myOnlineSide] || 0}</span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    { id: 'teleport', cost: 3, label: lang === 'uz' ? 'Teleport' : 'Телепорт' },
+                    { id: 'freeze', cost: 2, label: lang === 'uz' ? 'Muzlatish' : 'Заморозка' },
+                    { id: 'shield', cost: 2, label: lang === 'uz' ? 'Qalqon' : 'Щит' },
+                  ].map((ab) => (
+                    <button key={ab.id} type="button" disabled={!isGameActive || onlineState.turn !== myOnlineSide || (arenaState.energy?.[myOnlineSide] || 0) < ab.cost}
+                      onClick={() => { setPickedDrop(null); setAbilityPick(abilityPick?.ability === ab.id ? null : { ability: ab.id, step: 'from' }); }}
+                      className={`rounded-lg px-2.5 py-1.5 text-[11px] font-extrabold disabled:opacity-40 ${abilityPick?.ability === ab.id ? 'bg-sky-500 text-white' : 'apk-elevated txt-secondary'}`}>
+                      {ab.label} · {ab.cost}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+            {variantId === 'powerCards' && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] font-bold txt-secondary">{lang === 'uz' ? 'Kartalar' : 'Карты'}:</span>
+                {(arenaState.hands?.[myOnlineSide] || []).map((card, i) => (
+                  <button key={`${card}-${i}`} type="button" disabled={!isGameActive || onlineState.turn !== myOnlineSide}
+                    onClick={() => { setPickedDrop(null); setAbilityPick(abilityPick?.ability === card ? null : { ability: card, step: 'from' }); }}
+                    className={`rounded-lg px-2.5 py-1.5 text-[11px] font-extrabold disabled:opacity-40 ${abilityPick?.ability === card ? 'bg-fuchsia-500 text-white' : 'apk-elevated txt-secondary'}`}>
+                    {{ blast: lang === 'uz' ? 'Portlatish' : 'Взрыв', swap: lang === 'uz' ? 'Almashish' : 'Обмен', freeze: lang === 'uz' ? 'Muzlatish' : 'Заморозка', shield: lang === 'uz' ? 'Qalqon' : 'Щит' }[card] || card}
+                  </button>
+                ))}
+                {(arenaState.hands?.[myOnlineSide] || []).length === 0 && <span className="text-[11px] txt-muted">—</span>}
+              </div>
+            )}
+            {variantId === 'crazyhouse' && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] font-bold txt-secondary">{lang === 'uz' ? 'Cho‘ntak (tashlash uchun tanlang)' : 'Запас (выберите для сброса)'}:</span>
+                {(arenaState.pockets?.[myOnlineSide] || []).map((p, i) => (
+                  <button key={`${p}-${i}`} type="button" disabled={onlineState.turn !== myOnlineSide}
+                    onClick={() => { setAbilityPick(null); setPickedDrop(pickedDrop === p ? null : p); }}
+                    className={`h-9 w-9 rounded-lg p-1 disabled:opacity-40 ${pickedDrop === p ? 'bg-[#81B64C]/30 ring-2 ring-[#81B64C]' : 'apk-elevated'}`}
+                    aria-label={`${lang === 'uz' ? 'Dona tashlash' : 'Сбросить фигуру'} ${p}`}>
+                    <ChessPieceSvg type={p as 'p'} color={myOnlineSide} theme={pieceTheme} />
+                  </button>
+                ))}
+                {(arenaState.pockets?.[myOnlineSide] || []).length === 0 && <span className="text-[11px] txt-muted">—</span>}
+              </div>
+            )}
+            {variantId === 'timeRewind' && !arenaState.rewound?.[myOnlineSide] && (
+              <button type="button" disabled={!isGameActive || onlineState.turn !== myOnlineSide || onlineState.moves.length === 0}
+                onClick={() => sendAbility('rewind')}
+                className="rounded-lg apk-elevated px-3 py-2 text-xs font-extrabold txt-secondary disabled:opacity-40">
+                {lang === 'uz' ? 'Vaqtni orqaga qaytarish (1 marta)' : 'Откатить время (1 раз)'}
+              </button>
+            )}
+            {abilityPick && (
+              <p className="text-[11px] font-bold text-sky-400">
+                {abilityPick.ability === 'teleport'
+                  ? (abilityPick.step === 'from' ? (lang === 'uz' ? 'Teleport: o‘z donangizni bosing' : 'Телепорт: нажмите свою фигуру') : (lang === 'uz' ? 'Endi bo‘sh kvadratni bosing' : 'Теперь пустую клетку'))
+                  : abilityPick.ability === 'swap'
+                    ? (abilityPick.step === 'from' ? (lang === 'uz' ? 'Almashish: o‘z donangizni bosing' : 'Обмен: свою фигуру') : (lang === 'uz' ? 'Endi dushman donasini bosing' : 'Теперь фигуру врага'))
+                    : abilityPick.ability === 'freeze'
+                      ? (lang === 'uz' ? 'Muzlatish: dushman donasini bosing' : 'Заморозка: фигуру врага')
+                      : abilityPick.ability === 'blast'
+                        ? (lang === 'uz' ? 'Portlatish: nishon kvadratni bosing' : 'Взрыв: клетку цели')
+                        : (lang === 'uz' ? 'Qalqon: o‘z donangizni bosing' : 'Щит: свою фигуру')}
+              </p>
+            )}
+            {pickedDrop && <p className="text-[11px] font-bold text-emerald-400">{lang === 'uz' ? 'Endi kvadratni bosing — dona tashlanadi' : 'Теперь нажмите клетку для сброса'}</p>}
+          </section>
+        )}
 
         {/* Game Over Summary Strip + Reopen Modal Button */}
         {!isGameActive && finalResult && finalResult !== '*' && (
@@ -762,6 +963,8 @@ export const GameScreen: React.FC = () => {
           }}
           onDownloadPgn={downloadPgn}
         />
+
+        {fxEvent && <CinematicOverlay fx={fxEvent} onDone={() => setFxEvent(null)} />}
 
         {/* Action Toolbar */}
         <div className="flex flex-wrap items-center gap-2">

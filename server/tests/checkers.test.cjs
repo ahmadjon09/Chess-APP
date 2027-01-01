@@ -41,6 +41,7 @@ test(
       "chatStore.js",
       "checkersService.js",
       "checkersRules.cjs",
+      "arenaEngine.js",
     ])
       fs.copyFileSync(path.join(root, f), path.join(dir, f));
     fs.symlinkSync(

@@ -14,6 +14,7 @@ import { ChessPieceSvg } from '../components/chess/ChessPieces';
 
 import { Link } from 'react-router-dom';
 import { soundEngine, type MoveSoundTheme } from '../utils/sound';
+import { FighterSelect } from '../components/arena/FighterSelect';
 
 export const SettingsPage: React.FC = () => {
   const {
@@ -24,6 +25,9 @@ export const SettingsPage: React.FC = () => {
     boardTheme,
     soundEnabled,
     soundVolume,
+    musicVolume,
+    cinematicMode,
+    fighterId,
     moveSoundTheme,
     hapticsEnabled,
     showCoords,
@@ -217,9 +221,36 @@ export const SettingsPage: React.FC = () => {
         </section>
 
         <label className="block rounded-xl apk-elevated p-3 text-sm font-semibold txt-primary">
-          <span className="flex items-center justify-between"><span>{lang === 'uz' ? 'Ovoz balandligi' : lang === 'ru' ? 'Громкость' : 'Volume'}</span><span className="font-mono txt-muted">{Math.round((Number.isFinite(soundVolume) ? soundVolume : 0.8) * 100)}%</span></span>
+          <span className="flex items-center justify-between"><span>{lang === 'uz' ? 'Effektlar ovozi' : lang === 'ru' ? 'Звуки эффектов' : 'Effects volume'}</span><span className="font-mono txt-muted">{Math.round((Number.isFinite(soundVolume) ? soundVolume : 0.8) * 100)}%</span></span>
           <input type="range" min="0" max="100" step="5" value={Math.round((Number.isFinite(soundVolume) ? soundVolume : 0.8) * 100)} onChange={(e) => updateSettings({ soundVolume: Number(e.target.value) / 100 })} className="mt-3 w-full accent-[#81B64C]" />
         </label>
+
+        <label className="block rounded-xl apk-elevated p-3 text-sm font-semibold txt-primary">
+          <span className="flex items-center justify-between"><span>{lang === 'uz' ? 'Musiqa ovozi' : lang === 'ru' ? 'Музыка' : 'Music volume'}</span><span className="font-mono txt-muted">{Math.round((Number.isFinite(musicVolume) ? musicVolume : 0.5) * 100)}%</span></span>
+          <input type="range" min="0" max="100" step="5" value={Math.round((Number.isFinite(musicVolume) ? musicVolume : 0.5) * 100)} onChange={(e) => updateSettings({ musicVolume: Number(e.target.value) / 100 })} className="mt-3 w-full accent-[#81B64C]" />
+        </label>
+
+        <section className="rounded-xl apk-elevated p-3 space-y-2">
+          <h2 className="text-sm font-bold txt-primary">{lang === 'uz' ? 'Kinematikalar (jang sahnalari)' : lang === 'ru' ? 'Кинематографичные сцены' : 'Cinematics'}</h2>
+          <div className="grid grid-cols-3 gap-2">
+            {([
+              { id: 'full', uz: 'To‘liq', ru: 'Полные', en: 'Full' },
+              { id: 'light', uz: 'Yengil', ru: 'Лёгкие', en: 'Light' },
+              { id: 'off', uz: 'O‘chir', ru: 'Выкл', en: 'Off' },
+            ] as const).map((opt) => (
+              <button key={opt.id} type="button" aria-pressed={cinematicMode === opt.id}
+                onClick={() => updateSettings({ cinematicMode: opt.id })}
+                className={`rounded-lg border p-2 text-xs font-bold ${cinematicMode === opt.id ? 'border-[#81B64C] bg-[#81B64C]/15 txt-primary' : 'apk-surface txt-secondary'}`}>
+                {lang === 'uz' ? opt.uz : lang === 'ru' ? opt.ru : opt.en}
+              </button>
+            ))}
+          </div>
+          <p className="text-[11px] txt-muted">{lang === 'uz' ? 'Harakat sezgirligi kamaytirilgan qurilmalarda kinematika avtomatik o‘chadi.' : lang === 'ru' ? 'На устройствах с уменьшенным движением кинематографика отключается автоматически.' : 'Cinematics auto-disable when reduced motion is preferred.'}</p>
+        </section>
+
+        <section className="rounded-xl apk-elevated p-3">
+          <FighterSelect value={fighterId} onChange={(id) => updateSettings({ fighterId: id })} label={lang === 'uz' ? 'Standart jangchingiz' : lang === 'ru' ? 'Ваш боец по умолчанию' : 'Your default fighter'} />
+        </section>
 
         {canInstallPwa ? (
           <button

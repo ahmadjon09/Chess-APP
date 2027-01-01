@@ -154,7 +154,7 @@ function makeCtx(g, input, side) {
     game: g, state, side, input: input || {}, move: null,
     board, meta, chess: null, ply: (g.moves ? g.moves.length : 0) + 1,
     rng: makeRng(state),
-    get(sq) { const { x, y } = sqToXY(sq); return (ctx.board[y] && ctx.board[y][x]) || null; },
+    get(sq) { if (!sq) return null; const { x, y } = sqToXY(sq); return (ctx.board[y] && ctx.board[y][x]) || null; },
     set(sq, piece) { const { x, y } = sqToXY(sq); ctx.board[y][x] = piece; },
     remove(sq) { ctx.set(sq, null); },
     fen() { return buildFen(ctx.board, ctx.meta); },
@@ -752,7 +752,8 @@ function applyMove(g, input, side) {
   // Plugin validatsiyasi (drop, 960-kastling, o'rdak blok, Atomic qoidasi...)
   ctx.custom = null;
   if (plugin.onMoveValidate) {
-    const v = plugin.onMoveValidate(ctx);
+    let v;
+    try { v = plugin.onMoveValidate(ctx); } catch { return { ok: false, reason: 'ILLEGAL_MOVE' }; }
     if (v === false) return { ok: false, reason: 'ILLEGAL_MOVE' };
     if (typeof v === 'string') return { ok: false, reason: v };
     if (v && typeof v === 'object') ctx.custom = v;
@@ -805,7 +806,7 @@ function applyMove(g, input, side) {
     // Doskadan keyin holatni qayta yuklaymiz (plugin effektlari uchun).
     const after = parseFenBoard(chessForMove.fen());
     ctx.board = after.board; ctx.meta = after.meta;
-    ctx.get = (sq) => { const { x, y } = sqToXY(sq); return (ctx.board[y] && ctx.board[y][x]) || null; };
+    ctx.get = (sq) => { if (!sq) return null; const { x, y } = sqToXY(sq); return (ctx.board[y] && ctx.board[y][x]) || null; };
     ctx.set = (sq, piece) => { const { x, y } = sqToXY(sq); ctx.board[y][x] = piece; };
     ctx.cloneBoard = () => ctx.board.map((row) => row.map((p) => (p ? { ...p } : null)));
     ctx.syncChess = () => { ctx.chess = reloadChess(ctx.fen()); return ctx.chess; };

@@ -177,6 +177,7 @@ export interface MoveRecord {
   from: string;
   to: string;
   promotion?: string | null;
+  captured?: string | null;
   color: 'w' | 'b';
   thinkMs?: number;
   fenAfter?: string;
@@ -193,6 +194,29 @@ export interface ChatMessage {
 
 export type GameRatingChanges = { white: { before: number; after: number }; black: { before: number; after: number } };
 
+export interface ArenaShield { sq: string; color: 'w' | 'b' }
+export interface ArenaState {
+  pockets?: { w: string[]; b: string[] };
+  checks?: { w: number; b: number };
+  energy?: { w: number; b: number };
+  shields?: ArenaShield[];
+  frozen?: Record<string, number>;
+  portals?: string[];
+  meteor?: string | null;
+  lava?: string[];
+  duck?: string | null;
+  phase?: string;
+  pendingBy?: 'w' | 'b' | null;
+  bossHp?: number;
+  bossMaxHp?: number;
+  hands?: { w: string[]; b: string[] };
+  rewound?: { w: boolean; b: boolean };
+  drafts?: { w: string; b: string };
+  castle?: Record<string, boolean>;
+  deadKings?: Record<string, boolean>;
+  [key: string]: unknown;
+}
+
 export interface LiveGameState {
   botControl?: { w: boolean; b: boolean };
   botOfferBy?: 'w' | 'b' | null;
@@ -201,6 +225,10 @@ export interface LiveGameState {
   firstMoveRemainingMs?: number | null;
   id: string;
   mode: 'online' | 'challenge' | 'bot';
+  variant?: string;
+  arena?: ArenaState;
+  fighters?: { w: string; b: string };
+  initialFen?: string;
   timeControl: string;
   rated: boolean;
   status: 'active' | 'completed' | 'aborted';

@@ -6,6 +6,7 @@ import { AuthProvider } from './context/AuthContext';
 import { SocketProvider, useSocket } from './context/SocketContext';
 import { AppShell } from './components/layout/AppShell';
 import { HomePage } from './pages/HomePage';
+import { ChallengePage } from './pages/ChallengePage';
 import { GameScreen } from './pages/GameScreen';
 import { LearnPage } from './pages/LearnPage';
 import { WatchPage } from './pages/WatchPage';
@@ -67,6 +68,8 @@ const AppRoutes: React.FC = () => {
         <Route path="/play/*" element={<HomePage />} />
         <Route path="/settings" element={<SettingsPage />} />
         <Route path="/auth/*" element={<ProfilePage />} />
+        <Route path="/challenge/new" element={<ChallengePage />} />
+        <Route path="/challenge/:code" element={<ChallengePage />} />
         <Route path="/game/:roomId" element={<GameScreen />} />
         <Route path="/game/:roomId/review" element={<Suspense fallback={null}><OnlineReplayPage /></Suspense>} />
         <Route path="/watch" element={<WatchPage />} />
