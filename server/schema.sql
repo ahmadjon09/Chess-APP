@@ -110,6 +110,7 @@ CREATE TABLE IF NOT EXISTS games (
   white_name VARCHAR(48) NOT NULL,
   black_name VARCHAR(48) NOT NULL,
   mode VARCHAR(24) NOT NULL CHECK (mode IN ('online', 'challenge', 'bot')),
+  variant VARCHAR(32) NOT NULL DEFAULT 'standard',
   time_control VARCHAR(16) NOT NULL,
   rated BOOLEAN NOT NULL DEFAULT TRUE,
   status VARCHAR(24) NOT NULL DEFAULT 'completed' CHECK (status IN ('active', 'completed', 'aborted')),

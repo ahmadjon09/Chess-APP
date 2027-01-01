@@ -110,6 +110,10 @@ CREATE INDEX IF NOT EXISTS idx_friendship_addressee ON friendships (addressee_id
     ALTER TABLE shop_items DROP CONSTRAINT IF EXISTS shop_items_type_check;
     ALTER TABLE shop_items ADD CONSTRAINT shop_items_type_check CHECK (type IN ('frame','effect','avatar','background'));
   ` },
+  {
+    id: '20270101_09_arena_variant_column',
+    sql: `ALTER TABLE games ADD COLUMN IF NOT EXISTS variant VARCHAR(32) NOT NULL DEFAULT 'standard';`,
+  },
 ];
 
 async function autoMergeSqlSchema(pool) {
