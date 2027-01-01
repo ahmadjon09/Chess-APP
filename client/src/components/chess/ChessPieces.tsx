@@ -6,6 +6,8 @@ export interface PieceProps {
   color: 'w' | 'b';
   theme?: PieceThemeId;
   className?: string;
+  // Fun Arena maxsus qirol rasmi (generatsiya qilingan qahramon donasi)
+  heroImage?: string | null;
 }
 
 const PALETTES: Record<
@@ -79,7 +81,16 @@ export const ChessPieceSvg: React.FC<PieceProps> = ({
   color,
   theme = 'neo',
   className = 'w-full h-full',
+  heroImage,
 }) => {
+  if (type === 'k' && heroImage) {
+    return (
+      <span aria-hidden="true" className={`block ${className}`}>
+        <img src={heroImage} alt="" draggable={false} loading="lazy"
+          className={`h-full w-full object-cover rounded-[22%] ring-1 ring-black/40 shadow ${color === 'b' ? 'brightness-[0.78] contrast-125 saturate-[0.85]' : ''}`} />
+      </span>
+    );
+  }
   if (theme === 'chessnut' || theme === 'fantasy' || theme === 'spatial' || theme === 'celtic' || theme === 'rhosgfx') {
     return <span aria-hidden="true" className={`block ${className}`} style={{ backgroundImage: `url(/pieces/${theme}/${color}${type.toUpperCase()}.svg)`, backgroundSize: 'contain', backgroundPosition: 'center', backgroundRepeat: 'no-repeat' }} />;
   }

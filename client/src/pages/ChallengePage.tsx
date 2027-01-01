@@ -138,7 +138,7 @@ export const ChallengePage: React.FC = () => {
               <button key={m.id} type="button" onClick={() => setVariant(m.id)} aria-pressed={active}
                 className={`rounded-xl p-2.5 text-left border transition ${active ? 'bg-white/10' : 'apk-elevated border-transparent hover:bg-[var(--bg-hover)]'}`}
                 style={active ? { borderColor: m.accent } : undefined}>
-                {m.art && <img src={m.art} alt="" loading="lazy" className="h-16 w-full object-cover rounded-lg mb-2" />}
+                {m.art && <img src={m.art} alt="" loading="lazy" className="aspect-square w-full object-cover rounded-lg mb-2" />}
                 <span className="flex items-center gap-1.5">
                   <span className="h-2.5 w-2.5 rounded-full shrink-0" style={{ background: m.accent }} />
                   <span className="text-xs font-extrabold txt-primary truncate">{m.name[lang]}</span>
@@ -149,7 +149,11 @@ export const ChallengePage: React.FC = () => {
           })}
         </div>
         <div className="mt-2 rounded-lg apk-elevated overflow-hidden">
-          {meta.art && <img src={meta.art} alt="" className="h-36 w-full object-cover" />}
+          {meta.art && (
+            <div className="flex justify-center bg-[#0A1526]">
+              <img src={meta.art} alt="" className="h-52 w-auto max-w-full object-contain" />
+            </div>
+          )}
           <p className="text-xs txt-secondary leading-relaxed p-2.5">{meta.rules[lang]}</p>
         </div>
       </div>

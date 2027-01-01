@@ -73,6 +73,8 @@ export interface ChessBoardProps {
   onSquareClick?: (sq: string) => void;
   // Chess960: qirolni g/c ga borish orqali kastling
   castle960?: boolean;
+  // Fun Arena: maxsus qirol rasmi (yo'l yoki null)
+  heroKing?: string | null;
 }
 
 interface SlideAnim {
@@ -108,6 +110,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
   pickMode = false,
   onSquareClick,
   castle960 = false,
+  heroKing,
 }) => {
   const { reduceMotion } = useSettings();
   const boardRef = useRef<HTMLDivElement | null>(null);
@@ -499,7 +502,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                         : undefined
                     }
                   >
-                    <ChessPieceSvg type={piece.type} color={piece.color} theme={pieceTheme} />
+                    <ChessPieceSvg type={piece.type} color={piece.color} theme={pieceTheme} heroImage={piece.type === 'k' ? heroKing : undefined} />
                   </div>
                 )}
 
@@ -553,7 +556,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
             height: boardSizePx * 1.12,
           }}
         >
-          <ChessPieceSvg type={dragState.type} color={dragState.color} theme={pieceTheme} />
+          <ChessPieceSvg type={dragState.type} color={dragState.color} theme={pieceTheme} heroImage={dragState.type === 'k' ? heroKing : undefined} />
         </div>
       )}
 

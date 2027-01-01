@@ -301,7 +301,7 @@ export const HomePage: React.FC = () => {
             const m = ARENA_MODES.find((x) => x.id === id)!;
             return (
               <button key={id} type="button" onClick={() => navigate(`/challenge/new?arena=${id}`)} className="group rounded-xl apk-elevated p-2.5 text-left hover:bg-[var(--bg-hover)] transition overflow-hidden">
-                {m.art && <img src={m.art} alt="" loading="lazy" className="h-20 w-full object-cover rounded-lg mb-2 transition-transform duration-300 group-hover:scale-[1.04]" />}
+                {m.art && <img src={m.art} alt="" loading="lazy" className="aspect-square w-full object-cover rounded-lg mb-2 transition-transform duration-300 group-hover:scale-[1.04]" />}
                 <span className="flex items-center gap-1.5">
                   <span className="h-2.5 w-2.5 rounded-full shrink-0" style={{ background: m.accent }} />
                   <span className="text-xs font-extrabold txt-primary truncate">{m.name[lang]}</span>

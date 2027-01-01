@@ -601,6 +601,11 @@ export const GameScreen: React.FC = () => {
 
   // Fun Arena holatlari
   const variantId = onlineState?.variant || 'standard';
+  // Fun Arena maxsus qirol rasmlari (generatsiya qilingan).
+  const HERO_KINGS: Record<string, string> = {
+    manaChess: '/arena/pieces/manaChess-king.png',
+    bossFight: '/arena/pieces/bossFight-king.png',
+  };
   const arenaState = onlineState?.arena || {};
   const frozenSquares = useMemo(() => {
     const fr = (arenaState.frozen || {}) as Record<string, number>;
@@ -737,6 +742,7 @@ export const GameScreen: React.FC = () => {
             pickMode={pickModeActive}
             onSquareClick={handleBoardSquareClick}
             castle960={variantId === 'chess960'}
+            heroKing={HERO_KINGS[variantId] || null}
           />
 
           <BoardResultAnimation key={roomId} result={onlineState.status === 'completed' ? finalResult : null} termination={finalReason} whiteName={onlineState.white.displayName} blackName={onlineState.black.displayName} lang={lang} hidden={resultModalOpen} />
