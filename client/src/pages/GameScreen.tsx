@@ -606,6 +606,11 @@ export const GameScreen: React.FC = () => {
     manaChess: '/arena/pieces/manaChess-king.png',
     bossFight: '/arena/pieces/bossFight-king.png',
     atomic: '/arena/pieces/atomic-king.png',
+    duckChess: '/arena/pieces/duckChess-king.png',
+    lavaFloor: '/arena/pieces/lavaFloor-king.png',
+    crazyhouse: '/arena/pieces/crazyhouse-king.png',
+    horde: '/arena/pieces/horde-king.png',
+    fogOfWar: '/arena/pieces/fogOfWar-king.png',
   };
   const arenaState = onlineState?.arena || {};
   const frozenSquares = useMemo(() => {
