@@ -24,9 +24,9 @@ export const en: TranslationSchema = {
     rating: 'Rating',
   },
   home: {
-    heroBadge: 'Chess Club',
+    heroBadge: 'Rated chess platform',
     heroTitle: 'Play Chess.',
-    heroSub: 'Online matches, tournaments and the Fun Arena — in one place.',
+    heroSub: 'Glicko-2 rated online games, tournaments and 18 Fun Arena modes — one platform.',
     playOnline: 'Play Online',
     playOnlineDesc: 'Rated matchmaking & live clocks',
     playBot: 'Play Bot',

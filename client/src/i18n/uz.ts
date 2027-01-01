@@ -22,9 +22,9 @@ export const uz = {
     rating: 'Reyting',
   },
   home: {
-    heroBadge: "O'zbekiston Shaxmat Klubi",
+    heroBadge: "Reytingli shaxmat platformasi",
     heroTitle: "Shaxmat o'ynang.",
-    heroSub: "Onlayn raqiblar, turnirlar va Fun Arena — bitta joyda.",
+    heroSub: "Glicko-2 reytingli onlayn o'yinlar, turnirlar va 18 ta Fun Arena rejimi — bitta platformada.",
     playOnline: "Onlayn O'yin",
     playOnlineDesc: 'Haqiqiy raqiblar bilan reytingli o‘yin',
     playBot: 'Bot bilan O‘yin',

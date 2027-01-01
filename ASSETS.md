@@ -31,3 +31,17 @@ Batafsil: `client/public/licenses/chess-pieces-credits.txt`.
 ## Kutubxonalar
 
 - chess.js (BSD-3-Clause), socket.io-client (MIT), react-router-dom (MIT), pixi.js (MIT) — `client/package.json` da.
+
+## Fon musiqasi (CC0)
+
+Musiqa fayllari `client/public/music/` da — OpenGameArt jamoat mulki (CC0 1.0) to'plamining GitHub mirroridan olingan (zuujis-cc0/opengameart-music, README'da CC0 tasdiqlangan):
+
+- `menu.ogg` — "Album 1.0 / Menu" (OpenGameArt)
+- `slow-day.mp3` — "A Slow Day" (OpenGameArt)
+- `arena-ambient.ogg` — "Alien World (Slow, Loop)" (OpenGameArt)
+
+Litsenziya: https://creativecommons.org/publicdomain/zero/1.0/ — kredit shart emas.
+
+## Rejim logolari va dona rasmlari
+
+Fun Arena rejim logolari (`client/public/arena/modes/`) ushbu loyiha uchun AI bilan generatsiya qilingan original emblemalar (mavjud o'yin/film belgilariga taqlid qilinmagan). Maxsus dona rasmlari ham shunday generatsiya qilinadi.

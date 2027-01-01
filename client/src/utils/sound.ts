@@ -135,61 +135,87 @@ class SoundEngine {
 }
 
 // Sokkin ambient musiqa: ikki detune uchburchak + past filtr (original sintez).
+// Fon musiqasi: CC0 treklar (OpenGameArt mirror — ASSETS.md ga qarang).
+// Sintez pad faqat audio fayl yuklanmasa ishlatiladigan zaxira.
+const MUSIC_TRACKS = ['/music/menu.ogg', '/music/slow-day.mp3', '/music/arena-ambient.ogg'];
+
 class MusicEngine {
-  private ctx: AudioContext | null = null;
-  private nodes: { osc: OscillatorNode[]; gain: GainNode } | null = null;
+  private audio: HTMLAudioElement | null = null;
+  private synthCtx: AudioContext | null = null;
+  private synthNodes: { osc: OscillatorNode[]; gain: GainNode } | null = null;
   private volume = 0.5;
   private started = false;
+  private trackIndex = 0;
 
-  private ensure(): AudioContext | null {
+  private ensureAudio(): HTMLAudioElement | null {
     if (typeof window === 'undefined') return null;
-    if (!this.ctx) {
-      const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      if (Ctx) this.ctx = new Ctx();
+    if (!this.audio) {
+      this.audio = new Audio(MUSIC_TRACKS[0]);
+      this.audio.preload = 'auto';
+      this.audio.addEventListener('ended', () => this.next());
+      this.audio.addEventListener('error', () => { this.audio = null; this.started = false; this.startSynth(); });
     }
-    if (this.ctx && this.ctx.state === 'suspended') {
-      this.ctx.resume().catch(() => {});
-      const resume = () => { this.ctx?.resume().catch(() => {}); window.removeEventListener('pointerdown', resume); };
-      window.addEventListener('pointerdown', resume, { passive: true });
-    }
-    return this.ctx;
+    this.audio.volume = Math.max(0, Math.min(1, this.volume * 0.55));
+    return this.audio;
+  }
+
+  private next() {
+    if (!this.audio) return;
+    this.trackIndex = (this.trackIndex + 1) % MUSIC_TRACKS.length;
+    this.audio.src = MUSIC_TRACKS[this.trackIndex];
+    this.audio.play().catch(() => {});
   }
 
   setVolume(v: number) {
     this.volume = Math.max(0, Math.min(1, v));
     if (this.volume <= 0) { this.stop(); return; }
     this.start();
-    if (this.nodes) this.nodes.gain.gain.setTargetAtTime(this.volume * 0.12, this.ctx!.currentTime, 0.3);
+    if (this.audio) this.audio.volume = this.volume * 0.55;
+    if (this.synthNodes && this.synthCtx) this.synthNodes.gain.gain.setTargetAtTime(this.volume * 0.1, this.synthCtx.currentTime, 0.3);
   }
 
   start() {
-    if (this.started) return;
-    const ctx = this.ensure();
-    if (!ctx) return;
+    if (this.started || this.volume <= 0) return;
+    const audio = this.ensureAudio();
+    if (!audio) return;
     this.started = true;
-    const gain = ctx.createGain();
-    gain.gain.value = 0;
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'lowpass'; filter.frequency.value = 520;
+    // Brauzer autoplay siyosati: birinchi bosishdan keyin ijro etamiz.
+    const tryPlay = () => { audio.play().catch(() => {
+      window.addEventListener('pointerdown', () => { audio.play().catch(() => {}); }, { once: true, passive: true });
+    }); };
+    tryPlay();
+  }
+
+  // Zaxira: WebAudio pad (tashqi fayl bo'lmasa).
+  private startSynth() {
+    if (typeof window === 'undefined' || this.synthNodes) return;
+    const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!Ctx) return;
+    this.synthCtx = new Ctx();
+    const ctx = this.synthCtx;
+    const gain = ctx.createGain(); gain.gain.value = this.volume * 0.1;
+    const filter = ctx.createBiquadFilter(); filter.type = 'lowpass'; filter.frequency.value = 520;
     const osc = [110, 164.8, 220].map((freq, i) => {
-      const o = ctx.createOscillator();
-      o.type = 'triangle'; o.frequency.value = freq; o.detune.value = i * 4 - 4;
+      const o = ctx.createOscillator(); o.type = 'triangle'; o.frequency.value = freq; o.detune.value = i * 4 - 4;
       o.connect(filter); o.start(); return o;
     });
     const lfo = ctx.createOscillator(); lfo.frequency.value = 0.07;
     const lfoGain = ctx.createGain(); lfoGain.gain.value = 140;
     lfo.connect(lfoGain).connect(filter.frequency); lfo.start();
     filter.connect(gain).connect(ctx.destination);
-    gain.gain.setTargetAtTime(this.volume * 0.12, ctx.currentTime, 1.2);
-    this.nodes = { osc: [...osc, lfo], gain };
+    this.synthNodes = { osc: [...osc, lfo], gain };
   }
 
   stop() {
-    if (!this.nodes || !this.ctx) return;
-    const { osc, gain } = this.nodes;
-    gain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.2);
-    window.setTimeout(() => { osc.forEach((o) => { try { o.stop(); } catch { /* ignore */ } }); }, 600);
-    this.nodes = null; this.started = false;
+    this.started = false;
+    if (this.audio) { try { this.audio.pause(); } catch { /* ignore */ } }
+    if (this.synthNodes && this.synthCtx) {
+      const { osc, gain } = this.synthNodes;
+      const at = this.synthCtx.currentTime;
+      gain.gain.setTargetAtTime(0, at, 0.2);
+      window.setTimeout(() => { osc.forEach((o) => { try { o.stop(); } catch { /* ignore */ } }); }, 600);
+      this.synthNodes = null;
+    }
   }
 }
 const musicEngine = new MusicEngine();

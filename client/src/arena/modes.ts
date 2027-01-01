@@ -7,46 +7,47 @@ export interface ArenaModeMeta {
   rules: { uz: string; ru: string; en: string };
   accent: string;
   fun: boolean;
+  art?: string;
 }
 
 export const ARENA_MODES: ArenaModeMeta[] = [
-  { id: 'standard', fun: false, accent: '#81B64C',
+  { id: 'standard', fun: false, accent: '#81B64C', art: '/arena/modes/standard.jpg',
     name: { uz: 'Klassik shaxmat', ru: 'Классические шахматы', en: 'Standard chess' },
     desc: { uz: 'Oddiy qoidalar, reyting o‘yinlari', ru: 'Обычные правила, рейтинговые партии', en: 'Standard rules, rated games' },
     rules: { uz: 'Oddiy shaxmat qoidalari. Faqat shu rejim reytingli.', ru: 'Обычные правила шахмат. Только этот режим рейтинговый.', en: 'Standard chess rules. Only this mode is rated.' } },
-  { id: 'chess960', fun: true, accent: '#38BDF8',
+  { id: 'chess960', fun: true, accent: '#38BDF8', art: '/arena/modes/chess960.jpg',
     name: { uz: 'Chess960', ru: 'Chess960', en: 'Chess960' },
     desc: { uz: 'Tasodifiy start joylashuv', ru: 'Случайная стартовая позиция', en: 'Random starting position' },
     rules: { uz: 'Start pozitsiyasi tasodifiy: orqa qator aralashtirilgan, qirol ikki rook orasida. Kastling — qirolni g/c ga olib borish.', ru: 'Случайная начальная позиция: фигуры задней линии перепутаны, король между ладьями. Рокировка — ведите короля на g/c.', en: 'Random start: back rank shuffled, king between rooks. Castle by moving the king to g/c.' } },
-  { id: 'kingOfTheHill', fun: true, accent: '#F59E0B',
+  { id: 'kingOfTheHill', fun: true, accent: '#F59E0B', art: '/arena/modes/kingOfTheHill.jpg',
     name: { uz: 'Tepalik qiroli', ru: 'Король холма', en: 'King of the Hill' },
     desc: { uz: 'Qirolni markazga (d4/e4/d5/e5) olib boring', ru: 'Приведите короля в центр (d4/e4/d5/e5)', en: 'Bring your king to the center (d4/e4/d5/e5)' },
     rules: { uz: 'Qirolingiz d4, e4, d5 yoki e5 ga kirsa — yutdingiz. Oddiy mat ham yutadi.', ru: 'Ваш король на d4, e4, d5 или e5 — вы победили. Обычный мат тоже выигрывает.', en: 'Your king on d4, e4, d5 or e5 wins instantly. Checkmate also wins.' } },
-  { id: 'threeCheck', fun: true, accent: '#F43F5E',
+  { id: 'threeCheck', fun: true, accent: '#F43F5E', art: '/arena/modes/threeCheck.jpg',
     name: { uz: 'Uch shax', ru: 'Три шаха', en: 'Three-check' },
     desc: { uz: 'Uch marta shax — g‘alaba', ru: 'Три шаха — победа', en: 'Three checks win' },
     rules: { uz: 'Raqib qiroliga uch marta shax bering. Mat ham yutadi.', ru: 'Дайте шах королю соперника три раза. Мат тоже выигрывает.', en: 'Check the enemy king three times. Checkmate also wins.' } },
-  { id: 'atomic', fun: true, accent: '#FB923C',
+  { id: 'atomic', fun: true, accent: '#FB923C', art: '/arena/modes/atomic.jpg',
     name: { uz: 'Atomic', ru: 'Atomic', en: 'Atomic' },
     desc: { uz: 'Olishlar portlaydi', ru: 'Взятия взрываются', en: 'Captures explode' },
     rules: { uz: 'Har olish portlash: oluvchi, olingan va yon atrofdagi (piyodalardan boshqasi) donalar yo‘q bo‘ladi. Dushman qirolini portlatish — g‘alaba. Qirol ola olmaydi.', ru: 'Каждое взятие — взрыв: бьющий, взятый и соседние (кроме пешек) фигуры исчезают. Взорвать короля соперника — победа. Король не может брать.', en: 'Every capture explodes: capturer, captured and neighbouring non-pawn pieces vanish. Blow up the enemy king to win. Kings cannot capture.' } },
-  { id: 'crazyhouse', fun: true, accent: '#A78BFA',
+  { id: 'crazyhouse', fun: true, accent: '#A78BFA', art: '/arena/modes/crazyhouse.jpg',
     name: { uz: 'Crazyhouse', ru: 'Crazyhouse', en: 'Crazyhouse' },
     desc: { uz: 'Olingan donalar qo‘lda — tashlang', ru: 'Взятые фигуры в руке — ставьте их', en: 'Captured pieces go to your hand — drop them' },
     rules: { uz: 'Olish jonangizga dona beradi. Navbatda dona tashlashingiz mumkin (dialogdan). Piyoda 1/8-qatorga qo‘yilmaydi. Ko‘tarilgan dona olinsa piyoda bo‘lib qaytadi.', ru: 'Взятие даёт фигуру в запас. Можно ставить фигуры на доску. Пешка не ставится на 1/8 ряд. Превращённая фигура возвращается пешкой.', en: 'Captures stock your pocket. You may drop pieces onto empty squares. Pawns cannot be dropped on ranks 1/8. Promoted pieces return as pawns when captured.' } },
-  { id: 'fogOfWar', fun: true, accent: '#94A3B8',
+  { id: 'fogOfWar', fun: true, accent: '#94A3B8', art: '/arena/modes/fogOfWar.jpg',
     name: { uz: 'Urush tumani', ru: 'Туман войны', en: 'Fog of War' },
     desc: { uz: 'Faqat ko‘rinadigan kvadratlar ochiq', ru: 'Видны только доступные клетки', en: 'Only visible squares are revealed' },
     rules: { uz: 'Faqat o‘z donalaringiz va ular hujum qilayotgan kvadratlardagi dushman donalari ko‘rinadi. Qolgan doska tumanda. Qoidalar oddiy.', ru: 'Видны только ваши фигуры и фигуры соперника на атакованных клетках. Остальное скрыто туманом. Правила обычные.', en: 'You only see your pieces and enemy pieces on squares you attack. The rest is fog. Standard rules.' } },
-  { id: 'duckChess', fun: true, accent: '#FACC15',
+  { id: 'duckChess', fun: true, accent: '#FACC15', art: '/arena/modes/duckChess.jpg',
     name: { uz: 'O‘rdak shaxmati', ru: 'Утиные шахматы', en: 'Duck Chess' },
     desc: { uz: 'Har yurishdan keyin o‘rdak qo‘ying', ru: 'После каждого хода ставьте утку', en: 'Place a duck after every move' },
     rules: { uz: 'Har yurishdan keyin bo‘sh kvadratga o‘rdak qo‘yasiz. O‘rdak harakatni bloklaydi — ustiga borish yoki uni olish mumkin emas.', ru: 'После каждого хода вы ставите утку на пустую клетку. Утка блокирует линии — на неё нельзя ходить и её нельзя взять.', en: 'After each move place a duck on an empty square. The duck blocks movement and cannot be captured or landed on.' } },
-  { id: 'horde', fun: true, accent: '#22C55E',
+  { id: 'horde', fun: true, accent: '#22C55E', art: '/arena/modes/horde.jpg',
     name: { uz: 'Horde', ru: 'Horde', en: 'Horde' },
     desc: { uz: 'Piyodalar to‘dasi vs to‘liq armiya', ru: 'Пешеходная орда против полной армии', en: 'Pawn horde vs full army' },
     rules: { uz: 'Oq: 15 piyoda, 2 farzin, qirol (e2). Qora: klassik armiya, birinchi yuradi. Mat yutadi.', ru: 'Белые: 15 пешек, 2 ферзя и король (e2). Чёрные: классическая армия, ходят первыми. Мат выигрывает.', en: 'White: 15 pawns, 2 queens, king on e2. Black: full army, moves first. Checkmate wins.' } },
-  { id: 'manaChess', fun: true, accent: '#60A5FA',
+  { id: 'manaChess', fun: true, accent: '#60A5FA', art: '/arena/modes/manaChess.jpg',
     name: { uz: 'Mana shaxmati', ru: 'Мана-шахматы', en: 'Mana Chess' },
     desc: { uz: 'Yurishlar mana beradi: teleport, muzlatish, qalqon', ru: 'Ходы дают ману: телепорт, заморозка, щит', en: 'Moves charge mana: teleport, freeze, shield' },
     rules: { uz: 'Har yurish +1 mana, olish +1, shax +1 (start 2). Teleport 3 — donani bo‘sh kvadratga; Muzlatish 2 — dushman donasi 1 yurish qotadi; Qalqon 2 — dona olinishdan himoyalanadi. Qobiliyat navbatni oladi (qalqondan tashqari).', ru: 'Ход +1 мана, взятие +1, шах +1 (старт 2). Телепорт 3 — фигуру на пустую клетку; Заморозка 2 — фигура врага замерзает на ход; Щит 2 — фигура защищена от взятия. Способности тратят ход (кроме щита).', en: 'Move +1 mana, capture +1, check +1 (start 2). Teleport 3 — move a piece to an empty square; Freeze 2 — enemy piece still for a turn; Shield 2 — piece protected from capture once. Abilities spend the turn (except shield).' } },
@@ -100,3 +101,6 @@ export const DRAFT_TEMPLATES = [
 ];
 
 export const TC_PRESETS = ['1+0', '3+2', '5+0', '10+0', '15+10'];
+
+// Rejim logosi yo'li (rasm generatsiya qilingan rejimlar uchun).
+export const modeArt = (id: string): string | null => ARENA_MODES.find((m) => m.id === id)?.art || null;

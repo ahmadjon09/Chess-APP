@@ -24,9 +24,9 @@ export const ru: TranslationSchema = {
     rating: 'Рейтинг',
   },
   home: {
-    heroBadge: 'Шахматный Клуб',
+    heroBadge: 'Рейтинговая шахматная платформа',
     heroTitle: 'Играйте в шахматы.',
-    heroSub: 'Онлайн-матчи, турниры и Fun Arena — в одном месте.',
+    heroSub: 'Рейтинговые онлайн-партии по Glicko-2, турниры и 18 режимов Fun Arena — на одной платформе.',
     playOnline: 'Играть Онлайн',
     playOnlineDesc: 'Подбор соперников и рейтинговые партии',
     playBot: 'Игра с Ботом',

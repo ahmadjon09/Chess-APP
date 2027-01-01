@@ -785,7 +785,9 @@ export const GameScreen: React.FC = () => {
         {variantId !== 'standard' && myOnlineSide && (
           <section className="rounded-xl apk-surface p-3 space-y-2.5" aria-label="Fun Arena">
             <div className="flex items-center gap-2">
-              <span className="h-2.5 w-2.5 rounded-full shrink-0" style={{ background: modeById(variantId).accent }} />
+              {modeById(variantId).art
+                ? <img src={modeById(variantId).art} alt="" className="h-9 w-9 rounded-lg object-cover shrink-0" />
+                : <span className="h-2.5 w-2.5 rounded-full shrink-0" style={{ background: modeById(variantId).accent }} />}
               <span className="text-sm font-extrabold txt-primary">{modeById(variantId).name[lang]}</span>
               <button type="button" onClick={() => setShowArenaRules((v) => !v)} className="ml-auto rounded-md apk-elevated px-2 py-1 text-[11px] font-bold txt-secondary">
                 {lang === 'uz' ? 'Qoidalar' : lang === 'ru' ? 'Правила' : 'Rules'}
