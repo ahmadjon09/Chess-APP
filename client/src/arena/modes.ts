@@ -93,11 +93,11 @@ export const modeById = (id: string): ArenaModeMeta =>
   ARENA_MODES.find((m) => m.id === id) || ARENA_MODES[0];
 
 export const DRAFT_TEMPLATES = [
-  { id: 'balanced', nameUz: 'Muvozanat', descUz: 'Klassik armiya', cost: 39 },
-  { id: 'cavalry', nameUz: 'Otliqlar', descUz: '4 ot, 2 fil, rook, 16 piyoda', cost: 39 },
-  { id: 'artillery', nameUz: 'Artilleriya', descUz: 'Farzin, 2 rook, 4 fil', cost: 39 },
-  { id: 'swarm', nameUz: "To'da", descUz: '18 piyoda, farzin, otlar, fillar', cost: 39 },
-  { id: 'royal', nameUz: 'Qirollik ziyofati', descUz: '2 farzin, 3 rook, 2 ot', cost: 39 },
+  { id: 'balanced', name: { uz: 'Muvozanat', ru: 'Баланс', en: 'Balanced' }, desc: { uz: 'Klassik armiya', ru: 'Классическая армия', en: 'Classic army' }, cost: 39 },
+  { id: 'cavalry', name: { uz: 'Otliqlar', ru: 'Кавалерия', en: 'Cavalry' }, desc: { uz: '4 ot, 2 fil, rook, 16 piyoda', ru: '4 коня, 2 слона, ладья, 16 пешек', en: '4 knights, 2 bishops, rook, 16 pawns' }, cost: 39 },
+  { id: 'artillery', name: { uz: 'Artilleriya', ru: 'Артиллерия', en: 'Artillery' }, desc: { uz: 'Farzin, 2 rook, 4 fil', ru: 'Ферзь, 2 ладьи, 4 слона', en: 'Queen, 2 rooks, 4 bishops' }, cost: 39 },
+  { id: 'swarm', name: { uz: "To'da", ru: 'Рой', en: 'Swarm' }, desc: { uz: '18 piyoda, farzin, otlar, fillar', ru: '18 пешек, ферзь, кони, слоны', en: '18 pawns, queen, knights, bishops' }, cost: 39 },
+  { id: 'royal', name: { uz: 'Qirollik ziyofati', ru: 'Королевский пир', en: 'Royal feast' }, desc: { uz: '2 farzin, 3 rook, 2 ot', ru: '2 ферзя, 3 ладьи, 2 коня', en: '2 queens, 3 rooks, 2 knights' }, cost: 39 },
 ];
 
 export const TC_PRESETS = ['1+0', '3+2', '5+0', '10+0', '15+10'];

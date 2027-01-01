@@ -199,7 +199,7 @@ export const CinematicOverlay: React.FC<{ fx: FxEvent; onDone: () => void }> = (
 
         // Ultima nomi matni
         const ultText = new PIXI.Text({
-          text: attacker.ultimateUz,
+          text: attacker.ultimate[lang],
           style: { fontFamily: 'system-ui, sans-serif', fontSize: light ? 22 : 30, fontWeight: '900', fill: '#FFFFFF', stroke: { color: hex(attacker.colorA), width: 6 } },
         });
         ultText.anchor.set(0.5, 0.5);
@@ -301,7 +301,7 @@ export const CinematicOverlay: React.FC<{ fx: FxEvent; onDone: () => void }> = (
   if (!interesting || cinematicMode === 'off' || reduceMotion) return null;
 
   return (
-    <div className="pointer-events-none fixed inset-0 z-[130] flex items-center justify-center" role="img" aria-label={`${attacker.nameUz} ${lang === 'uz' ? 'hujumi' : 'атака'}`}>
+    <div className="pointer-events-none fixed inset-0 z-[130] flex items-center justify-center" role="img" aria-label={`${attacker.name[lang]} ${lang === 'uz' ? 'hujumi' : 'атака'}`}>
       <div ref={hostRef} className="max-h-[50vh] w-auto" />
       <button
         type="button"

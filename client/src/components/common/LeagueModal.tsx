@@ -1,17 +1,41 @@
 import React from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
+import useSWR from 'swr';
 import { LuChevronRight, LuX, LuLockKeyhole, LuSparkles } from 'react-icons/lu';
 import type { Language, MonthlyRank } from '../../types';
 import { BackgroundImage } from './BackgroundImage';
 
-const tiers = [
-  { key: 'bronze', points: 0, image: 1, colors: 'from-orange-700/25 to-amber-900/10', names: ['Bronza', 'Бронза', 'Bronze'] },
-  { key: 'silver', points: 5, image: 2, colors: 'from-slate-400/25 to-slate-700/10', names: ['Kumush', 'Серебро', 'Silver'] },
-  { key: 'gold', points: 15, image: 3, colors: 'from-yellow-400/25 to-amber-700/10', names: ['Oltin', 'Золото', 'Gold'] },
-  { key: 'ruby', points: 30, image: 4, colors: 'from-fuchsia-500/25 to-purple-700/10', names: ['Yoqut', 'Рубин', 'Ruby'] },
-  { key: 'diamond', points: 50, image: 5, colors: 'from-cyan-300/25 to-blue-700/10', names: ['Olmos', 'Алмаз', 'Diamond'] },
-] as const;
-export function leagueView(rank?: MonthlyRank) {
+const TIER_COLORS = ['from-orange-700/25 to-amber-900/10', 'from-slate-400/25 to-slate-700/10', 'from-yellow-400/25 to-amber-700/10', 'from-fuchsia-500/25 to-purple-700/10', 'from-cyan-300/25 to-blue-700/10'];
+export interface LeagueTierView {
+  key: string;
+  points: number;
+  image: number;
+  colors: string;
+  names: [string, string, string];
+}
+export const DEFAULT_LEAGUE_TIERS: LeagueTierView[] = [
+  { key: 'bronze', points: 0, image: 1, colors: TIER_COLORS[0], names: ['Bronza', 'Бронза', 'Bronze'] },
+  { key: 'silver', points: 5, image: 2, colors: TIER_COLORS[1], names: ['Kumush', 'Серебро', 'Silver'] },
+  { key: 'gold', points: 15, image: 3, colors: TIER_COLORS[2], names: ['Oltin', 'Золото', 'Gold'] },
+  { key: 'ruby', points: 30, image: 4, colors: TIER_COLORS[3], names: ['Yoqut', 'Рубин', 'Ruby'] },
+  { key: 'diamond', points: 50, image: 5, colors: TIER_COLORS[4], names: ['Olmos', 'Алмаз', 'Diamond'] },
+];
+export interface LeagueTierConfig {
+  key: string;
+  points: number;
+  names: { uz: string; ru: string; en: string };
+}
+export function tiersFromConfig(config?: LeagueTierConfig[] | null): LeagueTierView[] {
+  if (!config || !config.length) return DEFAULT_LEAGUE_TIERS;
+  return config.map((t, i) => ({
+    key: t.key,
+    points: t.points,
+    image: Math.min(i + 1, 5),
+    colors: TIER_COLORS[i % TIER_COLORS.length],
+    names: [t.names.uz, t.names.ru, t.names.en] as [string, string, string],
+  }));
+}
+export function leagueView(rank?: MonthlyRank, tiers: LeagueTierView[] = DEFAULT_LEAGUE_TIERS) {
   const found = rank ? tiers.findIndex((tier) => tier.key === rank.tier) : -1;
   const current = found >= 0 ? found : 0;
   const visible = rank ? tiers.slice(current) : tiers;
@@ -21,9 +45,11 @@ export function leagueView(rank?: MonthlyRank) {
   return { current, visible, next, percent };
 }
 export const LeagueModal: React.FC<{ rank?: MonthlyRank; lang: Language; offline?: boolean }> = ({ rank, lang, offline }) => {
+  const { data: leagueData } = useSWR<{ tiers: LeagueTierConfig[] }>('/api/leagues', { revalidateOnFocus: false });
+  const tiers = tiersFromConfig(leagueData?.tiers);
   const i = lang === 'uz' ? 0 : lang === 'ru' ? 1 : 2;
   const text = lang === 'uz' ? { title: 'Oylik liga', hint: 'Liga bosqichlarini ko‘rish', you: 'Siz shu yerdasiz', next: 'Keyingi bosqich', points: 'ochko', rule: 'Reytingli g‘alaba +3 · durang +1. Har oyning 1-kuni UTC bo‘yicha yangilanadi.', end: 'Mavsum tugaydi', login: 'Ligangizni ko‘rish uchun hisobingizga kiring.', close: 'Yopish', cached: 'Saqlangan ma’lumot' } : lang === 'ru' ? { title: 'Месячная лига', hint: 'Посмотреть уровни лиги', you: 'Ваш уровень', next: 'Следующий уровень', points: 'очков', rule: 'Рейтинговая победа +3 · ничья +1. Сброс первого числа каждого месяца по UTC.', end: 'Конец сезона', login: 'Войдите, чтобы увидеть свою лигу.', close: 'Закрыть', cached: 'Сохранённые данные' } : { title: 'Monthly league', hint: 'Explore league tiers', you: 'Your current tier', next: 'Next tier', points: 'points', rule: 'Rated win +3 · draw +1. Resets on the first of each month, UTC.', end: 'Season ends', login: 'Sign in to see your league.', close: 'Close', cached: 'Cached data' };
-  const { current, visible, next, percent } = leagueView(rank);
+  const { current, visible, next, percent } = leagueView(rank, tiers);
   return <Dialog.Root>
     <Dialog.Trigger asChild><button type="button" className="w-full flex items-center gap-3 rounded-2xl apk-surface p-3 text-left transition hover:bg-[var(--bg-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#81B64C]">
       <BackgroundImage src={`/ranks/normalized/image-${rank ? tiers[current].image : 1}.png`} className="icon-cut h-12 w-12 shrink-0" />

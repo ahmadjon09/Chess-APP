@@ -219,8 +219,8 @@ export const ChallengePage: React.FC = () => {
             {DRAFT_TEMPLATES.map((t) => (
               <button key={t.id} type="button" onClick={() => setDraft(t.id)} aria-pressed={draft === t.id}
                 className={`rounded-xl p-2.5 text-left border transition ${draft === t.id ? 'border-[#81B64C] bg-[#81B64C]/15' : 'apk-elevated border-transparent'}`}>
-                <span className="block text-xs font-extrabold txt-primary">{t.nameUz}</span>
-                <span className="block text-[10px] txt-muted mt-0.5">{t.descUz} · {t.cost} ochko</span>
+                <span className="block text-xs font-extrabold txt-primary">{t.name[lang]}</span>
+                <span className="block text-[10px] txt-muted mt-0.5">{t.desc[lang]} · {t.cost} ochko</span>
               </button>
             ))}
           </div>
@@ -264,7 +264,7 @@ export const ChallengePage: React.FC = () => {
           <p className="text-xs txt-secondary leading-relaxed rounded-lg apk-elevated p-2.5">{roomMeta.rules[lang]}</p>
           {hostFighter && (
             <p className="text-xs txt-secondary">
-              {L('Raqib jangchisi:', 'Боец соперника:', 'Opponent fighter:')} <b className="txt-primary">{hostFighter.nameUz}</b> — {hostFighter.ultimateUz}
+              {L('Raqib jangchisi:', 'Боец соперника:', 'Opponent fighter:')} <b className="txt-primary">{hostFighter.name[lang]}</b> — {hostFighter.ultimate[lang]}
             </p>
           )}
           <FighterSelect value={guestFighter} onChange={setGuestFighter} label={L('Sizning jangchingiz', 'Ваш боец', 'Your fighter')} />
@@ -275,8 +275,8 @@ export const ChallengePage: React.FC = () => {
                 {DRAFT_TEMPLATES.map((t) => (
                   <button key={t.id} type="button" onClick={() => setGuestDraft(t.id)} aria-pressed={guestDraft === t.id}
                     className={`rounded-xl p-2.5 text-left border transition ${guestDraft === t.id ? 'border-[#81B64C] bg-[#81B64C]/15' : 'apk-elevated border-transparent'}`}>
-                    <span className="block text-xs font-extrabold txt-primary">{t.nameUz}</span>
-                    <span className="block text-[10px] txt-muted mt-0.5">{t.descUz}</span>
+                    <span className="block text-xs font-extrabold txt-primary">{t.name[lang]}</span>
+                    <span className="block text-[10px] txt-muted mt-0.5">{t.desc[lang]}</span>
                   </button>
                 ))}
               </div>
@@ -298,7 +298,7 @@ export const ChallengePage: React.FC = () => {
   // ===== Yaratish / kutilish ko'rinishi =====
   const waiting = Boolean(createdCode);
   return (
-    <div className={containerCls}>
+    <div className={`${containerCls} ${waiting ? 'pb-76 sm:pb-0' : 'pb-28 sm:pb-0'}`}>
       <div>
         <h1 className="text-2xl font-black txt-primary flex items-center gap-2">
           <RiLinkM className="text-[#81B64C]" />
@@ -312,11 +312,12 @@ export const ChallengePage: React.FC = () => {
       </div>
 
       {waiting && (
-        <section className={`${sectionCls} border border-[#81B64C]/50`} aria-live="polite">
+        <section aria-live="polite"
+          className="apk-surface fixed inset-x-0 bottom-0 z-[60] space-y-3 rounded-t-3xl border-t-2 border-x-0 border-b-0 border-[#81B64C]/60 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-2xl sm:static sm:rounded-xl sm:border sm:border-[#81B64C]/50 sm:p-4 sm:shadow-none">
           <div className="flex items-center gap-2 text-sm font-extrabold txt-primary">
             <span className="h-2.5 w-2.5 rounded-full bg-[#81B64C] animate-pulse" />
             {L('Mehmon kutilmoqda…', 'Ожидание гостя…', 'Waiting for guest…')}
-            <span className="ml-auto font-mono text-xs txt-muted">Kod: {createdCode}</span>
+            <span className="ml-auto font-mono text-base font-black tracking-widest text-[#81B64C]">{createdCode}</span>
           </div>
           <div className="flex gap-2">
             <input readOnly value={shareLink} aria-label={L('Taklif havolasi', 'Ссылка приглашения', 'Invite link')} className="apk-input flex-1 min-w-0 rounded-lg px-3 py-2.5 text-xs font-mono" />
@@ -339,9 +340,11 @@ export const ChallengePage: React.FC = () => {
 
       {!waiting && (
         <>
-          <button type="button" onClick={createRoom} disabled={!connected} className="btn-chess-primary w-full rounded-xl py-3.5 text-sm font-extrabold disabled:opacity-50">
-            {L('Taklif havolasini yaratish', 'Создать ссылку приглашения', 'Create invite link')}
-          </button>
+          <div className="fixed inset-x-0 bottom-14 z-30 bg-black/45 px-3 pb-2 pt-2 backdrop-blur-md sm:static sm:bg-transparent sm:p-0 sm:backdrop-blur-none">
+            <button type="button" onClick={createRoom} disabled={!connected} className="btn-chess-primary w-full rounded-xl py-3.5 text-sm font-extrabold disabled:opacity-50">
+              {L('Taklif havolasini yaratish', 'Создать ссылку приглашения', 'Create invite link')}
+            </button>
+          </div>
           <section className={sectionCls}>
             <span className={labelCls}>{L('Kod bilan qo‘shilish', 'Присоединиться по коду', 'Join with a code')}</span>
             <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); const c = joinCode.trim().toUpperCase(); if (c) navigate(`/challenge/${encodeURIComponent(c)}`); }}>

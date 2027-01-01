@@ -240,6 +240,15 @@ async function initRedis() {
 }
 
 // Seed definitions shared by both Neon Postgres and Local Dev Store
+// Oylik liga pog'onalari (admin paneldan tahrirlanadi; sukutdagi qiymatlar).
+const DEFAULT_LEAGUE_TIERS = [
+  { key: 'bronze', points: 0, names: { uz: 'Bronza', ru: 'Бронза', en: 'Bronze' } },
+  { key: 'silver', points: 5, names: { uz: 'Kumush', ru: 'Серебро', en: 'Silver' } },
+  { key: 'gold', points: 15, names: { uz: 'Oltin', ru: 'Золото', en: 'Gold' } },
+  { key: 'ruby', points: 30, names: { uz: 'Yoqut', ru: 'Рубин', en: 'Ruby' } },
+  { key: 'diamond', points: 50, names: { uz: 'Olmos', ru: 'Алмаз', en: 'Diamond' } },
+];
+
 const DEFAULT_SHOP_ITEMS = [
   { id: '33333333-3333-4333-8333-333333333001', slug: 'background-atlas-night', type: 'background', nameUz: 'Atlas', nameRu: 'Атлас', nameEn: 'Atlas', descriptionUz: '', descriptionRu: '', descriptionEn: '', priceCoins: 80, imageUrl: '/backgrounds/atlas-night.jpg', frameShape: null, cssClass: null, cssConfig: {}, isActive: true, sortOrder: 0 },
   {
@@ -515,6 +524,7 @@ class LocalJsonStore {
       offlineSyncedGames: [],
       reports: [],
       uploadedAssets: [], // { id, ownerId, mimeType, width, height, dataBase64, createdAt }
+      monthlyLeagueTiers: [], // { key, points, names: { uz, ru, en } }
     };
     this._load();
   }
@@ -535,6 +545,20 @@ class LocalJsonStore {
       console.warn('[DB] Failed to persist dev store:', e.message);
     }
   }
+  async getLeagueTiers() {
+    if (!Array.isArray(this.data.monthlyLeagueTiers) || !this.data.monthlyLeagueTiers.length) {
+      this.data.monthlyLeagueTiers = JSON.parse(JSON.stringify(DEFAULT_LEAGUE_TIERS));
+      this._save();
+    }
+    return [...this.data.monthlyLeagueTiers].sort((a, b) => a.points - b.points);
+  }
+
+  async saveLeagueTiers(tiers) {
+    this.data.monthlyLeagueTiers = tiers;
+    this._save();
+    return tiers;
+  }
+
   async seedIfEmpty() {
     for (const item of DEFAULT_SHOP_ITEMS) {
       if (!this.data.shopItems.some((s) => s.id === item.id || s.slug === item.slug)) {
@@ -1309,6 +1333,37 @@ class PostgresStore {
   async initSchema() {
     await autoMergeSqlSchema(this.pool);
   }
+  async getLeagueTiers() {
+    const { rows } = await this.pool.query(
+      'SELECT tier_key, points, name_uz, name_ru, name_en FROM monthly_league_tiers ORDER BY points ASC',
+    );
+    if (!rows.length) {
+      await this.saveLeagueTiers(DEFAULT_LEAGUE_TIERS);
+      return DEFAULT_LEAGUE_TIERS;
+    }
+    return rows.map((r) => ({ key: r.tier_key, points: Number(r.points), names: { uz: r.name_uz, ru: r.name_ru, en: r.name_en } }));
+  }
+
+  async saveLeagueTiers(tiers) {
+    for (const [i, t] of tiers.entries()) {
+      await this.pool.query(
+        `INSERT INTO monthly_league_tiers (tier_key, points, name_uz, name_ru, name_en, sort_order)
+         VALUES ($1, $2, $3, $4, $5, $6)
+         ON CONFLICT (tier_key) DO UPDATE SET points = EXCLUDED.points, name_uz = EXCLUDED.name_uz,
+           name_ru = EXCLUDED.name_ru, name_en = EXCLUDED.name_en, sort_order = EXCLUDED.sort_order`,
+        [t.key, t.points, t.names.uz, t.names.ru, t.names.en, i],
+      );
+    }
+    if (tiers.length) {
+      const keys = tiers.map((t) => t.key);
+      await this.pool.query(
+        `DELETE FROM monthly_league_tiers WHERE tier_key NOT IN (${keys.map((_, i) => '$' + (i + 1)).join(',')})`,
+        keys,
+      );
+    }
+    return tiers;
+  }
+
   async seedIfEmpty() {
     for (const item of DEFAULT_SHOP_ITEMS) {
       await this.pool.query(
@@ -2218,6 +2273,15 @@ function clearRefreshCookie(req, res) {
 
 // Monthly ranks are derived from completed rated games, in UTC calendar months.
 // Cached briefly per process and fetched in batches so lists avoid N+1 queries.
+// Liga konfiguratsiyasi keshi (admin saqlaganda yangilanadi).
+let leagueTiersCache = null;
+async function ensureLeagueTiers() {
+  if (!leagueTiersCache) {
+    try { leagueTiersCache = await db.getLeagueTiers(); } catch { leagueTiersCache = DEFAULT_LEAGUE_TIERS; }
+  }
+  return leagueTiersCache;
+}
+
 const monthlyRankCache = new Map();
 async function getMonthlyRanks(ids) {
   const now = new Date();
@@ -2229,7 +2293,9 @@ async function getMonthlyRanks(ids) {
     const points = await db.getMonthlyPoints(missing, start, end);
     for (const id of missing) {
       const score = points[id] || 0;
-      const tier = score >= 50 ? 'diamond' : score >= 30 ? 'ruby' : score >= 15 ? 'gold' : score >= 5 ? 'silver' : 'bronze';
+      const lgTiers = await ensureLeagueTiers();
+      let tier = lgTiers[0].key;
+      for (const t of lgTiers) if (score >= t.points) tier = t.key;
       if (monthlyRankCache.size >= 5000) monthlyRankCache.delete(monthlyRankCache.keys().next().value);
       monthlyRankCache.set(id, { season: start, expires: Date.now() + 60000, rank: { tier, points: score, season: start, endsAt: end } });
     }
@@ -3070,6 +3136,45 @@ app.get('/api/players', async (req, res) => {
   } catch (err) {
     console.error('[PLAYER SEARCH]', err);
     res.status(500).json({ error: 'INTERNAL_ERROR' });
+  }
+});
+
+app.get('/api/leagues', async (_req, res) => {
+  try { res.json({ tiers: await ensureLeagueTiers() }); }
+  catch { res.json({ tiers: DEFAULT_LEAGUE_TIERS }); }
+});
+
+app.patch('/api/admin/leagues', requireAuth, requireAdmin, async (req, res) => {
+  const tiers = req.body?.tiers;
+  const bad = () => res.status(400).json({ error: 'VALIDATION_ERROR' });
+  if (!Array.isArray(tiers) || tiers.length < 2 || tiers.length > 8) return bad();
+  const clean = [];
+  const seenKeys = new Set();
+  let prevPoints = -1;
+  for (const t of tiers) {
+    const key = String(t?.key || '').trim().toLowerCase();
+    const points = Number(t?.points);
+    const names = {
+      uz: String(t?.names?.uz || '').trim(),
+      ru: String(t?.names?.ru || '').trim(),
+      en: String(t?.names?.en || '').trim(),
+    };
+    if (!/^[a-z][a-z0-9_-]{1,29}$/.test(key) || seenKeys.has(key)) return bad();
+    if (!Number.isInteger(points) || points < 0 || points > 100000 || points <= prevPoints) return bad();
+    if (clean.length === 0 && points !== 0) return bad();
+    if (!names.uz || !names.ru || !names.en || names.uz.length > 40 || names.ru.length > 40 || names.en.length > 40) return bad();
+    seenKeys.add(key);
+    prevPoints = points;
+    clean.push({ key, points, names });
+  }
+  try {
+    await db.saveLeagueTiers(clean);
+    leagueTiersCache = clean;
+    monthlyRankCache.clear();
+    res.json({ ok: true, tiers: clean });
+  } catch (err) {
+    console.error('[ADMIN LEAGUES]', err.message);
+    res.status(500).json({ error: 'SAVE_FAILED' });
   }
 });
 

@@ -220,3 +220,12 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS bot_level SMALLINT NOT NULL DEFAULT 3
 
 -- Nominal strength profile, not a calibrated leaderboard rating.
 ALTER TABLE users ADD COLUMN IF NOT EXISTS bot_elo SMALLINT CHECK (bot_elo IS NULL OR bot_elo BETWEEN 100 AND 3200);
+
+CREATE TABLE IF NOT EXISTS monthly_league_tiers (
+  tier_key VARCHAR(32) PRIMARY KEY,
+  points INTEGER NOT NULL,
+  name_uz VARCHAR(64) NOT NULL,
+  name_ru VARCHAR(64) NOT NULL,
+  name_en VARCHAR(64) NOT NULL,
+  sort_order INTEGER NOT NULL DEFAULT 0
+);

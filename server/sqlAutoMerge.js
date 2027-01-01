@@ -114,6 +114,17 @@ CREATE INDEX IF NOT EXISTS idx_friendship_addressee ON friendships (addressee_id
     id: '20270101_09_arena_variant_column',
     sql: `ALTER TABLE games ADD COLUMN IF NOT EXISTS variant VARCHAR(32) NOT NULL DEFAULT 'standard';`,
   },
+  {
+    id: '20270101_10_monthly_league_tiers',
+    sql: `CREATE TABLE IF NOT EXISTS monthly_league_tiers (
+      tier_key VARCHAR(32) PRIMARY KEY,
+      points INTEGER NOT NULL,
+      name_uz VARCHAR(64) NOT NULL,
+      name_ru VARCHAR(64) NOT NULL,
+      name_en VARCHAR(64) NOT NULL,
+      sort_order INTEGER NOT NULL DEFAULT 0
+    );`,
+  },
 ];
 
 async function autoMergeSqlSchema(pool) {
