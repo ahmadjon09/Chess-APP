@@ -605,6 +605,7 @@ export const GameScreen: React.FC = () => {
   const HERO_KINGS: Record<string, string> = {
     manaChess: '/arena/pieces/manaChess-king.png',
     bossFight: '/arena/pieces/bossFight-king.png',
+    atomic: '/arena/pieces/atomic-king.png',
   };
   const arenaState = onlineState?.arena || {};
   const frozenSquares = useMemo(() => {
