@@ -118,22 +118,6 @@ export interface ModeBreakdown {
   offlineLocal: { games: number; wins: number };
 }
 
-export interface SyncedOfflineGame {
-  id: string;
-  clientGameId: string;
-  mode: 'bot' | 'p2p' | 'ble' | 'passplay';
-  whiteName: string;
-  blackName: string;
-  userColor: 'w' | 'b';
-  userOutcome: 'win' | 'draw' | 'loss';
-  result: string;
-  termination: string;
-  moveCount: number;
-  pgn: string;
-  fen: string;
-  endedAt: string;
-  syncedAt: string;
-}
 
 export interface PlayerPortfolioResponse {
   player: {
@@ -169,7 +153,6 @@ export interface PlayerPortfolioResponse {
   friends?: Array<{ id: string; username: string; displayName: string; avatarUrl: string | null; rating: number; equippedFrame: ShopItem | null; equippedEffect: ShopItem | null; equippedAvatar?: ShopItem | null }>;
   friendCount?: number;
   games: any[];
-  offlineGames: SyncedOfflineGame[];
   ratingHistory: RatingHistoryPoint[];
   modeBreakdown: ModeBreakdown;
 }
@@ -217,7 +200,7 @@ export interface LiveGameState {
   ratingChanges?: GameRatingChanges | null;
   firstMoveRemainingMs?: number | null;
   id: string;
-  mode: 'online' | 'challenge' | 'bot' | 'p2p' | 'ble' | 'passplay';
+  mode: 'online' | 'challenge' | 'bot';
   timeControl: string;
   rated: boolean;
   status: 'active' | 'completed' | 'aborted';

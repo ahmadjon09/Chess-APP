@@ -1,22 +1,5 @@
 import { resolveAssetUrl } from './api';
 
-export interface OfflineGameRecord {
-  id: string;
-  userId?: string | null;
-  mode: 'bot' | 'p2p' | 'ble' | 'passplay';
-  whiteName: string;
-  blackName: string;
-  userColor: 'w' | 'b';
-  userOutcome: 'win' | 'draw' | 'loss';
-  result: string;
-  termination: string;
-  pgn: string;
-  fen: string;
-  moveCount: number;
-  endedAt: string;
-  synced?: boolean;
-}
-
 const DB_NAME = 'farzin_chess_offline_db';
 const DB_VERSION = 2;
 const IMAGE_CACHE_NAME = 'farzin-images-v1';
@@ -36,25 +19,6 @@ function openDb(): Promise<IDBDatabase> {
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
   });
-}
-
-export async function listOfflineGames(limit = 30): Promise<OfflineGameRecord[]> {
-  try {
-    const db = await openDb();
-    return await new Promise((resolve) => {
-      const tx = db.transaction('offline_games', 'readonly');
-      const req = tx.objectStore('offline_games').getAll();
-      req.onsuccess = () => {
-        const list = ((req.result || []) as OfflineGameRecord[]).sort(
-          (a, b) => new Date(b.endedAt).getTime() - new Date(a.endedAt).getTime()
-        );
-        resolve(list.slice(0, limit));
-      };
-      req.onerror = () => resolve([]);
-    });
-  } catch {
-    return [];
-  }
 }
 
 export async function setOfflineCache<T>(key: string, value: T) {

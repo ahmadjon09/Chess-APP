@@ -248,7 +248,7 @@ export const HomePage: React.FC = () => {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <button
                 type="button"
-                onClick={() => navigate('/play/friend', { state: { backgroundLocation: location } })}
+                onClick={() => navigate('/challenge/new')}
                 className="btn-chess-secondary rounded-xl p-3 flex items-center gap-3 text-left"
               >
                 <div className="rounded-lg bg-purple-500/15 p-2 text-purple-500 shrink-0">
@@ -262,9 +262,9 @@ export const HomePage: React.FC = () => {
                 </div>
               </button>
 
-              <button type="button" onClick={() => navigate('/play/bot', { state: { backgroundLocation: location } })} className="btn-chess-secondary rounded-xl p-3 flex items-center gap-3 text-left"><div className="rounded-lg bg-amber-500/15 p-2 text-amber-500"><RiRobot2Fill className="h-5 w-5" /></div><div className="min-w-0"><div className="text-sm font-extrabold">{t.home.playBot}</div><div className="text-[11px] txt-muted">{t.home.playBotDesc}</div></div></button>
-              <button type="button" onClick={() => navigate('/play/local', { state: { backgroundLocation: location } })} className="btn-chess-secondary rounded-xl p-3 flex items-center gap-3 text-left">
-                <div className="rounded-lg bg-sky-500/15 p-2 text-sky-500"><RiWifiLine className="h-5 w-5" /></div><div className="min-w-0"><div className="text-sm font-extrabold">{lang === 'uz' ? 'Lokal ulanish' : lang === 'ru' ? 'Локальное соединение' : 'Local connection'}</div><div className="text-[11px] txt-muted">Wi‑Fi / QR</div></div>
+              <button type="button" onClick={() => navigate('/players')} className="btn-chess-secondary rounded-xl p-3 flex items-center gap-3 text-left"><div className="rounded-lg bg-amber-500/15 p-2 text-amber-500"><RiRobot2Fill className="h-5 w-5" /></div><div className="min-w-0"><div className="text-sm font-extrabold">{t.home.playBot}</div><div className="text-[11px] txt-muted">{t.home.playBotDesc}</div></div></button>
+              <button type="button" onClick={() => navigate('/challenge/new?arena=1')} className="btn-chess-secondary rounded-xl p-3 flex items-center gap-3 text-left">
+                <div className="rounded-lg bg-fuchsia-500/15 p-2 text-fuchsia-400"><RiSwordFill className="h-5 w-5" /></div><div className="min-w-0"><div className="text-sm font-extrabold txt-primary">{lang === 'uz' ? 'Fun Arena' : 'Fun Arena'}</div><div className="text-[11px] txt-muted">{lang === 'uz' ? '18 ta qiziqarli rejim' : lang === 'ru' ? '18 весёлых режимов' : '18 fun modes'}</div></div>
               </button>
             </div>
 
