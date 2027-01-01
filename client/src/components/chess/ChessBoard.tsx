@@ -64,6 +64,17 @@ export interface ChessBoardProps {
   analysisMarker?: { square: string; kind: 'best' | 'good' | 'forced' | 'inaccuracy' | 'mistake' | 'blunder'; symbol: string } | null;
   promoteTitle: string;
   onMove: (move: { from: string; to: string; promotion?: 'q' | 'r' | 'b' | 'n' }) => void;
+  // Fun Arena: bloklangan kvadratlar (o'rdak, muzlatilgan donalar)
+  blockedSquares?: string[];
+  // Fun Arena markerlar: portal/lava/meteor/shield/frozen/duck
+  markers?: Record<string, { kind: string; label?: string }>;
+  // Kvadrat tanlash rejimi (drop/o'rdak/qobiliyat nishoni)
+  pickMode?: boolean;
+  onSquareClick?: (sq: string) => void;
+  // Chess960: qirolni g/c ga borish orqali kastling
+  castle960?: boolean;
+  // Fun Arena: maxsus qirol rasmi (yo'l yoki null)
+  heroKing?: string | null;
 }
 
 interface SlideAnim {
@@ -94,6 +105,12 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
   analysisMarker,
   promoteTitle,
   onMove,
+  blockedSquares,
+  markers,
+  pickMode = false,
+  onSquareClick,
+  castle960 = false,
+  heroKing,
 }) => {
   const { reduceMotion } = useSettings();
   const boardRef = useRef<HTMLDivElement | null>(null);
@@ -233,7 +250,16 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
     const mvs = chess.moves({ square: selectedSq, verbose: true });
     const map = new Map<string, boolean>();
     for (const m of mvs) {
+      if (blockedSquares && blockedSquares.includes(m.to)) continue;
       map.set(m.to, Boolean(m.captured));
+    }
+    if (castle960) {
+      const selPiece = chess.get(selectedSq as Square);
+      if (selPiece && selPiece.type === 'k') {
+        for (const dest of [`g${selectedSq[1]}`, `c${selectedSq[1]}`]) {
+          if (dest !== selectedSq && !(blockedSquares && blockedSquares.includes(dest))) map.set(dest, false);
+        }
+      }
     }
     return map;
   }, [chess, selectedSq, interactiveSide, turn]);
@@ -241,7 +267,8 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
   const displayRanks = orientation === 'w' ? RANKS : [...RANKS].reverse();
   const displayFiles = orientation === 'w' ? FILES : [...FILES].reverse();
 
-  const canControlPiece = (pieceColor: 'w' | 'b') => {
+  const canControlPiece = (pieceColor: 'w' | 'b', sq?: string) => {
+    if (sq && blockedSquares && blockedSquares.includes(sq)) return false;
     if (!interactiveSide) return false;
     if (interactiveSide === 'both') return pieceColor === turn;
     if (pieceColor !== interactiveSide) return false;
@@ -268,6 +295,14 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
       return;
     }
 
+    if (blockedSquares && (blockedSquares.includes(to) || blockedSquares.includes(from))) return;
+    // Chess960: qirol g/c ga — server kastlingni tekshiradi.
+    if (castle960 && piece.type === 'k' && (to[0] === 'g' || to[0] === 'c') && to[1] === from[1]) {
+      setSelectedSq(null);
+      setPremove(null);
+      onMove({ from, to });
+      return;
+    }
     const legal = chess.moves({ square: from, verbose: true }).filter((m) => m.to === to);
     if (legal.length === 0) {
       const targetPiece = chess.get(to);
@@ -319,6 +354,11 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
       return;
     }
     if (e.button !== 0 && e.pointerType === 'mouse') return;
+    // Kvadrat tanlash rejimi (o'rdak/drop/qobiliyat): oddiy yurish emas, tanlash.
+    if (pickMode && onSquareClick) {
+      onSquareClick(sq);
+      return;
+    }
 
     if (markedSquares.size > 0) setMarkedSquares(new Set());
     const piece = pieceAt(sq);
@@ -334,7 +374,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
       }
     }
 
-    if (piece && canControlPiece(piece.color)) {
+    if (piece && canControlPiece(piece.color, sq)) {
       setSelectedSq(sq);
       setPremove(null);
       try {
@@ -462,7 +502,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                         : undefined
                     }
                   >
-                    <ChessPieceSvg type={piece.type} color={piece.color} theme={pieceTheme} />
+                    <ChessPieceSvg type={piece.type} color={piece.color} theme={pieceTheme} heroImage={piece.type === 'k' ? heroKing : undefined} />
                   </div>
                 )}
 
@@ -475,6 +515,30 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                 )}
                 {isLegalTarget && isCaptureTarget && (
                   <span className="pointer-events-none absolute z-20 inset-[5%] rounded-full border-[5px] border-black/20" />
+                )}
+                {markers && markers[sq] && (
+                  <span
+                    className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center"
+                    style={
+                      markers[sq].kind === 'lava'
+                        ? { background: 'radial-gradient(circle at 50% 55%, rgba(249,115,22,.85), rgba(185,28,28,.75) 70%)' }
+                        : markers[sq].kind === 'portal'
+                          ? { boxShadow: 'inset 0 0 0 3px rgba(192,132,252,.95), inset 0 0 14px rgba(168,85,247,.8)', borderRadius: 9999 }
+                          : markers[sq].kind === 'meteor'
+                            ? { boxShadow: 'inset 0 0 0 3px rgba(239,68,68,.95)', borderRadius: 6 }
+                            : markers[sq].kind === 'shield'
+                              ? { boxShadow: 'inset 0 0 0 3px rgba(59,130,246,.9)', borderRadius: 6 }
+                              : markers[sq].kind === 'frozen'
+                                ? { background: 'rgba(34,211,238,.35)', borderRadius: 6 }
+                                : markers[sq].kind === 'duck'
+                                  ? { boxShadow: 'inset 0 0 0 3px rgba(250,204,21,.95)', borderRadius: 6 }
+                                  : undefined
+                    }
+                  >
+                    <span className="text-[11px] font-black leading-none text-white drop-shadow-[0_1px_2px_rgba(0,0,0,.9)]">
+                      {markers[sq].kind === 'meteor' ? '✛' : markers[sq].kind === 'frozen' ? '❄' : markers[sq].label || ''}
+                    </span>
+                  </span>
                 )}
               </div>
             );
@@ -492,7 +556,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
             height: boardSizePx * 1.12,
           }}
         >
-          <ChessPieceSvg type={dragState.type} color={dragState.color} theme={pieceTheme} />
+          <ChessPieceSvg type={dragState.type} color={dragState.color} theme={pieceTheme} heroImage={dragState.type === 'k' ? heroKing : undefined} />
         </div>
       )}
 

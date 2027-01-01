@@ -16,10 +16,9 @@ import { useAuth } from '../context/AuthContext';
 import { useSettings } from '../context/SettingsContext';
 import { useToast } from '../context/ToastContext';
 import { apiFetch } from '../utils/api';
-import { listOfflineGames, type OfflineGameRecord } from '../utils/offlineDb';
 import useSWR from 'swr';
 import { LoadingSkeleton } from '../components/common/LoadingState';
-import type { ModeBreakdown, RatingHistoryPoint, SyncedOfflineGame, UserProfile } from '../types';
+import type { ModeBreakdown, RatingHistoryPoint, UserProfile } from '../types';
 import {
   ModeAndColorChart,
   OutcomeBreakdownChart,
@@ -66,8 +65,6 @@ export const ProfilePage: React.FC = () => {
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [passwordSaving, setPasswordSaving] = useState(false);
-  const [localOffline, setLocalOffline] = useState<OfflineGameRecord[]>([]);
-  const [historyTab, setHistoryTab] = useState<'online' | 'offline'>('online');
   const [historyPage, setHistoryPage] = useState(1);
 
   const { data: rankData } = useSWR<{ monthlyRank?: import('../types').MonthlyRank }>(user && isOnline ? (['/api/users/me/monthly-rank', user.id] as const) : null);
@@ -79,12 +76,10 @@ export const ProfilePage: React.FC = () => {
     mutate: mutateProfileGames,
   } = useSWR<{
     games: any[];
-    offlineGames: SyncedOfflineGame[];
     ratingHistory: RatingHistoryPoint[];
     modeBreakdown: ModeBreakdown;
   }>(profileGamesKey);
   const recentGames = profileGames?.games || [];
-  const syncedOffline = profileGames?.offlineGames || [];
   const ratingHistory = profileGames?.ratingHistory || [];
   const modeBreakdown = profileGames?.modeBreakdown || EMPTY_BREAKDOWN;
 
@@ -96,95 +91,8 @@ export const ProfilePage: React.FC = () => {
     setCountry(user?.country || '');
   }, [user?.username, user?.email, user?.displayName, user?.bio, user?.country]);
 
-  useEffect(() => {
-    listOfflineGames(40).then(setLocalOffline).catch(() => {});
-  }, []);
-
-  // Combine server offline stats + any unsynced local IndexedDB games so offline view is always up to date
-  const combinedOffline = useMemo(() => {
-    const unsynced = localOffline.filter((g) => !g.synced);
-    const unsyncedWins = unsynced.filter((g) => g.userOutcome === 'win').length;
-    const unsyncedDraws = unsynced.filter((g) => g.userOutcome === 'draw').length;
-    const unsyncedLosses = unsynced.filter((g) => g.userOutcome === 'loss').length;
-
-    const baseGames = user?.offlineGamesPlayed || 0;
-    const baseWins = user?.offlineWins || 0;
-    const baseDraws = user?.offlineDraws || 0;
-    const baseLosses = user?.offlineLosses || 0;
-
-    return {
-      games: baseGames + unsynced.length,
-      wins: baseWins + unsyncedWins,
-      draws: baseDraws + unsyncedDraws,
-      losses: baseLosses + unsyncedLosses,
-      unsyncedBotGames: unsynced.filter((g) => g.mode === 'bot').length,
-      unsyncedBotWins: unsynced.filter((g) => g.mode === 'bot' && g.userOutcome === 'win').length,
-      unsyncedLocalGames: unsynced.filter((g) => g.mode !== 'bot').length,
-      unsyncedLocalWins: unsynced.filter((g) => g.mode !== 'bot' && g.userOutcome === 'win').length,
-    };
-  }, [localOffline, user]);
-
-  const mergedBreakdown: ModeBreakdown = useMemo(
-    () => ({
-      ...modeBreakdown,
-      offlineBot: {
-        games: modeBreakdown.offlineBot.games + combinedOffline.unsyncedBotGames,
-        wins: modeBreakdown.offlineBot.wins + combinedOffline.unsyncedBotWins,
-      },
-      offlineLocal: {
-        games: modeBreakdown.offlineLocal.games + combinedOffline.unsyncedLocalGames,
-        wins: modeBreakdown.offlineLocal.wins + combinedOffline.unsyncedLocalWins,
-      },
-    }),
-    [modeBreakdown, combinedOffline]
-  );
-
-  const mergedOfflineList = useMemo(() => {
-    const seen = new Set<string>();
-    const list: Array<{
-      id: string;
-      mode: string;
-      whiteName: string;
-      blackName: string;
-      userOutcome: string;
-      result: string;
-      moveCount: number;
-      pgn: string;
-      synced: boolean;
-      endedAt: string;
-    }> = [];
-    for (const l of localOffline) {
-      seen.add(l.id);
-      list.push({
-        id: l.id,
-        mode: l.mode,
-        whiteName: l.whiteName,
-        blackName: l.blackName,
-        userOutcome: l.userOutcome || 'draw',
-        result: l.result,
-        moveCount: l.moveCount,
-        pgn: l.pgn,
-        synced: Boolean(l.synced),
-        endedAt: l.endedAt,
-      });
-    }
-    for (const s of syncedOffline) {
-      if (seen.has(s.clientGameId)) continue;
-      list.push({
-        id: s.id,
-        mode: s.mode,
-        whiteName: s.whiteName,
-        blackName: s.blackName,
-        userOutcome: s.userOutcome,
-        result: s.result,
-        moveCount: s.moveCount,
-        pgn: s.pgn,
-        synced: true,
-        endedAt: s.endedAt,
-      });
-    }
-    return list.sort((a, b) => new Date(b.endedAt).getTime() - new Date(a.endedAt).getTime());
-  }, [localOffline, syncedOffline]);
+  // Offline rejimlar olib tashlandi — faqat onlayn tarix.
+  const mergedBreakdown: ModeBreakdown = modeBreakdown;
 
   if (!user) {
     return (
@@ -423,16 +331,10 @@ export const ProfilePage: React.FC = () => {
             </div>
           </div>
           <div className="profile-stat rounded-lg apk-elevated p-3 text-center">
-            <div className="text-[11px] txt-muted">{t.players.offlineStats}</div>
-            <div className="font-mono text-lg font-black txt-primary">
-              {combinedOffline.games}{' '}
-              <span className="text-xs text-[#81B64C]">({combinedOffline.wins}W)</span>
-            </div>
-          </div>
-          <div className="rounded-lg apk-elevated p-3 text-center col-span-2 sm:col-span-1">
             <div className="text-[11px] txt-muted">{t.players.combinedWins}</div>
             <div className="font-mono text-lg font-black text-amber-500">
-              {user.gamesWon + combinedOffline.wins}
+              {user.gamesWon}
+              <span className="text-xs text-[#81B64C]"> ({user.gamesDrawn}D)</span>
             </div>
           </div>
         </div>
@@ -482,12 +384,7 @@ export const ProfilePage: React.FC = () => {
                 draws: user.gamesDrawn,
                 losses: user.gamesLost,
               }}
-              offline={{
-                games: combinedOffline.games,
-                wins: combinedOffline.wins,
-                draws: combinedOffline.draws,
-                losses: combinedOffline.losses,
-              }}
+              offline={{ games: 0, wins: 0, draws: 0, losses: 0 }}
             />
             <ModeAndColorChart breakdown={mergedBreakdown} />
           </div>
@@ -514,35 +411,14 @@ export const ProfilePage: React.FC = () => {
         </div>
       </div>
 
-      {/* Online & Offline Game History */}
+      {/* Onlayn o'yinlar tarixi */}
       <section className="rounded-xl apk-surface overflow-hidden">
         <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--border-hairline)]">
           <h2 className="font-extrabold text-sm txt-primary">{t.profile.history}</h2>
-          <div className="grid grid-cols-2 gap-1 rounded-lg apk-elevated p-1 text-xs font-bold">
-            <button
-              type="button"
-              onClick={() => setHistoryTab('online')}
-              className={`rounded-md px-3 py-1 transition ${
-                historyTab === 'online' ? 'bg-[#81B64C] text-white' : 'txt-muted'
-              }`}
-            >
-              {t.players.onlineTab} ({recentGames.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setHistoryTab('offline')}
-              className={`rounded-md px-3 py-1 transition ${
-                historyTab === 'offline' ? 'bg-[#81B64C] text-white' : 'txt-muted'
-              }`}
-            >
-              {t.players.offlineTab} ({mergedOfflineList.length})
-            </button>
-          </div>
         </div>
-
-        {historyTab === 'online' && profileGamesLoading && !profileGames ? (
+        {profileGamesLoading && !profileGames ? (
           <div className="p-3"><LoadingSkeleton count={4} /></div>
-        ) : historyTab === 'online' && profileGamesError && !profileGames ? (
+        ) : profileGamesError && !profileGames ? (
           <button
             type="button"
             onClick={() => mutateProfileGames()}
@@ -550,7 +426,7 @@ export const ProfilePage: React.FC = () => {
           >
             {t.common.error}
           </button>
-        ) : historyTab === 'online' ? (
+        ) : (
           recentGames.length === 0 ? (
             <p className="text-xs txt-muted p-6 text-center">{t.players.noGamesYet}</p>
           ) : (
@@ -581,52 +457,12 @@ export const ProfilePage: React.FC = () => {
               ))}
             </div>
           )
-        ) : mergedOfflineList.length === 0 ? (
-          <p className="text-xs txt-muted p-6 text-center">{t.players.noGamesYet}</p>
-        ) : (
-          <div className="divide-y divide-[var(--border-hairline)]">
-            {paginate(mergedOfflineList, historyPage, 15).pageItems.map((g) => (
-              <div
-                key={g.id}
-                className="flex items-center justify-between gap-2 px-4 py-2.5 text-xs"
-              >
-                <div className="min-w-0">
-                  <div className="font-bold txt-primary truncate">
-                    <span className="inline-flex items-center gap-1"><ColorSwatch color="w" />{g.whiteName} <span className="txt-muted">vs</span> <ColorSwatch color="b" />{g.blackName}</span>
-                  </div>
-                  <div className="txt-muted font-mono">
-                    {g.mode.toUpperCase()} • {g.result} • {g.moveCount} {t.game.moves}
-                  </div>
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <span
-                    className={`rounded px-1.5 py-0.5 text-[10px] font-mono font-bold ${
-                      g.synced
-                        ? 'bg-[#81B64C]/15 text-[#81B64C]'
-                        : 'bg-amber-500/15 text-amber-500'
-                    }`}
-                  >
-                    {g.synced ? 'SYNCED' : 'LOCAL'}
-                  </span>
-                  {g.pgn && (
-                    <button
-                      type="button"
-                      onClick={() => downloadPgn(g.pgn, g.id)}
-                      className="rounded-md apk-elevated p-1.5 txt-secondary hover:txt-primary"
-                    >
-                      <RiDownload2Line className="h-4 w-4" />
-                    </button>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
         )}
-        {(historyTab === 'online' ? recentGames.length : mergedOfflineList.length) > 15 && (
+        {recentGames.length > 15 && (
           <div className="border-t border-[var(--border-hairline)] px-3">
             <Pagination
-              page={paginate(historyTab === 'online' ? recentGames : mergedOfflineList, historyPage, 15).page}
-              pageCount={paginate(historyTab === 'online' ? recentGames : mergedOfflineList, historyPage, 15).pageCount}
+              page={paginate(recentGames, historyPage, 15).page}
+              pageCount={paginate(recentGames, historyPage, 15).pageCount}
               onChange={setHistoryPage}
               labels={{
                 prev: lang === 'uz' ? 'Oldingi' : lang === 'ru' ? 'Назад' : 'Prev',

@@ -44,7 +44,6 @@ export const PlayersPage: React.FC = () => {
   const [debouncedQuery, setDebouncedQuery] = useState('');
   const [showAllFriends, setShowAllFriends] = useState(false);
   useEffect(() => setShowAllFriends(false), [username]);
-  const [historyTab, setHistoryTab] = useState<'online' | 'offline'>('online');
   const [searchPage, setSearchPage] = useState(1);
   const [historyPage, setHistoryPage] = useState(1);
 
@@ -155,7 +154,6 @@ export const PlayersPage: React.FC = () => {
     }
 
     const p = portfolio.player;
-    const totalCombinedWins = p.gamesWon + (p.offlineWins || 0);
 
     return (
       <div className="w-full space-y-4">
@@ -231,16 +229,10 @@ export const PlayersPage: React.FC = () => {
               </div>
             </div>
             <div className="profile-stat rounded-lg apk-elevated p-3">
-              <div className="text-[11px] font-bold txt-muted">{t.players.offlineStats}</div>
-              <div className="font-mono text-xl font-black txt-primary mt-0.5">
-                {p.offlineGamesPlayed || 0}{' '}
-                <span className="text-xs font-bold text-[#81B64C]">({p.offlineWins || 0}W)</span>
-              </div>
-            </div>
-            <div className="profile-stat rounded-lg apk-elevated p-3">
               <div className="text-[11px] font-bold txt-muted">{t.players.combinedWins}</div>
               <div className="font-mono text-xl font-black text-amber-500 mt-0.5">
-                {totalCombinedWins}
+                {p.gamesWon}
+                <span className="text-xs font-bold text-[#81B64C]"> ({p.gamesDrawn}D)</span>
               </div>
             </div>
           </div>
@@ -269,12 +261,7 @@ export const PlayersPage: React.FC = () => {
               draws: p.gamesDrawn,
               losses: p.gamesLost,
             }}
-            offline={{
-              games: p.offlineGamesPlayed || 0,
-              wins: p.offlineWins || 0,
-              draws: p.offlineDraws || 0,
-              losses: p.offlineLosses || 0,
-            }}
+            offline={{ games: 0, wins: 0, draws: 0, losses: 0 }}
           />
           <ModeAndColorChart breakdown={portfolio.modeBreakdown} />
         </div></details>
@@ -283,30 +270,10 @@ export const PlayersPage: React.FC = () => {
         <section className="rounded-xl apk-surface overflow-hidden">
           <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--border-hairline)]">
             <h2 className="text-sm font-extrabold txt-primary">{t.profile.history}</h2>
-            <div className="grid grid-cols-2 gap-1 rounded-lg apk-elevated p-1 text-xs font-bold">
-              <button
-                type="button"
-                onClick={() => setHistoryTab('online')}
-                className={`rounded-md px-3 py-1 transition ${
-                  historyTab === 'online' ? 'bg-[#81B64C] text-white' : 'txt-muted'
-                }`}
-              >
-                {t.players.onlineTab} ({portfolio.games.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setHistoryTab('offline')}
-                className={`rounded-md px-3 py-1 transition ${
-                  historyTab === 'offline' ? 'bg-[#81B64C] text-white' : 'txt-muted'
-                }`}
-              >
-                {t.players.offlineTab} ({portfolio.offlineGames.length})
-              </button>
-            </div>
+            <span className="rounded-md bg-[#81B64C]/15 text-[#81B64C] px-2.5 py-1 text-xs font-bold">{portfolio.games.length}</span>
           </div>
 
-          {historyTab === 'online' ? (
-            portfolio.games.length === 0 ? (
+          {portfolio.games.length === 0 ? (
               <p className="p-6 text-center text-xs txt-muted">{t.players.noGamesYet}</p>
             ) : (
               <div className="divide-y divide-[var(--border-hairline)]">
@@ -356,57 +323,12 @@ export const PlayersPage: React.FC = () => {
                   );
                 })}
               </div>
-            )
-          ) : portfolio.offlineGames.length === 0 ? (
-            <p className="p-6 text-center text-xs txt-muted">{t.players.noGamesYet}</p>
-          ) : (
-            <div className="divide-y divide-[var(--border-hairline)]">
-              {paginate(portfolio.offlineGames, historyPage, 15).pageItems.map((g) => (
-                <div
-                  key={g.id}
-                  className="flex items-center justify-between gap-3 px-4 py-2.5 text-xs"
-                >
-                  <div className="min-w-0">
-                    <div className="font-bold txt-primary truncate">
-                      <span className="inline-flex items-center gap-1"><ColorSwatch color="w" />{g.whiteName} <span className="txt-muted">vs</span> <ColorSwatch color="b" />{g.blackName}</span>
-                    </div>
-                    <div className="txt-muted font-mono mt-0.5">
-                      {g.mode.toUpperCase()} • {g.result} ({g.moveCount} {t.game.moves})
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <span
-                      className={`rounded px-2 py-0.5 font-mono font-extrabold ${
-                        g.userOutcome === 'win'
-                          ? 'bg-[#81B64C]/20 text-[#81B64C]'
-                          : g.userOutcome === 'draw'
-                          ? 'bg-amber-500/20 text-amber-500'
-                          : 'bg-rose-500/20 text-rose-500'
-                      }`}
-                    >
-                      {g.userOutcome === 'win' ? 'W' : g.userOutcome === 'draw' ? 'D' : 'L'}
-                    </span>
-                    {g.pgn && <button type="button" className="rounded apk-elevated px-2 py-1 txt-secondary" onClick={() => navigate(`/players/${encodeURIComponent(username || '')}/games/${encodeURIComponent(g.id)}/review`)}>{lang === 'uz' ? 'Tomosha qilish' : lang === 'ru' ? 'Смотреть' : 'Replay'}</button>}
-                    {g.pgn && (
-                      <button
-                        type="button"
-                        onClick={() => downloadPgn(g.pgn, g.id)}
-                        className="rounded apk-elevated p-1.5 txt-secondary hover:txt-primary"
-                        title="PGN"
-                      >
-                        <RiDownload2Line className="h-4 w-4" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-          {(historyTab === 'online' ? portfolio.games.length : portfolio.offlineGames.length) > 15 && (
+            )}
+          {portfolio.games.length > 15 && (
             <div className="border-t border-[var(--border-hairline)] px-3">
               <Pagination
-                page={paginate(historyTab === 'online' ? portfolio.games : portfolio.offlineGames, historyPage, 15).page}
-                pageCount={paginate(historyTab === 'online' ? portfolio.games : portfolio.offlineGames, historyPage, 15).pageCount}
+                page={paginate(portfolio.games, historyPage, 15).page}
+                pageCount={paginate(portfolio.games, historyPage, 15).pageCount}
                 onChange={setHistoryPage}
                 labels={{
                   prev: lang === 'uz' ? 'Oldingi' : lang === 'ru' ? 'Назад' : 'Prev',
@@ -489,11 +411,6 @@ export const PlayersPage: React.FC = () => {
                   <div className="font-bold text-[#81B64C]">
                     {p.gamesWon}W / {p.gamesPlayed}
                   </div>
-                  {(p.offlineGamesPlayed || 0) > 0 && (
-                    <div className="text-[11px] txt-muted">
-                      +{p.offlineGamesPlayed} offline
-                    </div>
-                  )}
                 </div>
               </button>
             ))}

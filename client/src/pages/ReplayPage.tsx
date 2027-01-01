@@ -73,17 +73,14 @@ export const ReplayContent: React.FC<{ game: ReplayGame; analysisGameId: string 
   </div>;
 };
 
-/** Portfolio replay includes synced offline games and survives a refresh. */
+/** Portfolio replay — faqat onlayn o'yinlar arxividan. */
 export const ReplayPage: React.FC = () => {
   const { username, gameId } = useParams<{ username: string; gameId: string }>();
   const { t } = useSettings();
   const { data, error, isLoading } = useSWR<PlayerPortfolioResponse>(username ? `/api/players/${encodeURIComponent(username)}` : null);
   const onlineGame = data?.games?.find((item) => item.id === gameId);
-  const offlineGame = data?.offlineGames?.find((item) => item.id === gameId);
   const { data: archived } = useSWR<{ game: ReplayGame }>(onlineGame && gameId ? `/api/games/history/${encodeURIComponent(gameId)}` : null, { keepPreviousData: false });
-  const owner = data?.player;
-  const offlineOwner = owner && { displayName: owner.displayName, username: owner.username, avatarUrl: owner.avatarUrl, equippedAvatar: owner.equippedAvatar, equippedFrame: owner.equippedFrame, equippedEffect: owner.equippedEffect };
-  const game = onlineGame ? (archived && archived.game.id === gameId ? archived.game : onlineGame) : offlineGame ? { ...offlineGame, whitePlayer: offlineGame.userColor === 'w' ? offlineOwner : null, blackPlayer: offlineGame.userColor === 'b' ? offlineOwner : null } : null;
+  const game = onlineGame ? (archived && archived.game.id === gameId ? archived.game : onlineGame) : null;
   if (isLoading) return <div className="p-6">{t.common.loading}</div>;
   if (error || !game) return <div className="p-6">{t.common.error}</div>;
   return <ReplayContent game={game} analysisGameId={data?.games?.some((item) => item.id === gameId) ? gameId || null : null} backPath={`/players/${encodeURIComponent(username || '')}`} />;

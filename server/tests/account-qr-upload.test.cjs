@@ -24,7 +24,7 @@ function gif(frames) {
 test('QR sessions, password changes and dimension-free admin uploads', { timeout: 40000 }, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'farzin-account-'));
   const root = path.resolve(__dirname, '..');
-  for (const name of ['server.js', 'accountSql.js', 'sqlAutoMerge.js', 'schema.sql', 'gifUtils.js', 'avatarStorage.js', 'gameAnalysis.js', 'mongoAnalysis.js', 'chatStore.js', 'checkersService.js', 'checkersRules.cjs']) fs.copyFileSync(path.join(root, name), path.join(dir, name));
+  for (const name of ['server.js', 'accountSql.js', 'sqlAutoMerge.js', 'schema.sql', 'gifUtils.js', 'avatarStorage.js', 'gameAnalysis.js', 'mongoAnalysis.js', 'chatStore.js', 'checkersService.js', 'checkersRules.cjs', 'arenaEngine.js']) fs.copyFileSync(path.join(root, name), path.join(dir, name));
   fs.symlinkSync(path.join(root, 'node_modules'), path.join(dir, 'node_modules'), 'dir');
   const port = await freePort();
   const child = spawn(process.execPath, [path.join(dir, 'server.js')], { env: { ...process.env, NODE_ENV: 'development', DATABASE_URL: '', REDIS_URL: '', IMGBB_API_KEY: '', PORT: String(port) }, stdio: ['ignore', 'pipe', 'pipe'] });

@@ -26,6 +26,7 @@ import type {
   UserProfile,
 } from '../types';
 import { ChessBoard } from '../components/chess/ChessBoard';
+import { ARENA_MODES } from '../arena/modes';
 import { LoadingState } from '../components/common/LoadingState';
 import { UserIdentity } from '../components/common/UserIdentity';
 
@@ -248,7 +249,7 @@ export const HomePage: React.FC = () => {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <button
                 type="button"
-                onClick={() => navigate('/play/friend', { state: { backgroundLocation: location } })}
+                onClick={() => navigate('/challenge/new')}
                 className="btn-chess-secondary rounded-xl p-3 flex items-center gap-3 text-left"
               >
                 <div className="rounded-lg bg-purple-500/15 p-2 text-purple-500 shrink-0">
@@ -262,9 +263,9 @@ export const HomePage: React.FC = () => {
                 </div>
               </button>
 
-              <button type="button" onClick={() => navigate('/play/bot', { state: { backgroundLocation: location } })} className="btn-chess-secondary rounded-xl p-3 flex items-center gap-3 text-left"><div className="rounded-lg bg-amber-500/15 p-2 text-amber-500"><RiRobot2Fill className="h-5 w-5" /></div><div className="min-w-0"><div className="text-sm font-extrabold">{t.home.playBot}</div><div className="text-[11px] txt-muted">{t.home.playBotDesc}</div></div></button>
-              <button type="button" onClick={() => navigate('/play/local', { state: { backgroundLocation: location } })} className="btn-chess-secondary rounded-xl p-3 flex items-center gap-3 text-left">
-                <div className="rounded-lg bg-sky-500/15 p-2 text-sky-500"><RiWifiLine className="h-5 w-5" /></div><div className="min-w-0"><div className="text-sm font-extrabold">{lang === 'uz' ? 'Lokal ulanish' : lang === 'ru' ? 'Локальное соединение' : 'Local connection'}</div><div className="text-[11px] txt-muted">Wi‑Fi / QR</div></div>
+              <button type="button" onClick={() => navigate('/players')} className="btn-chess-secondary rounded-xl p-3 flex items-center gap-3 text-left"><div className="rounded-lg bg-amber-500/15 p-2 text-amber-500"><RiRobot2Fill className="h-5 w-5" /></div><div className="min-w-0"><div className="text-sm font-extrabold">{t.home.playBot}</div><div className="text-[11px] txt-muted">{t.home.playBotDesc}</div></div></button>
+              <button type="button" onClick={() => navigate('/challenge/new?arena=1')} className="btn-chess-secondary rounded-xl p-3 flex items-center gap-3 text-left">
+                <div className="rounded-lg bg-fuchsia-500/15 p-2 text-fuchsia-400"><RiSwordFill className="h-5 w-5" /></div><div className="min-w-0"><div className="text-sm font-extrabold txt-primary">{lang === 'uz' ? 'Fun Arena' : 'Fun Arena'}</div><div className="text-[11px] txt-muted">{lang === 'uz' ? '18 ta qiziqarli rejim' : lang === 'ru' ? '18 весёлых режимов' : '18 fun modes'}</div></div>
               </button>
             </div>
 
@@ -282,6 +283,35 @@ export const HomePage: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* Fun Arena: variantlar tanlovi */}
+      <section className="rounded-xl apk-surface p-4 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="font-black txt-primary flex items-center gap-2">
+            <span className="rounded-lg bg-fuchsia-500/15 p-1.5 text-fuchsia-400"><RiSwordFill className="h-4 w-4" /></span>
+            {lang === 'uz' ? 'Fun Arena' : 'Fun Arena'}
+            <span className="text-[11px] font-bold text-fuchsia-400">{lang === 'uz' ? '18 rejim' : lang === 'ru' ? '18 режимов' : '18 modes'}</span>
+          </h2>
+          <button type="button" onClick={() => navigate('/challenge/new?arena=1')} className="text-xs font-extrabold text-[#81B64C]">
+            {lang === 'uz' ? 'Barchasi →' : lang === 'ru' ? 'Все режимы →' : 'All modes →'}
+          </button>
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
+          {['manaChess', 'chess960', 'crazyhouse', 'duckChess', 'bossFight', 'portalBoard', 'lavaFloor', 'powerCards'].map((id) => {
+            const m = ARENA_MODES.find((x) => x.id === id)!;
+            return (
+              <button key={id} type="button" onClick={() => navigate(`/challenge/new?arena=${id}`)} className="group rounded-xl apk-elevated p-2.5 text-left hover:bg-[var(--bg-hover)] transition overflow-hidden">
+                {m.art && <img src={m.art} alt="" loading="lazy" className="aspect-square w-full object-cover rounded-lg mb-2 transition-transform duration-300 group-hover:scale-[1.04]" />}
+                <span className="flex items-center gap-1.5">
+                  <span className="h-2.5 w-2.5 rounded-full shrink-0" style={{ background: m.accent }} />
+                  <span className="text-xs font-extrabold txt-primary truncate">{m.name[lang]}</span>
+                </span>
+                <span className="block text-[10px] txt-muted mt-1 leading-snug">{m.desc[lang]}</span>
+              </button>
+            );
+          })}
+        </div>
+      </section>
 
       {/* Lower Standings & Recent Offline Matches */}
       <FarzinBots />

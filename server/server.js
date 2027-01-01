@@ -46,6 +46,7 @@ const { createAvatarStorage } = require('./avatarStorage');
 const { ENGINE_VERSION, analyzePgn, bestMoveForPractice } = require('./gameAnalysis');
 const { connectMongoAnalysis, RETENTION_MS } = require('./mongoAnalysis');
 const { conversationIdFor, MemoryChatStore, connectMongoChat } = require('./chatStore');
+const arenaEngine = require('./arenaEngine');
 const avatarStorage = createAvatarStorage();
 
 // ============================================================================
@@ -113,6 +114,17 @@ const TIME_CONTROLS = {
   '10+0': { baseMs: 600_000, incMs: 0, label: '10+0 Rapid', category: 'rapid' },
   '15+10': { baseMs: 900_000, incMs: 10_000, label: '15+10 Classical', category: 'classical' },
 };
+
+// Custom vaqt: "7+3" kabi (minut+increment). Serverda parse qilinadi — klientga ishonilmaydi.
+function resolveTimeControl(tc) {
+  const key = String(tc || '').trim();
+  if (TIME_CONTROLS[key]) return { key, ...TIME_CONTROLS[key] };
+  const m = /^(\d{1,3})\+(\d{1,2})$/.exec(key);
+  if (!m) return null;
+  const minutes = Number(m[1]); const inc = Number(m[2]);
+  if (!(minutes >= 1 && minutes <= 180 && inc >= 0 && inc <= 60)) return null;
+  return { key: `${minutes}+${inc}`, baseMs: minutes * 60_000, incMs: inc * 1000, label: `${minutes}+${inc}`, category: minutes <= 1 ? 'bullet' : minutes <= 10 ? 'blitz' : 'rapid' };
+}
 
 // ============================================================================
 // SECTION 2: DATABASE ADAPTER (NEON POSTGRES + DEV JSON) & REDIS STORE
@@ -228,6 +240,15 @@ async function initRedis() {
 }
 
 // Seed definitions shared by both Neon Postgres and Local Dev Store
+// Oylik liga pog'onalari (admin paneldan tahrirlanadi; sukutdagi qiymatlar).
+const DEFAULT_LEAGUE_TIERS = [
+  { key: 'bronze', points: 0, names: { uz: 'Bronza', ru: 'Бронза', en: 'Bronze' } },
+  { key: 'silver', points: 5, names: { uz: 'Kumush', ru: 'Серебро', en: 'Silver' } },
+  { key: 'gold', points: 15, names: { uz: 'Oltin', ru: 'Золото', en: 'Gold' } },
+  { key: 'ruby', points: 30, names: { uz: 'Yoqut', ru: 'Рубин', en: 'Ruby' } },
+  { key: 'diamond', points: 50, names: { uz: 'Olmos', ru: 'Алмаз', en: 'Diamond' } },
+];
+
 const DEFAULT_SHOP_ITEMS = [
   { id: '33333333-3333-4333-8333-333333333001', slug: 'background-atlas-night', type: 'background', nameUz: 'Atlas', nameRu: 'Атлас', nameEn: 'Atlas', descriptionUz: '', descriptionRu: '', descriptionEn: '', priceCoins: 80, imageUrl: '/backgrounds/atlas-night.jpg', frameShape: null, cssClass: null, cssConfig: {}, isActive: true, sortOrder: 0 },
   {
@@ -468,6 +489,7 @@ function mapPgGame(r) {
     whiteName: r.white_name,
     blackName: r.black_name,
     mode: r.mode,
+    variant: r.variant || 'standard',
     timeControl: r.time_control,
     rated: Boolean(r.rated),
     status: r.status,
@@ -502,6 +524,7 @@ class LocalJsonStore {
       offlineSyncedGames: [],
       reports: [],
       uploadedAssets: [], // { id, ownerId, mimeType, width, height, dataBase64, createdAt }
+      monthlyLeagueTiers: [], // { key, points, names: { uz, ru, en } }
     };
     this._load();
   }
@@ -522,6 +545,20 @@ class LocalJsonStore {
       console.warn('[DB] Failed to persist dev store:', e.message);
     }
   }
+  async getLeagueTiers() {
+    if (!Array.isArray(this.data.monthlyLeagueTiers) || !this.data.monthlyLeagueTiers.length) {
+      this.data.monthlyLeagueTiers = JSON.parse(JSON.stringify(DEFAULT_LEAGUE_TIERS));
+      this._save();
+    }
+    return [...this.data.monthlyLeagueTiers].sort((a, b) => a.points - b.points);
+  }
+
+  async saveLeagueTiers(tiers) {
+    this.data.monthlyLeagueTiers = tiers;
+    this._save();
+    return tiers;
+  }
+
   async seedIfEmpty() {
     for (const item of DEFAULT_SHOP_ITEMS) {
       if (!this.data.shopItems.some((s) => s.id === item.id || s.slug === item.slug)) {
@@ -1296,6 +1333,37 @@ class PostgresStore {
   async initSchema() {
     await autoMergeSqlSchema(this.pool);
   }
+  async getLeagueTiers() {
+    const { rows } = await this.pool.query(
+      'SELECT tier_key, points, name_uz, name_ru, name_en FROM monthly_league_tiers ORDER BY points ASC',
+    );
+    if (!rows.length) {
+      await this.saveLeagueTiers(DEFAULT_LEAGUE_TIERS);
+      return DEFAULT_LEAGUE_TIERS;
+    }
+    return rows.map((r) => ({ key: r.tier_key, points: Number(r.points), names: { uz: r.name_uz, ru: r.name_ru, en: r.name_en } }));
+  }
+
+  async saveLeagueTiers(tiers) {
+    for (const [i, t] of tiers.entries()) {
+      await this.pool.query(
+        `INSERT INTO monthly_league_tiers (tier_key, points, name_uz, name_ru, name_en, sort_order)
+         VALUES ($1, $2, $3, $4, $5, $6)
+         ON CONFLICT (tier_key) DO UPDATE SET points = EXCLUDED.points, name_uz = EXCLUDED.name_uz,
+           name_ru = EXCLUDED.name_ru, name_en = EXCLUDED.name_en, sort_order = EXCLUDED.sort_order`,
+        [t.key, t.points, t.names.uz, t.names.ru, t.names.en, i],
+      );
+    }
+    if (tiers.length) {
+      const keys = tiers.map((t) => t.key);
+      await this.pool.query(
+        `DELETE FROM monthly_league_tiers WHERE tier_key NOT IN (${keys.map((_, i) => '$' + (i + 1)).join(',')})`,
+        keys,
+      );
+    }
+    return tiers;
+  }
+
   async seedIfEmpty() {
     for (const item of DEFAULT_SHOP_ITEMS) {
       await this.pool.query(
@@ -1601,14 +1669,14 @@ class PostgresStore {
   async saveCompletedGame(game) {
     const { rows } = await this.pool.query(
       `INSERT INTO games
-        (id, white_id, black_id, white_name, black_name, mode, time_control, rated, status, result,
+        (id, white_id, black_id, white_name, black_name, mode, variant, time_control, rated, status, result,
          termination, fen, pgn, moves_json, white_rating_before, black_rating_before,
          white_rating_after, black_rating_after, cheat_score, cheat_flagged, created_at, ended_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::jsonb,$15,$16,$17,$18,$19,$20,$21,$22)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15::jsonb,$16,$17,$18,$19,$20,$21,$22,$23)
        RETURNING *`,
       [
         game.id, game.whiteId || null, game.blackId || null, game.whiteName, game.blackName,
-        game.mode, game.timeControl, game.rated, game.status, game.result, game.termination,
+        game.mode, game.variant || 'standard', game.timeControl, game.rated, game.status, game.result, game.termination,
         game.fen, game.pgn, JSON.stringify(game.moves || []),
         game.whiteRatingBefore, game.blackRatingBefore, game.whiteRatingAfter, game.blackRatingAfter,
         game.cheatScore || 0, Boolean(game.cheatFlagged), game.createdAt, game.endedAt,
@@ -2205,6 +2273,15 @@ function clearRefreshCookie(req, res) {
 
 // Monthly ranks are derived from completed rated games, in UTC calendar months.
 // Cached briefly per process and fetched in batches so lists avoid N+1 queries.
+// Liga konfiguratsiyasi keshi (admin saqlaganda yangilanadi).
+let leagueTiersCache = null;
+async function ensureLeagueTiers() {
+  if (!leagueTiersCache) {
+    try { leagueTiersCache = await db.getLeagueTiers(); } catch { leagueTiersCache = DEFAULT_LEAGUE_TIERS; }
+  }
+  return leagueTiersCache;
+}
+
 const monthlyRankCache = new Map();
 async function getMonthlyRanks(ids) {
   const now = new Date();
@@ -2216,7 +2293,9 @@ async function getMonthlyRanks(ids) {
     const points = await db.getMonthlyPoints(missing, start, end);
     for (const id of missing) {
       const score = points[id] || 0;
-      const tier = score >= 50 ? 'diamond' : score >= 30 ? 'ruby' : score >= 15 ? 'gold' : score >= 5 ? 'silver' : 'bronze';
+      const lgTiers = await ensureLeagueTiers();
+      let tier = lgTiers[0].key;
+      for (const t of lgTiers) if (score >= t.points) tier = t.key;
       if (monthlyRankCache.size >= 5000) monthlyRankCache.delete(monthlyRankCache.keys().next().value);
       monthlyRankCache.set(id, { season: start, expires: Date.now() + 60000, rank: { tier, points: score, season: start, endsAt: end } });
     }
@@ -3060,6 +3139,45 @@ app.get('/api/players', async (req, res) => {
   }
 });
 
+app.get('/api/leagues', async (_req, res) => {
+  try { res.json({ tiers: await ensureLeagueTiers() }); }
+  catch { res.json({ tiers: DEFAULT_LEAGUE_TIERS }); }
+});
+
+app.patch('/api/admin/leagues', requireAuth, requireAdmin, async (req, res) => {
+  const tiers = req.body?.tiers;
+  const bad = () => res.status(400).json({ error: 'VALIDATION_ERROR' });
+  if (!Array.isArray(tiers) || tiers.length < 2 || tiers.length > 8) return bad();
+  const clean = [];
+  const seenKeys = new Set();
+  let prevPoints = -1;
+  for (const t of tiers) {
+    const key = String(t?.key || '').trim().toLowerCase();
+    const points = Number(t?.points);
+    const names = {
+      uz: String(t?.names?.uz || '').trim(),
+      ru: String(t?.names?.ru || '').trim(),
+      en: String(t?.names?.en || '').trim(),
+    };
+    if (!/^[a-z][a-z0-9_-]{1,29}$/.test(key) || seenKeys.has(key)) return bad();
+    if (!Number.isInteger(points) || points < 0 || points > 100000 || points <= prevPoints) return bad();
+    if (clean.length === 0 && points !== 0) return bad();
+    if (!names.uz || !names.ru || !names.en || names.uz.length > 40 || names.ru.length > 40 || names.en.length > 40) return bad();
+    seenKeys.add(key);
+    prevPoints = points;
+    clean.push({ key, points, names });
+  }
+  try {
+    await db.saveLeagueTiers(clean);
+    leagueTiersCache = clean;
+    monthlyRankCache.clear();
+    res.json({ ok: true, tiers: clean });
+  } catch (err) {
+    console.error('[ADMIN LEAGUES]', err.message);
+    res.status(500).json({ error: 'SAVE_FAILED' });
+  }
+});
+
 app.get('/api/users/me/monthly-rank', requireAuth, async (req, res) => {
   try { res.json({ monthlyRank: (await getMonthlyRanks([req.user.id]))[req.user.id] }); }
   catch (err) { console.error('[MONTHLY RANK]', err); res.status(500).json({ error: 'INTERNAL_ERROR' }); }
@@ -3702,7 +3820,7 @@ app.post('/api/admin/bot/games/:id', requireAuth, requireAdmin, async (req, res)
   } else if (!g.botControl?.[side]) {
     activatePracticeBot(g, side);
   }
-  io.to(`game:${g.id}`).emit('game:state', { game: serializeLiveGame(g) });
+  broadcastGameState(g);
   await mirrorLiveGameToRedis(g);
   res.json({ game: serializeLiveGame(g, req.user.id) });
 });
@@ -4015,7 +4133,7 @@ function serializeSocketPlayerInfo(player) {
   return publicPlayer;
 }
 
-function serializeLiveGame(g, adminUserId = null) {
+function serializeLiveGame(g, adminUserId = null, viewerSide = null) {
   const now = Date.now();
   let whiteMs = g.whiteMs;
   let blackMs = g.blackMs;
@@ -4025,9 +4143,14 @@ function serializeLiveGame(g, adminUserId = null) {
     if (g.turn === 'w') whiteMs = Math.max(0, whiteMs - elapsed);
     else blackMs = Math.max(0, blackMs - elapsed);
   }
+  // Fog of War: har o'yinchiga faqat ko'rinadigan donalar yuboriladi.
+  const viewFen = (g.variant === 'fogOfWar' && viewerSide) ? arenaEngine.fogifyFen(g.fen, viewerSide) : g.fen;
   return {
     id: g.id,
     mode: g.mode,
+    variant: g.variant || 'standard',
+    arena: arenaEngine.publicState(g.arena || {}),
+    fighters: g.fighters || { w: 'voidMage', b: 'flameTyrant' },
     timeControl: g.timeControl,
     rated: g.rated,
     // Account bots are public; admin-account test automation is private to its owner.
@@ -4041,7 +4164,8 @@ function serializeLiveGame(g, adminUserId = null) {
     result: g.result,
     termination: g.termination,
     ratingChanges: g.ratingChanges || null,
-    fen: g.fen,
+    fen: viewFen,
+    initialFen: g.initialFen || g.fen,
     pgn: g.pgn,
     turn: g.turn,
     moves: g.moves.map((m) => ({
@@ -4049,6 +4173,7 @@ function serializeLiveGame(g, adminUserId = null) {
       from: m.from,
       to: m.to,
       promotion: m.promotion,
+      captured: m.captured || null,
       color: m.color,
       thinkMs: m.thinkMs,
       fenAfter: m.fenAfter,
@@ -4069,6 +4194,22 @@ function serializeLiveGame(g, adminUserId = null) {
   };
 }
 
+// Har bir soketga o'z ko'rinishi (fog) bilan holat yuborish.
+function broadcastGameState(g) {
+  const room = io.sockets.adapter.rooms.get(`game:${g.id}`);
+  if (!room || room.size === 0) {
+    // Xona bo'sh (masalan, o'yin hali ulangan emas) — to'liq holatni xonaga yuboramiz.
+    io.to(`game:${g.id}`).emit('game:state', { game: serializeLiveGame(g) });
+    return;
+  }
+  for (const sid of room) {
+    const sock = io.sockets.sockets.get(sid);
+    if (!sock) continue;
+    const side = getLiveGamePlayerSide(g, sock);
+    sock.emit('game:state', { game: serializeLiveGame(g, null, side), playerSide: side });
+  }
+}
+
 async function mirrorLiveGameToRedis(g) {
   try {
     const snapshot = serializeLiveGame(g);
@@ -4080,8 +4221,12 @@ async function mirrorLiveGameToRedis(g) {
         if (g.persistedCompletion) transaction.del(`game:recovery:${g.id}`);
       } else {
         const { chess, spectators, whiteSocketId, blackSocketId, ...state } = g;
+        // Variant o'yinlari uchun arena holati va pozitsiya hisoblagichlari ham checkpointda saqlanadi:
+        // PGN dan tiklab bo'lmaydi (drop/portallar va h.k.), faqat FEN + arena holati yetarli.
         const checkpoint = JSON.stringify({ ...state, whiteMs: snapshot.whiteMs,
-          blackMs: snapshot.blackMs, savedAt: Date.now(), version: 1 });
+          blackMs: snapshot.blackMs, savedAt: Date.now(), version: 1,
+          variant: g.variant || 'standard', arena: g.arena || null,
+          posCounts: g._posCounts || null });
         transaction.set(`game:recovery:${g.id}`, checkpoint, 'EX', 7200);
       }
       const results = await transaction.exec();
@@ -4116,11 +4261,19 @@ async function recoverLiveGame(id, socket) {
       // A stale checkpoint must never replay a game already finalized in SQL.
       if (await db.getGameById(id)) return null;
       const chess = new Chess();
-      if (saved.pgn) chess.loadPgn(saved.pgn);
-      if (chess.fen() !== saved.fen) throw new Error('Checkpoint FEN does not match PGN');
+      const variantId = saved.variant || 'standard';
+      if (variantId === 'standard') {
+        if (saved.pgn) chess.loadPgn(saved.pgn);
+        if (chess.fen() !== saved.fen) throw new Error('Checkpoint FEN does not match PGN');
+      } else {
+        // Variant: PGN dan tiklab bo'lmaydi — FEN + arena holatini yuklaymiz.
+        try { chess.load(saved.fen); } catch { chess.load(new Chess().fen()); }
+      }
       const now = Date.now();
       const game = { ...saved, chess, spectators: new Set(), whiteSocketId: null, blackSocketId: null,
-        whiteDisconnectedAt: now, blackDisconnectedAt: now, lastMoveAt: now };
+        whiteDisconnectedAt: now, blackDisconnectedAt: now, lastMoveAt: now,
+        arena: saved.arena || null, _posCounts: saved.posCounts || {},
+        variant: variantId };
       liveGames.set(id, game);
       console.log(`[REDIS] Recovered active game ${id} after restart`);
       return game;
@@ -4139,6 +4292,7 @@ function listLiveGamesSummary() {
     if (g.status !== 'active' || g.white.isAdmin || g.black.isAdmin) continue;
     list.push({
       id: g.id,
+      variant: g.variant || 'standard',
       timeControl: g.timeControl,
       rated: g.rated,
       moveCount: g.moves.length,
@@ -4177,23 +4331,38 @@ app.get('/api/games/live/:id', (req, res) => {
   res.json({ game: serializeLiveGame(g) });
 });
 
-async function createAndStartLiveGame({ whitePlayer, blackPlayer, mode, timeControl, rated }) {
+async function createAndStartLiveGame({ whitePlayer, blackPlayer, mode, timeControl, rated, variant = 'standard', fighters = null, drafts = null }) {
   if ([whitePlayer.userId, blackPlayer.userId].some((id) => id && unavailableUserIds.has(id))) return null;
-  const tc = TIME_CONTROLS[timeControl] || TIME_CONTROLS['5+0'];
-  const chess = new Chess();
+  const resolvedTc = resolveTimeControl(timeControl) || resolveTimeControl('5+0');
+  const tc = resolvedTc;
+  // Bot o'yinlari faqat klassik rejimda (botlar variant qoidalarini bilmaydi).
+  const hasBot = Boolean(whitePlayer.bot || blackPlayer.bot);
+  const gameVariant = !hasBot && arenaEngine.isVariant(variant) ? variant : 'standard';
   const id = crypto.randomUUID();
+  const init = arenaEngine.createInitialState(gameVariant, { seed: id, drafts: drafts || undefined });
+  const chess = new Chess(init.fen);
+  const cleanFighter = (v, dflt) => (typeof v === 'string' && /^[a-zA-Z][a-zA-Z0-9]{2,31}$/.test(v) ? v : dflt);
   const game = {
     id,
     mode,
-    timeControl: TIME_CONTROLS[timeControl] ? timeControl : '5+0',
-    rated: Boolean(rated && !whitePlayer.isGuest && !blackPlayer.isGuest),
+    variant: gameVariant,
+    arena: init.state,
+    fighters: {
+      w: cleanFighter(fighters && fighters.w, 'voidMage'),
+      b: cleanFighter(fighters && fighters.b, 'flameTyrant'),
+    },
+    _posCounts: { [arenaEngine.positionKey(init.fen)]: 1 },
+    timeControl: tc.key,
+    // Reyting faqat klassik shaxmatda; Fun Arena doim casual.
+    rated: Boolean(rated && gameVariant === 'standard' && !whitePlayer.isGuest && !blackPlayer.isGuest),
     status: 'active',
     result: '*',
     termination: 'normal',
     chess,
-    fen: chess.fen(),
+    fen: init.fen,
+    initialFen: init.fen,
     pgn: '',
-    turn: 'w',
+    turn: init.fen.split(' ')[1] === 'b' ? 'b' : 'w',
     moves: [],
     white: whitePlayer,
     black: blackPlayer,
@@ -4296,9 +4465,10 @@ async function finalizeLiveGame(g, result, termination) {
     }
   }
 
-  // Anti-cheat analysis on completed games
-  const wCheat = g.botUsed?.w ? { score: 0, flagged: false, details: 'Disclosed practice bot' } : analyzeSideAntiCheat(g.moves, 'w');
-  const bCheat = g.botUsed?.b ? { score: 0, flagged: false, details: 'Disclosed practice bot' } : analyzeSideAntiCheat(g.moves, 'b');
+  // Anti-cheat analysis on completed games (faqat klassik shaxmatda — variant SANlari boshqa tabiatli)
+  const isStandardGame = (g.variant || 'standard') === 'standard';
+  const wCheat = !isStandardGame || g.botUsed?.w ? { score: 0, flagged: false, details: isStandardGame ? 'Disclosed practice bot' : 'Variant game' } : analyzeSideAntiCheat(g.moves, 'w');
+  const bCheat = !isStandardGame || g.botUsed?.b ? { score: 0, flagged: false, details: isStandardGame ? 'Disclosed practice bot' : 'Variant game' } : analyzeSideAntiCheat(g.moves, 'b');
   const maxCheatScore = Math.max(wCheat.score, bCheat.score);
   const cheatFlagged = wCheat.flagged || bCheat.flagged;
 
@@ -4309,6 +4479,7 @@ async function finalizeLiveGame(g, result, termination) {
     whiteName: g.white.displayName,
     blackName: g.black.displayName,
     mode: g.mode,
+    variant: g.variant || 'standard',
     timeControl: g.timeControl,
     rated: g.rated,
     status: g.status,
@@ -4356,7 +4527,7 @@ async function finalizeLiveGame(g, result, termination) {
     coinRewards,
   });
   io.emit('lobby:live_games', listLiveGamesSummary());
-  if (g.status === 'completed' && g.pgn) queueGameAnalysis(g.id, g.pgn, g.endedAt);
+  if (g.status === 'completed' && g.pgn && (g.variant || 'standard') === 'standard') queueGameAnalysis(g.id, g.pgn, g.endedAt);
   await mirrorLiveGameToRedis(g);
 
   // Retain completed snapshot in memory briefly for post-game rematch offers, then clean up
@@ -4446,10 +4617,14 @@ function removeSocketFromQueues(socketId) {
   }
 }
 
-async function executeLiveMove(socket, { gameId, from, to, promotion, expectedFen } = {}, ack) {
+async function executeLiveMove(socket, data = {}, ack) {
+  // Client `{ gameId, move: { from, to, ... } }` yuborishi mumkin — ichki obyektni ochamiz.
+  const nested = data && typeof data === 'object' ? data.move : null;
+  const d = nested && typeof nested === 'object' ? { ...nested, gameId: data.gameId ?? nested.gameId } : data;
+  const { gameId, from, to, promotion, expectedFen, drop, duckTo } = d || {};
     const reply = (payload) => { if (typeof ack === 'function') ack(payload); };
     const rejectMove = (reason, game, playerSide) => {
-      const payload = { reason, game: game ? serializeLiveGame(game) : undefined, playerSide };
+      const payload = { reason, game: game ? serializeLiveGame(game, null, playerSide) : undefined, playerSide };
       if (typeof ack === 'function') reply({ ok: false, ...payload });
       else socket.emit('game:invalid_move', payload);
     };
@@ -4473,9 +4648,9 @@ async function executeLiveMove(socket, { gameId, from, to, promotion, expectedFe
     }
     const thinkMs = g.moves.length >= 1 ? Math.max(0, now - g.lastMoveAt) : 0;
 
-    // Validate the clock before the move, but do not deduct elapsed time on an
-    // illegal move: lastMoveAt is unchanged, so doing so would charge it twice.
-    if (g.moves.length >= 1) {
+    // Soatni yurishdan oldin tekshiramiz, lekin noqonuniy yurishda yechmaymiz:
+    // lastMoveAt o'zgarmagan — ikki marta ayirish bo'lmasin.
+    if (g.moves.length >= 1 && duckTo === undefined) {
       const remaining = playerSide === 'w' ? g.whiteMs : g.blackMs;
       if (remaining <= thinkMs) {
         if (playerSide === 'w') g.whiteMs = 0;
@@ -4485,15 +4660,20 @@ async function executeLiveMove(socket, { gameId, from, to, promotion, expectedFe
       }
     }
 
-    const preFen = g.fen;
-    let moveObj;
-    try {
-      moveObj = g.chess.move({ from, to, promotion: promotion || 'q' });
-    } catch {
-      return rejectMove('ILLEGAL_MOVE', g, playerSide);
-    }
-    if (!moveObj) {
-      return rejectMove('ILLEGAL_MOVE', g, playerSide);
+    // Qoidalar dvigateli: standart yurish, drop, 960-kastling, o'rdak qo'yish.
+    const res = arenaEngine.applyMove(g, { from, to, promotion, drop, duckTo }, playerSide);
+    if (!res.ok) return rejectMove(res.reason || 'ILLEGAL_MOVE', g, playerSide);
+
+    // O'rdak qo'yish yurish emas: soat va moves o'zgarmaydi.
+    if (res.isDuckPlacement) {
+      g.fen = res.fen;
+      g.turn = res.turn;
+      g.chess = res.chess;
+      g.lastMoveAt = now;
+      broadcastGameState(g);
+      reply({ ok: true });
+      await mirrorLiveGameToRedis(g);
+      return;
     }
 
     if (g.moves.length >= 1) {
@@ -4501,42 +4681,44 @@ async function executeLiveMove(socket, { gameId, from, to, promotion, expectedFe
       else g.blackMs = Math.max(0, g.blackMs - thinkMs) + g.incMs;
     }
 
-    const uci = `${moveObj.from}${moveObj.to}${moveObj.promotion || ''}`;
-    const telemetry = g.moves.length >= 6 ? evaluateMoveTelemetry(preFen, uci) : { legalCount: 20, matchedTopHeuristic: false };
+    const isStandardGame = (g.variant || 'standard') === 'standard';
+    let telemetry = { legalCount: 20, matchedTopHeuristic: false };
+    if (isStandardGame && g.moves.length >= 6) {
+      const uci = `${res.move.from}${res.move.to}${res.move.promotion || ''}`;
+      try { telemetry = evaluateMoveTelemetry(g.fen, uci); } catch { telemetry = { legalCount: 20, matchedTopHeuristic: false }; }
+    }
 
-    g.fen = g.chess.fen();
-    g.pgn = g.chess.pgn();
-    g.turn = g.chess.turn();
+    g.fen = res.fen;
+    g.turn = res.turn;
+    g.chess = res.chess || g.chess;
     g.lastMoveAt = now;
     g.drawOfferBy = null;
     g.moves.push({
       ply: g.moves.length + 1,
-      san: moveObj.san,
-      from: moveObj.from,
-      to: moveObj.to,
-      promotion: moveObj.promotion || null,
-      color: moveObj.color,
+      san: res.move.san,
+      from: res.move.from,
+      to: res.move.to,
+      promotion: res.move.promotion || null,
+      color: res.move.color,
       thinkMs,
       legalCount: telemetry.legalCount,
       matchedTopHeuristic: telemetry.matchedTopHeuristic,
-      fenAfter: g.fen,
+      fenAfter: res.move.fenAfter,
+    });
+    g.pgn = isStandardGame ? g.chess.pgn() : arenaEngine.buildPgn(g.moves);
+
+    // Animatsiya hodisasi: ikkala o'yinchi bir xil kinematikani ko'radi.
+    const fxId = res.fx.promotion ? 'promote' : res.fx.castle ? 'castle' : res.fx.check ? 'check' : res.fx.capture ? 'capture' : 'move';
+    io.to(`game:${g.id}`).emit('fx:event', {
+      id: fxId, by: playerSide, fighters: g.fighters, variant: g.variant || 'standard',
+      from: res.move.from, to: res.move.to,
     });
 
-    io.to(`game:${g.id}`).emit('game:state', { game: serializeLiveGame(g) });
+    broadcastGameState(g);
     reply({ ok: true });
 
-    // Check termination conditions strictly on server
-    if (g.chess.isCheckmate()) {
-      const winnerResult = playerSide === 'w' ? '1-0' : '0-1';
-      await finalizeLiveGame(g, winnerResult, 'checkmate');
-    } else if (g.chess.isStalemate()) {
-      await finalizeLiveGame(g, '1/2-1/2', 'stalemate');
-    } else if (g.chess.isThreefoldRepetition()) {
-      await finalizeLiveGame(g, '1/2-1/2', 'repetition');
-    } else if (g.chess.isInsufficientMaterial()) {
-      await finalizeLiveGame(g, '1/2-1/2', 'insufficient');
-    } else if (g.chess.isDrawByFiftyMoves() || g.chess.isDraw()) {
-      await finalizeLiveGame(g, '1/2-1/2', 'fifty_moves');
+    if (res.termination) {
+      await finalizeLiveGame(g, res.termination.result, res.termination.termination);
     } else {
       await mirrorLiveGameToRedis(g);
     }
@@ -4612,7 +4794,8 @@ io.on('connection', (socket) => {
     if (!(await allowSocketEvent(`mm:${socket.id}`, 8, 20))) {
       return socket.emit('error:toast', { code: 'RATE_LIMITED' });
     }
-    if (!TIME_CONTROLS[timeControl]) timeControl = '5+0';
+    const resolvedTc = resolveTimeControl(timeControl);
+    timeControl = resolvedTc ? resolvedTc.key : '5+0';
     if (rated && !socket.data.userId) {
       return socket.emit('error:toast', { code: 'LOGIN_REQUIRED_FOR_RATED' });
     }
@@ -4683,31 +4866,91 @@ io.on('connection', (socket) => {
     io.to(`user:${room.targetUserId}`).emit('challenge:expired', { code: room.code });
   });
 
-  // Custom Friend Challenge Room
-  socket.on('challenge:create', async ({ timeControl = '5+0', color = 'random', rated = false } = {}) => {
+  // Taklif xonasi: share-link orqali o'yin yaratish (variant, vaqt, rang, reyting, jangchi, draft).
+  const cleanFighterId = (v) => (typeof v === 'string' && /^[a-zA-Z][a-zA-Z0-9]{2,31}$/.test(v) ? v : null);
+  const cleanDraftId = (v) => (typeof v === 'string' && arenaEngine.DRAFT_TEMPLATES.some((t) => t.id === v) ? v : null);
+  const publicChallengeRoom = (room) => ({
+    code: room.code,
+    variant: room.variant || 'standard',
+    timeControl: room.timeControl,
+    color: room.color || 'random',
+    rated: Boolean(room.rated),
+    hostName: room.creator ? room.creator.displayName : '',
+    hostUsername: room.creator ? room.creator.username : '',
+    hostRating: room.creator ? Math.round(room.creator.rating || 0) : 0,
+    fighterW: room.fighter || null,
+    draftW: room.draft || null,
+    expiresAt: room.createdAt + (room.targetUserId ? 120000 : 600000),
+  });
+
+  socket.on('challenge:create', async ({ timeControl = '5+0', color = 'random', rated = false, variant = 'standard', fighter = null, draft = null } = {}) => {
     if (!(await allowSocketEvent(`ch:${socket.id}`, 10, 60))) {
       return socket.emit('error:toast', { code: 'RATE_LIMITED' });
     }
     const code = crypto.randomBytes(3).toString('hex').toUpperCase();
     const creator = await buildSocketPlayerInfo(socket.data.userId, socket.data.guestName, socket.data.guestId);
+    const resolvedTc = resolveTimeControl(timeControl) || resolveTimeControl('5+0');
+    const cleanVariant = arenaEngine.isVariant(variant) ? variant : 'standard';
     challengeRooms.set(code, {
       code,
       creatorSocketId: socket.id,
       creatorIdentityKey: getSocketIdentityKey(socket),
       creator,
-      timeControl: TIME_CONTROLS[timeControl] ? timeControl : '5+0',
+      timeControl: resolvedTc.key,
       color: ['white', 'black', 'random'].includes(color) ? color : 'random',
-      rated: Boolean(rated && socket.data.userId),
+      // Reyting faqat klassikda — Fun Arena doim casual.
+      rated: Boolean(rated && socket.data.userId && cleanVariant === 'standard'),
+      variant: cleanVariant,
+      fighter: cleanFighterId(fighter),
+      draft: cleanDraftId(draft),
       createdAt: Date.now(),
     });
     socket.join(`challenge:${code}`);
-    socket.emit('challenge:created', { code, timeControl, color });
+    // Link-taklif 10 daqiqa yashaydi (kodli do'st taklifi 2 daqiqa — yuqoridagi targeted yo'l).
+    const expiry = setTimeout(() => { const room = challengeRooms.get(code); if (room) { challengeRooms.delete(code); io.to(`challenge:${code}`).emit('challenge:expired', { code }); } }, 600000);
+    expiry.unref();
+    socket.emit('challenge:created', { code, timeControl: resolvedTc.key, color, rated: Boolean(rated && cleanVariant === 'standard'), variant: cleanVariant });
   });
 
-  socket.on('challenge:accept', async ({ code } = {}) => {
+  // Mehmon sozlamalarni qabul qilishdan oldin ko'radi va jonli yangilanishlarni oladi.
+  socket.on('challenge:preview', ({ code } = {}, ack) => {
+    const reply = (data) => { if (typeof ack === 'function') ack(data); };
+    const room = challengeRooms.get(String(code || '').trim().toUpperCase());
+    if (!room) return reply({ ok: false, reason: 'CHALLENGE_NOT_FOUND' });
+    if (room.targetUserId && room.targetUserId !== socket.data.userId) return reply({ ok: false, reason: 'CHALLENGE_NOT_FOUND' });
+    socket.join(`challenge:${room.code}`);
+    const payload = { ok: true, room: publicChallengeRoom(room) };
+    reply(payload);
+    if (typeof ack !== 'function') socket.emit('challenge:preview', payload);
+  });
+
+  // Host mehmon kelguncha sozlamalarni jonli o'zgartira oladi.
+  socket.on('challenge:update', ({ code, timeControl, color, rated, variant, fighter, draft } = {}, ack) => {
+    const reply = (data) => { if (typeof ack === 'function') ack(data); };
+    const room = challengeRooms.get(String(code || '').trim().toUpperCase());
+    if (!room || room.creatorIdentityKey !== getSocketIdentityKey(socket)) return reply({ ok: false, reason: 'CHALLENGE_NOT_FOUND' });
+    if (timeControl !== undefined) { const rt = resolveTimeControl(timeControl); if (rt) room.timeControl = rt.key; }
+    if (color !== undefined && ['white', 'black', 'random'].includes(color)) room.color = color;
+    if (variant !== undefined && arenaEngine.isVariant(variant)) room.variant = variant;
+    if (fighter !== undefined) room.fighter = cleanFighterId(fighter);
+    if (draft !== undefined) room.draft = cleanDraftId(draft);
+    room.rated = Boolean(rated && socket.data.userId && (room.variant || 'standard') === 'standard');
+    io.to(`challenge:${room.code}`).emit('challenge:updated', { room: publicChallengeRoom(room) });
+    reply({ ok: true, room: publicChallengeRoom(room) });
+  });
+
+  socket.on('challenge:cancel', ({ code } = {}) => {
+    const room = challengeRooms.get(String(code || '').trim().toUpperCase());
+    if (!room || room.creatorIdentityKey !== getSocketIdentityKey(socket)) return;
+    challengeRooms.delete(room.code);
+    io.to(`challenge:${room.code}`).emit('challenge:expired', { code: room.code });
+  });
+
+  socket.on('challenge:accept', async ({ code, fighter = null, draft = null } = {}) => {
     const cleanCode = String(code || '').trim().toUpperCase();
     const room = challengeRooms.get(cleanCode);
     if (!room || (room.targetUserId && (room.targetUserId !== socket.data.userId || Date.now() - room.createdAt >= 120000))) return socket.emit('error:toast', { code: 'CHALLENGE_NOT_FOUND' });
+    if (!room.targetUserId && Date.now() - room.createdAt >= 600000) { challengeRooms.delete(cleanCode); return socket.emit('error:toast', { code: 'CHALLENGE_NOT_FOUND' }); }
     if (room.creatorIdentityKey === getSocketIdentityKey(socket)) {
       return socket.emit('error:toast', { code: 'CANNOT_PLAY_SELF' });
     }
@@ -4716,8 +4959,10 @@ io.on('connection', (socket) => {
       challengeRooms.delete(cleanCode);
       return socket.emit('error:toast', { code: 'CHALLENGE_CREATOR_OFFLINE' });
     }
-    // Reserve the invitation before any asynchronous work so two devices cannot
-    // both accept it. Re-check friendship, bans and busy state at acceptance.
+    // Mehmonning jangchisi/qo'shimcha tanlovi xonaga yoziladi (hostga ham ko'rinadi).
+    room.acceptorFighter = cleanFighterId(fighter);
+    room.acceptorDraft = cleanDraftId(draft);
+    // Taklifni avval band qilamiz — ikki qurilma bir vaqtda qabul qila olmasin.
     challengeRooms.delete(cleanCode);
     if (room.targetUserId) {
       io.to(`user:${room.targetUserId}`).emit('challenge:expired', { code: cleanCode });
@@ -4742,6 +4987,13 @@ io.on('connection', (socket) => {
       mode: 'challenge',
       timeControl: room.timeControl,
       rated: room.rated && !whitePlayer.isGuest && !blackPlayer.isGuest,
+      variant: room.variant || 'standard',
+      fighters: creatorIsWhite
+        ? { w: room.fighter, b: room.acceptorFighter }
+        : { w: room.acceptorFighter, b: room.fighter },
+      drafts: creatorIsWhite
+        ? { w: room.draft || 'balanced', b: room.acceptorDraft || 'balanced' }
+        : { w: room.acceptorDraft || 'balanced', b: room.draft || 'balanced' },
     });
 
     if (!game) return socket.emit('error:toast', { code: 'PLAYER_UNAVAILABLE' });
@@ -4750,15 +5002,14 @@ io.on('connection', (socket) => {
 
     creatorSock.join(`game:${game.id}`);
     socket.join(`game:${game.id}`);
-    const payload = serializeLiveGame(game);
     creatorSock.emit('match:found', {
       gameId: game.id,
-      game: payload,
+      game: serializeLiveGame(game, null, creatorIsWhite ? 'w' : 'b'),
       playerSide: creatorIsWhite ? 'w' : 'b',
     });
     socket.emit('match:found', {
       gameId: game.id,
-      game: payload,
+      game: serializeLiveGame(game, null, creatorIsWhite ? 'b' : 'w'),
       playerSide: creatorIsWhite ? 'b' : 'w',
     });
   });
@@ -4781,7 +5032,7 @@ io.on('connection', (socket) => {
     }
     const side = resolveAndBindLiveGamePlayerSide(game, socket);
     socket.emit('game:resume_found', {
-      game: serializeLiveGame(game),
+      game: serializeLiveGame(game, null, side),
       playerSide: side,
     });
   });
@@ -4806,13 +5057,53 @@ io.on('connection', (socket) => {
     }
 
     await mirrorLiveGameToRedis(g);
-    socket.emit('game:state', { game: serializeLiveGame(g), playerSide });
+    socket.emit('game:state', { game: serializeLiveGame(g, null, playerSide), playerSide });
     io.to(`game:${g.id}`).emit('game:spectators', { count: g.spectators.size });
   });
 
   // Shared authoritative move path for human and disclosed practice bot moves.
   const executeMove = (data, ack) => executeLiveMove(socket, data, ack);
   socket.on('game:move', executeMove);
+  // Qobiliyatlar (Mana, Kartalar, Vaqt orqaga): serverda tekshiriladi, klientga ishonilmaydi.
+  socket.on('game:ability', async ({ gameId, ability, from, to, square } = {}, ack) => {
+    const reply = (payload) => { if (typeof ack === 'function') ack(payload); };
+    const g = liveGames.get(String(gameId || ''));
+    if (!g || g.status !== 'active') return reply({ ok: false, reason: 'GAME_NOT_ACTIVE' });
+    const side = resolveAndBindLiveGamePlayerSide(g, socket);
+    if (!side || side !== g.turn) return reply({ ok: false, reason: 'NOT_YOUR_TURN' });
+    const now = Date.now();
+    const thinkMs = g.moves.length >= 1 ? Math.max(0, now - g.lastMoveAt) : 0;
+    const res = arenaEngine.applyAbility(g, { ability, from, to, square }, side);
+    if (!res.ok) return reply({ ok: false, reason: res.reason || 'ABILITY_REJECTED' });
+    g.fen = res.fen;
+    g.turn = res.turn;
+    g.chess = res.chess || g.chess;
+    if (res.rewindPops) {
+      // Vaqt orqaga: oxirgi plylar moves ro'yxatidan kesiladi, PGN qayta quriladi.
+      g.moves.length = Math.max(0, g.moves.length - res.rewindPops);
+      g.pgn = arenaEngine.buildPgn(g.moves);
+      g._posCounts = {};
+      for (const mv of g.moves) { const k = arenaEngine.positionKey(mv.fenAfter); g._posCounts[k] = (g._posCounts[k] || 0) + 1; }
+    } else if (res.moveSan) {
+      // Navbatni oluvchi qobiliyat yurish sifatida yoziladi (soat ham yechiladi).
+      if (g.moves.length >= 1) {
+        if (side === 'w') g.whiteMs = Math.max(0, g.whiteMs - thinkMs) + g.incMs;
+        else g.blackMs = Math.max(0, g.blackMs - thinkMs) + g.incMs;
+      }
+      g.moves.push({
+        ply: g.moves.length + 1, san: res.moveSan, from: from || square || null, to: to || square || null,
+        promotion: null, color: side, thinkMs, legalCount: 20, matchedTopHeuristic: false, fenAfter: res.fen,
+      });
+      g.pgn = arenaEngine.buildPgn(g.moves);
+    }
+    g.lastMoveAt = now;
+    io.to(`game:${g.id}`).emit('fx:event', { id: 'ability', ability, by: side, fighters: g.fighters, variant: g.variant || 'standard' });
+    broadcastGameState(g);
+    reply({ ok: true });
+    if (res.termination) await finalizeLiveGame(g, res.termination.result, res.termination.termination);
+    else await mirrorLiveGameToRedis(g);
+  });
+
 
   socket.on('game:bot_respond', async ({ gameId, accept } = {}, ack) => {
     const reply = payload => { if (typeof ack === 'function') ack(payload); };
@@ -4834,7 +5125,7 @@ io.on('connection', (socket) => {
       g.chess.header('Event', 'Disclosed Stockfish practice - unrated, no rewards');
       g.pgn = g.chess.pgn();
     }
-    io.to(`game:${g.id}`).emit('game:state', { game: serializeLiveGame(g) });
+    broadcastGameState(g);
     await mirrorLiveGameToRedis(g);
     reply({ ok: true });
   });
@@ -4844,6 +5135,7 @@ io.on('connection', (socket) => {
     if (!await allowSocketEvent(`bot:${socket.id}`, 8, 10)) return reply({ ok: false, reason: 'RATE_LIMITED' });
     const g = liveGames.get(String(gameId || ''));
     const side = g && getLiveGamePlayerSide(g, socket);
+    if (!g || (g.variant || 'standard') !== 'standard') return reply({ ok: false, reason: 'BOT_NOT_AVAILABLE_FOR_VARIANT' });
     if (!g || g.status !== 'active' || !side || !g.botControl?.[side] || g.turn !== side) return reply({ ok: false, reason: 'BOT_NOT_ACTIVE' });
     const user = socket.data.userId && await db.findUserById(socket.data.userId).catch(() => null);
     if (!user || user.role !== 'admin' || user.isBanned || g.rated) return reply({ ok: false, reason: 'FORBIDDEN' });
@@ -4875,7 +5167,7 @@ io.on('connection', (socket) => {
     if (!side) { if (typeof ack === 'function') ack({ ok: false }); return; }
     g.drawOfferBy = side;
     void mirrorLiveGameToRedis(g);
-    io.to(`game:${g.id}`).emit('game:state', { game: serializeLiveGame(g) });
+    broadcastGameState(g);
     if (typeof ack === 'function') ack({ ok: true });
   });
 
@@ -4891,7 +5183,7 @@ io.on('connection', (socket) => {
     } else {
       g.drawOfferBy = null;
       void mirrorLiveGameToRedis(g);
-      io.to(`game:${g.id}`).emit('game:state', { game: serializeLiveGame(g) });
+      broadcastGameState(g);
     }
     if (typeof ack === 'function') ack({ ok: true });
   });
@@ -4909,6 +5201,9 @@ io.on('connection', (socket) => {
         mode: g.mode,
         timeControl: g.timeControl,
         rated: g.rated,
+        variant: g.variant || 'standard',
+        fighters: g.fighters ? { w: g.fighters.b, b: g.fighters.w } : null,
+        drafts: g.arena && g.arena.drafts ? { w: g.arena.drafts.b, b: g.arena.drafts.w } : null,
       });
       if (!nextGame) return socket.emit('error:toast', { code: 'PLAYER_UNAVAILABLE' });
       nextGame.whiteSocketId = g.blackSocketId;
@@ -4917,9 +5212,9 @@ io.on('connection', (socket) => {
       const bSock = io.sockets.sockets.get(nextGame.blackSocketId);
       wSock?.join(`game:${nextGame.id}`);
       bSock?.join(`game:${nextGame.id}`);
+      wSock?.emit('game:rematch_started', { gameId: nextGame.id, game: serializeLiveGame(nextGame, null, 'w'), playerSide: 'w' });
+      bSock?.emit('game:rematch_started', { gameId: nextGame.id, game: serializeLiveGame(nextGame, null, 'b'), playerSide: 'b' });
       const payload = serializeLiveGame(nextGame);
-      wSock?.emit('game:rematch_started', { gameId: nextGame.id, game: payload, playerSide: 'w' });
-      bSock?.emit('game:rematch_started', { gameId: nextGame.id, game: payload, playerSide: 'b' });
       for (const specId of g.spectators) {
         io.sockets.sockets.get(specId)?.emit('game:rematch_started', {
           gameId: nextGame.id,
@@ -4929,7 +5224,7 @@ io.on('connection', (socket) => {
       }
     } else {
       g.rematchOfferBy = side;
-      io.to(`game:${g.id}`).emit('game:state', { game: serializeLiveGame(g) });
+      broadcastGameState(g);
     }
   });
 
@@ -5053,7 +5348,7 @@ io.on('connection', (socket) => {
           connected: false,
           graceSec: Math.ceil(GAME_RECONNECT_GRACE_MS / 1000),
         });
-        io.to(`game:${g.id}`).emit('game:state', { game: serializeLiveGame(g) });
+        broadcastGameState(g);
         await mirrorLiveGameToRedis(g);
       } else if (spectatorRemoved) {
         io.to(`game:${g.id}`).emit('game:spectators', { count: g.spectators.size });

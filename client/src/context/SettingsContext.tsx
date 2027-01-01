@@ -11,6 +11,9 @@ interface SettingsState {
   boardTheme: BoardThemeId;
   soundEnabled: boolean;
   soundVolume: number;
+  musicVolume: number;
+  cinematicMode: 'full' | 'light' | 'off';
+  fighterId: string;
   moveSoundTheme: MoveSoundTheme;
   hapticsEnabled: boolean;
   showCoords: boolean;
@@ -48,6 +51,9 @@ function loadSettings(): SettingsState {
     boardTheme: 'emerald',
     soundEnabled: true,
     soundVolume: 0.8,
+    musicVolume: 0.5,
+    cinematicMode: 'full',
+    fighterId: 'voidMage',
     moveSoundTheme: 'real-board',
     hapticsEnabled: true,
     showCoords: true,
@@ -96,6 +102,7 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
     soundEngine.enabled = state.soundEnabled;
     soundEngine.moveTheme = state.moveSoundTheme === 'classic' ? 'classic' : 'real-board';
     soundEngine.volume = Number.isFinite(state.soundVolume) ? Math.max(0, Math.min(1, state.soundVolume)) : 0.8;
+    soundEngine.setMusicVolume(state.soundEnabled ? (Number.isFinite(state.musicVolume) ? Math.max(0, Math.min(1, state.musicVolume)) : 0.5) : 0);
     const html = document.documentElement;
     html.lang = state.lang;
     html.classList.toggle('reduce-motion', state.reduceMotion);
